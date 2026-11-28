@@ -4,7 +4,7 @@
  * A spinner or a ripple that loops for as long as a session is
  * busy or waiting keeps Chromium drawing frames at the display's full rate,
  * even while the window sits behind another app. Every rule that loops
- * forever reads its play state from `--loop-state` (see `_motion.scss`), and
+ * forever reads its play state from `--loop-state` (see `_loops.scss`), and
  * this flips the root's `loops-paused` class, which sets it to `paused`,
  * while the window is hidden or out of focus — the same rule the Patch family
  * scene pauses on. Animations that end on their own are left alone, because

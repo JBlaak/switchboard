@@ -2,6 +2,7 @@ import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync, readdirSync} from 'node:fs';
 import {join} from 'node:path';
+import {compile} from 'sass';
 import {LOOPS_PAUSED_CLASS, installLoopPause} from '../src/renderer/lib/motion/loops';
 import type {LoopDocument, LoopWindow} from '../src/renderer/lib/motion/loops';
 
@@ -119,12 +120,9 @@ test('the teardown stops following focus and visibility', () => {
     assert.equal(doc.count(), 0);
 });
 
-test('every looping animation in the main window follows --loop-state', () => {
-    /* Given */
-    const dir = join(__dirname, '../src/renderer/styles');
+/** Every `infinite` animation in a folder's stylesheets that does not follow `--loop-state`, as `file:line`. */
+function loopsNotFollowing(dir: string): string[] {
     const missing: string[] = [];
-
-    /* When */
     for (const file of readdirSync(dir).filter((name) => name.endsWith('.scss'))) {
         const lines = readFileSync(join(dir, file), 'utf8').split('\n');
         lines.forEach((line, index) => {
@@ -139,7 +137,83 @@ test('every looping animation in the main window follows --loop-state', () => {
             if (!follows) missing.push(`${file}:${index + 1}`);
         });
     }
+    return missing;
+}
+
+/** Each flat rule in a stylesheet, as its selector and its body (keyframe steps included, harmlessly). */
+function rules(css: string): {selector: string; body: string}[] {
+    return [...css.matchAll(/([^{}]+)\{([^{}]*)\}/g)].map(([, selector, body]) => ({
+        selector: selector.replace(/\/\*[\s\S]*?\*\//g, '').trim(),
+        body,
+    }));
+}
+
+/** The selectors of every rule in a stylesheet that loops an animation forever. */
+function loopingSelectors(css: string): string[] {
+    return rules(css)
+        .filter(({body}) => /(^|[;\s])animation:[^;]*\binfinite\b/.test(body))
+        .flatMap(({selector}) => selector.split(',').map((one) => one.trim()));
+}
+
+const WINDOW_STYLES = {
+    main: '../src/renderer/styles',
+    'Quick Ask': '../src/renderer/quick-ask',
+    'heads-up': '../src/renderer/heads-up',
+};
+
+for (const [name, dir] of Object.entries(WINDOW_STYLES)) {
+    test(`every looping animation in the ${name} window follows --loop-state`, () => {
+        /* Given */
+        const styles = join(__dirname, dir);
+
+        /* When */
+        const missing = loopsNotFollowing(styles);
+
+        /* Then */
+        assert.deepEqual(missing, [], 'add `animation-play-state: var(--loop-state, running);` after these');
+    });
+}
+
+test('the Quick Ask and heads-up windows pause their loops like the main window', () => {
+    /* Given */
+    const windows = ['quick-ask', 'heads-up'];
+
+    /* When */
+    const wired = windows.map((name) => {
+        const dir = join(__dirname, '../src/renderer', name);
+        return {
+            name,
+            installs: /\binstallLoopPause\(\);/.test(readFileSync(join(dir, 'index.tsx'), 'utf8')),
+            styled: /@use '\.\.\/styles\/loops';/.test(readFileSync(join(dir, 'style.scss'), 'utf8')),
+        };
+    });
 
     /* Then */
-    assert.deepEqual(missing, [], 'add `animation-play-state: var(--loop-state, running);` after these');
+    assert.deepEqual(
+        wired,
+        windows.map((name) => ({name, installs: true, styled: true})),
+    );
+});
+
+test("every looping Patch and manager figure class is held while the window's loops are paused", () => {
+    /* Given */
+    const pkg = join(__dirname, '../node_modules/@jblaak/patch/src');
+    const looping = ['patch.css', 'manager.css'].flatMap((file) =>
+        loopingSelectors(readFileSync(join(pkg, file), 'utf8')),
+    );
+    const css = compile(join(__dirname, '../src/renderer/styles/_loops.scss')).css;
+
+    /* When */
+    const pause = rules(css).find(
+        ({selector, body}) =>
+            selector.startsWith(':root.loops-paused :is(.patch, .patch-manager)') &&
+            /animation-play-state:\s*paused\s*!important/.test(body),
+    );
+    const held = new Set(pause?.selector.match(/\.patch-[\w-]+/g) ?? []);
+    const unheld = looping.filter((selector) => !held.has(selector));
+
+    /* Then */
+    assert.ok(pause, 'no paused rule for the Patch figures in src/renderer/styles/_loops.scss');
+    assert.ok(looping.length > 0, 'found no looping classes in @jblaak/patch; has its stylesheet moved?');
+    assert.deepEqual(unheld, [], 'add these to the paused figure rule in src/renderer/styles/_loops.scss');
 });

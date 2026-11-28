@@ -9,6 +9,11 @@ import '@fontsource-variable/nunito-sans';
 import {StrictMode} from 'react';
 import {createRoot} from 'react-dom/client';
 import {HeadsUp} from './HeadsUp';
+import {installLoopPause} from '../lib/motion/loops';
+
+// Hidden between heads-ups with Patch still on its stage, and never throttled:
+// hold Patch's loops still while nobody sees them.
+installLoopPause();
 
 createRoot(document.getElementById('heads-up')!).render(
     <StrictMode>

@@ -9,6 +9,7 @@
 @use '../styles/reset';
 @use '../styles/tokens';
 @use '../styles/ask';
+@use '../styles/loops';
 
 /* The width the slab grows to (B2); `motion.ts` writes its width, height,
    scale and opacity as it moves, and holds the same numbers. */
@@ -164,6 +165,7 @@ body {
 .quick-ask-slab.is-undoing .quick-ask-sheen {
     opacity: 1;
     animation: qa-orbit 1.6s linear infinite;
+    animation-play-state: var(--loop-state, running);
 }
 
 @keyframes qa-orbit {
@@ -176,6 +178,7 @@ body {
 .quick-ask-slab.is-saving,
 .quick-ask-slab.is-undoing {
     animation: qa-glow 3s linear infinite;
+    animation-play-state: var(--loop-state, running);
 }
 
 /* The glow stays inside the 20 px the window holds around the slab. */
@@ -284,6 +287,7 @@ body {
 /* Thinking: Patch bobs, looking up. */
 .quick-ask-patch.is-thinking {
     animation: qa-bob 1.1s ease-in-out infinite alternate;
+    animation-play-state: var(--loop-state, running);
 }
 
 @keyframes qa-bob {
@@ -468,6 +472,7 @@ body {
     border: 2px solid var(--qa-divider);
     border-top-color: var(--sb-accent);
     animation: qa-spin 0.9s linear infinite;
+    animation-play-state: var(--loop-state, running);
 }
 
 @keyframes qa-spin {

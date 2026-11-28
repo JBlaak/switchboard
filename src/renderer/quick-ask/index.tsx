@@ -12,6 +12,11 @@ import {StrictMode} from 'react';
 import {createRoot} from 'react-dom/client';
 import {QuickAsk} from './QuickAsk';
 import {close, saving, shown, toggle} from './actions';
+import {installLoopPause} from '../lib/motion/loops';
+
+// Kept loaded and unthrottled while hidden: hold the rim, glow and Patch's bob
+// still while nobody sees them.
+installLoopPause();
 
 window.quickAsk.onShown(shown);
 // The send is a capture, and main is writing it (C4).
