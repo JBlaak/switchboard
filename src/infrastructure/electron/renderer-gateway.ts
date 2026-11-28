@@ -204,6 +204,11 @@ export class ElectronRendererGateway implements RendererGateway {
         this.send(EVENT.githubBudgetHeld, until);
     }
 
+    /** The window's own: the phones have no polls to pace. */
+    public powerChanged(onBattery: boolean): void {
+        this.send(EVENT.powerChanged, onBattery);
+    }
+
     private sendWhenReady(channel: string, ...args: unknown[]): void {
         const window = this.getWindow();
         // A reload or a new window says it is ready again.

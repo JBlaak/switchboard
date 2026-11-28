@@ -12,6 +12,7 @@ import {buildContainer, isolateUserDataIfRequested} from './composition-root';
 import {registerIpcHandlers} from './ipc';
 import {buildApplicationMenu} from '../infrastructure/electron/app-menu';
 import {createMainWindow, hiddenForE2e} from '../infrastructure/electron/main-window';
+import {followPowerSource} from '../infrastructure/electron/power-source';
 import {systemTimers} from '../infrastructure/system/timers';
 import {normaliseAppIcon} from '../domain/settings/app-icon';
 import {normaliseAppearance} from '../domain/settings/appearance';
@@ -171,6 +172,11 @@ async function start(container: Container): Promise<void> {
     powerMonitor.on('shutdown', () => container.sessionRestore.freeze());
     // A cron time the Mac slept through is run once now, or recorded missed.
     powerMonitor.on('resume', () => container.schedules.catchUp('wake'));
+    // Battery or mains: the background polls' pace, main's and the renderer's own.
+    followPowerSource((onBattery) => {
+        container.pollPacer.powerChanged(onBattery);
+        container.windowRenderer.powerChanged(onBattery);
+    });
     // Before the window, so its first poll already finds them running.
     void restoreSessions(container);
     openWindow(container);
@@ -240,12 +246,11 @@ function openWindow(container: Container, {inactive = false} = {}): void {
                 settings.windowBounds = bounds;
             }),
         onFullscreenChanged: (isFullscreen) => container.renderer.fullscreenChanged(isFullscreen),
-        // Back at the window: what CI did meanwhile shows now, not within the minute (W1).
-        onFocus: () => {
-            container.prWatch.focused();
-            container.mergeQueueWatch.focused();
-            container.mergingHost.focused();
-        },
+        // On battery the polls slow down while nobody looks, and catch up when somebody does.
+        onWatchedChanged: (watched) => container.pollPacer.windowWatched(watched),
+        // Back at the window: what CI did meanwhile shows now, not within the minute (W1),
+        // and so does the screen on show; each at most once per 20 s.
+        onFocus: () => container.pollPacer.windowFocused(),
         onClosed: () => {
             // On macOS the app stays in the dock after its last window closes. Kill
             // the sessions anyway: orphaned `claude` processes would otherwise

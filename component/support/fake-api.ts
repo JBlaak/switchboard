@@ -52,6 +52,7 @@ const SENDS: readonly CallName[] = [
     'endWindowDrag',
     'setNeedsInputCount',
     'rendererReady',
+    'screenShown',
 ];
 
 export class FakeApi {

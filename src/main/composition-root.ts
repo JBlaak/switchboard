@@ -190,6 +190,7 @@ import {bonjourHostName, computerName} from '../infrastructure/system/computer-n
 import {PhoneEventTee, buildPhoneAccess} from './phone-access';
 import {sessionArchiver, stopSession} from './stop-session';
 import {MergingHostService} from '../application/services/merging-host-service';
+import {PollPacer} from '../application/services/poll-pacer';
 import type {VmChoice} from '../domain/merge-manager/merging-host';
 import {parseVmHostKey, vmHostKey, type VmHost} from '../domain/agent/vm-paths';
 import {SelfStartedCatchUp} from '../application/services/self-started-catch-up';
@@ -290,6 +291,11 @@ export interface Container {
     readonly notLanded: NotLandedService;
     /** Where merging runs, this Mac or a VM (#442): what the renderer's Merge manager calls go through. */
     readonly mergingHost: MergingHostService;
+    /**
+     * The background polls' pace (battery, attention) and the refreshes
+     * attention asks for: every GitHub poll's `setInterval` goes through it.
+     */
+    readonly pollPacer: PollPacer;
     readonly askRoute: AskRouteService<AskPatchResult>;
     readonly quickAskHotkey: QuickAskHotkey;
     readonly quickAskPanel: QuickAskPanel;
@@ -394,6 +400,9 @@ export function buildContainer(): Container {
     const paths = resolveClaudePaths();
     const clock = systemClock;
     const timers = systemTimers;
+    // The GitHub (and Bugsnag, BlaakTasks) polls' timers: paced by battery and
+    // attention. The rest — cron ticks, debounces, reconnects — keep the host's.
+    const pollPacer = new PollPacer({timers, clock});
     const ids = uuidGenerator;
     const fs = new NodeFileSystem();
 
@@ -706,7 +715,15 @@ export function buildContainer(): Container {
     agents.onDisconnected(() => renderer.vmHostsChanged());
     // Where each project's schedules run (#276 stage 5): on this Mac, or in one
     // copy on its VM, kept in step with the VM's host settings on every connect.
-    const vmSchedules = new VmSchedulesService({agents, settings, fs, renderer, clock, timers, log});
+    const vmSchedules = new VmSchedulesService({
+        agents,
+        settings,
+        fs,
+        renderer,
+        clock,
+        timers: pollPacer.timers('vm-schedules'),
+        log,
+    });
     vmSchedules.start();
     const handoffGit = new GitCliHandoff(toolEnv);
     const projectHandoff = new ProjectHandoffService({
@@ -1015,11 +1032,17 @@ export function buildContainer(): Container {
         remotes: git,
         renderer,
         clock,
-        timers,
+        timers: pollPacer.timers('session-work'),
         log,
     });
     // A PR no session opened has a page of its own, keyed `pull:owner/repo#N`.
-    const pullRequestPages = new PullRequestPageService({github, renderer, clock, timers, log});
+    const pullRequestPages = new PullRequestPageService({
+        github,
+        renderer,
+        clock,
+        timers: pollPacer.timers('pull-request-page'),
+        log,
+    });
     const workPages = new WorkPageRouter(sessionWork, pullRequestPages);
     const sessionStats = new SessionStatsService({
         locate: locateSession,
@@ -1089,7 +1112,7 @@ export function buildContainer(): Container {
         sessions: runningClaudeSessions,
         github,
         renderer,
-        timers,
+        timers: pollPacer.timers('pr-watch'),
         log,
     });
 
@@ -1236,7 +1259,7 @@ export function buildContainer(): Container {
         remotes: git,
         renderer,
         clock,
-        timers,
+        timers: pollPacer.timers('inbox'),
         log,
         agentlessRemote,
         // A stopped triage leaves the Errands shelf once its session is archived.
@@ -1249,7 +1272,7 @@ export function buildContainer(): Container {
         github,
         issueSessions,
         cli: claudeCaller,
-        timers,
+        timers: pollPacer.timers('issue-manager'),
         log,
     });
 
@@ -1276,7 +1299,7 @@ export function buildContainer(): Container {
         github,
         renderer: {mergeManagerChanged: (state) => mergingHost?.localChanged(state)},
         clock,
-        timers,
+        timers: pollPacer.timers('merge-manager'),
         log,
         runner: laneRunner,
     });
@@ -1458,9 +1481,12 @@ export function buildContainer(): Container {
         stopSession: (sessionId) => void stopSession({registry, remote, lifecycle, terminals}, sessionId),
         renderer,
         clock,
-        timers,
+        timers: pollPacer.timers('merge-manager'),
         log,
     });
+    // Focus and the Merge manager's page refresh wherever merging runs: here, or
+    // on the VM it follows, reconnecting a link that dropped.
+    pollPacer.refreshWith('merge-manager', () => mergingHost.focused());
     mergingHost.onTransitions((transitions) => {
         if (bouncesDock(transitions)) dockAttention.bounceOnce();
         void archiveOnMerge.merged(transitions.merged);
@@ -1492,7 +1518,7 @@ export function buildContainer(): Container {
         overview: projectOverview,
         errands: queueErrands,
         renderer,
-        timers,
+        timers: pollPacer.timers('merge-queue'),
         clock,
         log,
     });
@@ -1514,7 +1540,7 @@ export function buildContainer(): Container {
                 .some(([, session]) => !session.exited && !session.isPlainTerminal && session.projectPath === worktree),
         releasesTagged: (projectPath) => inboxSettings.releasesTagged(projectPath),
         clock,
-        timers,
+        timers: pollPacer.timers('bug-fix'),
         log,
     });
     bugFix = bugFixService;
@@ -1597,7 +1623,7 @@ export function buildContainer(): Container {
         sessionProject: (sessionId) => locateSession(sessionId)?.projectPath ?? null,
         repoRoot: async (projectPath) => (await workspace.mainCheckout(projectPath)) ?? projectPath,
         clock,
-        timers,
+        timers: pollPacer.timers('tasks'),
         log,
     });
 
@@ -1837,6 +1863,7 @@ export function buildContainer(): Container {
         mergeManagerPage,
         notLanded,
         mergingHost,
+        pollPacer,
         askRoute,
         quickAskHotkey,
         quickAskPanel,

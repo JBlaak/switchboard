@@ -125,6 +125,8 @@ export type PushEvent =
     | {type: 'scheduleManagerChanged'; facts: ScheduleManagerFacts}
     /** Expensive GitHub reads are held back until `until` for the GraphQL budget, or no longer (null). */
     | {type: 'githubBudgetHeld'; until: number | null}
+    /** The Mac went on battery (true) or back on mains power (false): the polls' pace. */
+    | {type: 'powerChanged'; onBattery: boolean}
     /** One line of an agent install's progress (#276), for the VM it installs on (its `user@host:port` key). */
     | {type: 'agentInstallProgress'; hostKey: string; line: string}
     /** One line of a project hand-off's progress (#276), for the local project. */
