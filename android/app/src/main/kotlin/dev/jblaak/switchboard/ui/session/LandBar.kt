@@ -26,6 +26,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.res.stringResource
@@ -75,10 +76,14 @@ fun LandBar(
     }
 }
 
-/** "● #488", as the Mac's sidebar row shows a session's PR: its status dot, or a check once merged, then its number. */
+/**
+ * "● #488", as the Mac's sidebar row shows a session's PR: its status dot, or a check once merged, then its number.
+ * A tap opens the pull request in the browser.
+ */
 @Composable
 private fun PullRequestChip(land: PhoneLand) {
     val colors = SwitchboardTheme.colors
+    val uriHandler = LocalUriHandler.current
     val description = stringResource(R.string.session_land_pr, land.number, repositoryName(land.repository))
     Row(
         verticalAlignment = Alignment.CenterVertically,
@@ -86,6 +91,7 @@ private fun PullRequestChip(land: PhoneLand) {
         modifier = Modifier
             .clip(RoundedCornerShape(5.dp))
             .background(colors.line)
+            .clickable { runCatching { uriHandler.openUri(pullRequestUrl(land)) } }
             .padding(horizontal = 6.dp, vertical = 2.dp)
             .semantics(mergeDescendants = true) { contentDescription = description },
     ) {
@@ -171,6 +177,9 @@ private fun LandedPill(label: String, unlanding: Boolean, onUnland: () -> Unit) 
         }
     }
 }
+
+/** `https://github.com/jblaak/switchboard/pull/488` for #488 in `jblaak/switchboard`. */
+internal fun pullRequestUrl(land: PhoneLand): String = "https://github.com/${land.repository}/pull/${land.number}"
 
 /** `switchboard` for `jblaak/switchboard`. */
 internal fun repositoryName(repository: String): String = repository.substringAfter('/')
