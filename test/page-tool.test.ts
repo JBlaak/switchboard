@@ -144,7 +144,7 @@ test('the server tells the session when to show a page, but only when it offers 
     /* Then */
     const instructions = (reply: unknown) => (reply as {result: {instructions?: string}}).result.instructions;
     assert.match(instructions(offered) ?? '', /make a text readable.*show_page/s);
-    assert.equal(instructions(alone), undefined);
+    assert.doesNotMatch(instructions(alone) ?? '', /show_page/);
 });
 
 test('the page tool comes with a slash command that asks for the page', () => {

@@ -45,6 +45,7 @@ import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import dev.jblaak.switchboard.R
+import dev.jblaak.switchboard.components.MarkdownText
 import dev.jblaak.switchboard.components.rememberLinkified
 import dev.jblaak.switchboard.protocol.AnsweredOn
 import dev.jblaak.switchboard.protocol.PendingQuestions
@@ -162,6 +163,14 @@ private fun SheetHeader(state: QuestionSheetState, sessionName: String?) {
 private fun ColumnScope.AskQuestion(question: Question, draft: Draft, actions: QuestionSheetActions, voice: HoldToTalk?) {
     val colors = SwitchboardTheme.colors
     QuestionTitle(question.question)
+    question.detail?.let { detail ->
+        MarkdownText(
+            detail,
+            style = MaterialTheme.typography.bodyMedium.copy(fontSize = 14.sp, lineHeight = 21.sp),
+            color = colors.text,
+            modifier = Modifier.padding(start = 20.dp, end = 20.dp, bottom = 10.dp),
+        )
+    }
     Text(
         text = stringResource(if (question.multiSelect) R.string.questions_hint_multi else R.string.questions_hint_single),
         style = MaterialTheme.typography.bodyMedium,

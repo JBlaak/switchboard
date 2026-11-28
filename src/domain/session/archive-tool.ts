@@ -14,7 +14,11 @@
  *
  * The same server offers more tools where the caller hands them in (`extra`):
  * on the Mac, `show_page` (`page-tool`) and `land` (`merge-manager/land-tool`).
+ *
+ * Its instructions also tell every session how to lay out an AskUserQuestion
+ * (`QUESTION_LAYOUT_INSTRUCTIONS`), so the question card can split it.
  */
+import {QUESTION_LAYOUT_INSTRUCTIONS} from '../questions/question';
 
 /** The name the CLI registers the server under; the tool shows as `mcp__switchboard__archive_session`. */
 export const ARCHIVE_TOOL_SERVER = 'switchboard';
@@ -101,12 +105,16 @@ export function archiveToolReply(
     const prompts = extra.flatMap((tool) => (tool.prompt ? [tool.prompt] : []));
     switch (message.method) {
         case 'initialize': {
-            const instructions = extra.flatMap((tool) => (tool.instructions ? [tool.instructions] : []));
+            // How to lay out a question goes to every session: the question hook is on every launch.
+            const instructions = [
+                QUESTION_LAYOUT_INSTRUCTIONS,
+                ...extra.flatMap((tool) => (tool.instructions ? [tool.instructions] : [])),
+            ];
             return rpcResult(id, {
                 protocolVersion: PROTOCOL_VERSION,
                 capabilities: prompts.length ? {tools: {}, prompts: {}} : {tools: {}},
                 serverInfo: {name: ARCHIVE_TOOL_SERVER, version: '1'},
-                ...(instructions.length ? {instructions: instructions.join('\n\n')} : {}),
+                instructions: instructions.join('\n\n'),
             });
         }
         case 'ping':

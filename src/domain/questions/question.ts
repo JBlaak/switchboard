@@ -32,13 +32,21 @@ export interface QuestionOption {
 }
 
 export interface Question {
-    /** The full question, and the key its answer is sent back under. */
+    /**
+     * The question, and the key its answer is sent back under. For an
+     * AskUserQuestion it may be the asked text cut short (`splitQuestion`);
+     * `questionHookResponse` keys the answer by the full text again.
+     */
     question: string;
     /** A chip-sized label (12 characters at most). May be empty. */
     header: string;
     options: QuestionOption[];
     multiSelect: boolean;
-    /** More about the question, as plain text, shown under it. Only a grilling round has one. */
+    /**
+     * More about the question, as plain text, shown under it: a grilling
+     * round's reasoning, or what an AskUserQuestion wrote after a blank line
+     * (`splitQuestion`).
+     */
     detail?: string;
 }
 
@@ -144,13 +152,40 @@ function parseQuestion(raw: unknown): Question | null {
         });
     }
     if (options.length < 2) return null;
+    const {question, detail} = splitQuestion(raw.question);
     return {
-        question: raw.question,
+        question,
         header: typeof raw.header === 'string' ? raw.header : '',
         options,
         multiSelect: raw.multiSelect === true,
+        ...(detail ? {detail} : {}),
     };
 }
+
+/**
+ * Claude is asked (QUESTION_LAYOUT_INSTRUCTIONS) to write the bare question
+ * first and any background after a blank line. The part before the first
+ * blank line is the question; the rest is its detail. A question without a
+ * blank line, or with nothing on one side of it, stays whole.
+ */
+export function splitQuestion(text: string): {question: string; detail?: string} {
+    const blank = /\n[ \t]*\n/.exec(text);
+    if (!blank) return {question: text};
+    const question = text.slice(0, blank.index).trim();
+    const detail = text.slice(blank.index + blank[0].length).trim();
+    return question && detail ? {question, detail} : {question: text};
+}
+
+/**
+ * How to write an AskUserQuestion so Switchboard can split it, for the MCP
+ * server's instructions: the server is the one place Switchboard can speak to
+ * every session's system prompt.
+ */
+export const QUESTION_LAYOUT_INSTRUCTIONS =
+    'Switchboard shows your AskUserQuestion questions on a card. When a question needs background (what you ' +
+    'found, the trade-off, why it matters), write the bare question first, one or two lines ending in "?", then ' +
+    'a blank line, then the background. Switchboard shows the part before the blank line as the question and the ' +
+    'rest as supporting text under it. Keep short questions as one line.';
 
 function isRecord(value: unknown): value is Record<string, unknown> {
     return typeof value === 'object' && value !== null && !Array.isArray(value);
@@ -170,9 +205,25 @@ export function questionHookResponse(toolInput: Record<string, unknown>, answers
             hookEventName: 'PreToolUse',
             permissionDecision: 'allow',
             permissionDecisionReason: 'Answered in Switchboard',
-            updatedInput: {...toolInput, answers},
+            updatedInput: {...toolInput, answers: keyedByAskedText(toolInput, answers)},
         },
     };
+}
+
+/**
+ * The answers keyed by each question's full text, as the CLI asked it. They
+ * come in keyed by the question as shown, which `splitQuestion` may have cut
+ * short; a key that matches no asked question is passed on as it is.
+ */
+function keyedByAskedText(toolInput: Record<string, unknown>, answers: Answers): Answers {
+    const asked = Array.isArray(toolInput.questions) ? toolInput.questions : [];
+    const fullText = new Map<string, string>();
+    for (const raw of asked) {
+        if (!isRecord(raw) || typeof raw.question !== 'string') continue;
+        const shown = splitQuestion(raw.question).question;
+        if (!fullText.has(shown)) fullText.set(shown, raw.question);
+    }
+    return Object.fromEntries(Object.entries(answers).map(([shown, answer]) => [fullText.get(shown) ?? shown, answer]));
 }
 
 /** Where one session's hooks post to. */
