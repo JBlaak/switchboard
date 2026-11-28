@@ -25,7 +25,7 @@ data class Question(
     val header: String,
     val options: List<QuestionOption>,
     val multiSelect: Boolean,
-    /** More about the question as plain text; only a grilling round has one. */
+    /** More about the question as plain text: a grilling round's reasoning, or an ask's background. */
     val detail: String? = null,
 )
 

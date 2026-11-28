@@ -8,6 +8,7 @@ import {
     QUESTION_HOOK_STATUS,
     QUESTION_HOOK_TIMEOUT_SECONDS,
     QUESTION_HOOK_TOKEN_HEADER,
+    splitQuestion,
 } from '../src/domain/questions/question';
 
 function body(over: Record<string, unknown> = {}, input: Record<string, unknown> = {}): Record<string, unknown> {
@@ -198,6 +199,75 @@ test('the response does not mutate the tool input', () => {
 
     /* Then */
     assert.deepEqual(toolInput, {questions: [{question: 'Q?'}], extra: 1}, 'the input is not mutated');
+});
+
+test('a question with a blank line splits into the question and its detail', () => {
+    /* Given */
+    const raw = body(
+        {},
+        {
+            questions: [
+                {
+                    question: 'Which timeout?\n\nThe hook waits 600 s.\nThe CLI asks in the terminal after.',
+                    header: 'Timeout',
+                    options: [{label: 'Short'}, {label: 'Long'}],
+                },
+            ],
+        },
+    );
+
+    /* When */
+    const asked = parseQuestionHookInput(raw);
+
+    /* Then */
+    assert.equal(asked?.questions[0].question, 'Which timeout?');
+    assert.equal(asked?.questions[0].detail, 'The hook waits 600 s.\nThe CLI asks in the terminal after.');
+});
+
+test('a question without a blank line has no detail', () => {
+    /* When */
+    const asked = parseQuestionHookInput(body());
+
+    /* Then */
+    assert.equal(asked?.questions[0].question, 'Which timeout?');
+    assert.equal('detail' in (asked?.questions[0] ?? {}), false);
+});
+
+test('a question stays whole when one side of the blank line is empty', () => {
+    /* When */
+    const leading = splitQuestion('\n\nWhich timeout?');
+    const trailing = splitQuestion('Which timeout?\n \n');
+
+    /* Then */
+    assert.deepEqual(leading, {question: '\n\nWhich timeout?'});
+    assert.deepEqual(trailing, {question: 'Which timeout?\n \n'});
+});
+
+test('the split is at the first blank line; later ones stay in the detail', () => {
+    /* When */
+    const split = splitQuestion('Which one?\n\nFirst part.\n\nSecond part.');
+
+    /* Then */
+    assert.deepEqual(split, {question: 'Which one?', detail: 'First part.\n\nSecond part.'});
+});
+
+test('an answer to a split question goes back under the full text the CLI asked', () => {
+    /* Given */
+    const full = 'Which timeout?\n\nThe hook waits 600 s.';
+    const toolInput = {
+        questions: [
+            {question: full, header: 'T', options: []},
+            {question: 'Plain?', options: []},
+        ],
+    };
+
+    /* When */
+    const response = questionHookResponse(toolInput, {'Which timeout?': 'Short', 'Plain?': 'Yes', Other: 'x'});
+
+    /* Then */
+    const {updatedInput} = (response as {hookSpecificOutput: {updatedInput: {answers: Record<string, string>}}})
+        .hookSpecificOutput;
+    assert.deepEqual(updatedInput.answers, {[full]: 'Short', 'Plain?': 'Yes', Other: 'x'});
 });
 
 test('the settings install the held AskUserQuestion hook and the quick notices', () => {

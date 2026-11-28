@@ -71,6 +71,15 @@ test('initialize says the server has tools', () => {
     assert.equal(result.serverInfo.name, 'switchboard');
 });
 
+test('initialize tells every session to put an AskUserQuestion question before its background', () => {
+    /* When */
+    const reply = archiveToolReply(rpc('initialize', {protocolVersion: '2025-06-18', capabilities: {}}), succeed);
+
+    /* Then */
+    const {instructions} = (reply as {result: {instructions: string}}).result;
+    assert.match(instructions, /AskUserQuestion.*blank line/s);
+});
+
 test('the one tool listed is archive_session, taking no arguments', () => {
     /* When */
     const reply = archiveToolReply(rpc('tools/list'), succeed);
