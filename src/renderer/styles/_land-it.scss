@@ -46,7 +46,10 @@
         cursor: not-allowed;
     }
 
-    /* Landing: the same width as Land it, a spinner, and a slow sweep across it. */
+    /* Landing: the same width as Land it, a spinner, and a slow sweep across it.
+       The glow repeats on a tile twice the button's width and the loop moves it
+       exactly one tile at a steady pace, so the next glow is already coming in
+       as the last one leaves: no jump back to the start. */
     &.is-busy {
         justify-content: center;
         min-width: 74px;
@@ -54,13 +57,13 @@
         background-color: rgba(var(--sb-purple-rgb), 0.14);
         background-image: linear-gradient(
             90deg,
-            rgba(var(--sb-purple-rgb), 0) 0%,
+            rgba(var(--sb-purple-rgb), 0) 20%,
             rgba(var(--sb-purple-rgb), 0.28) 50%,
-            rgba(var(--sb-purple-rgb), 0) 100%
+            rgba(var(--sb-purple-rgb), 0) 80%
         );
-        background-size: 60% 100%;
-        background-repeat: no-repeat;
-        animation: land-it-sweep 1.4s ease-in-out infinite;
+        background-size: 200% 100%;
+        background-repeat: repeat-x;
+        animation: land-it-sweep 1.8s linear infinite;
         animation-play-state: var(--loop-state, running);
 
         &:disabled {
@@ -94,12 +97,13 @@
     }
 }
 
+/* With a 200% tile, 200% is exactly one tile to the left. */
 @keyframes land-it-sweep {
     from {
-        background-position: 120% 0;
+        background-position: 0% 0;
     }
     to {
-        background-position: -20% 0;
+        background-position: 200% 0;
     }
 }
 
