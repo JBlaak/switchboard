@@ -84,6 +84,15 @@ export function openProjectSettings(projectPath: string): void {
     void loadProjectSettings(repository);
 }
 
+/**
+ * The project's Ship status, on its page: the header's Ship status button. A
+ * worktree opens its repository's, as its page does. The page reads it as it
+ * opens (`ui/ship-status/install-ship-status`).
+ */
+export function openProjectShipStatus(projectPath: string): void {
+    dispatch({type: 'projectOpened', projectPath: repositoryRoot(projectPath), view: {kind: 'ship'}});
+}
+
 /** Open one of the project's sessions, the way its sidebar row does; the page gives way. */
 export function openProjectSession(sessionId: string): void {
     const session = sessionMap.get(sessionId);

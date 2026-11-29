@@ -1,0 +1,351 @@
+/* ========== SHIP STATUS ==========
+   A project's work on one ladder, inside the project page (#project-page):
+   the breadcrumb header with the switch and Hide shipped, then the matrix,
+   a column per rung. The header, breadcrumb, buttons and the switch are the
+   project and Session work pages' (.sw-header, .pp-crumbs, .sw-btn,
+   .sw-seg); the keys line is the Tasks page's (.tk-keys).
+
+   Each rung's colour is set as --tone by a tone-* class, so a heading, a
+   mark and a rail all read it the same way. */
+
+.ship-page {
+    --ship-mark: 10px;
+}
+
+/* ---- Rung colours ---- */
+.tone-idea {
+    --tone: var(--sb-ship-idea);
+}
+.tone-build {
+    --tone: var(--sb-blue);
+}
+.tone-pr {
+    --tone: var(--sb-progress-orange);
+}
+.tone-checks {
+    --tone: var(--sb-yellow);
+}
+.tone-approved {
+    --tone: var(--sb-orange);
+}
+.tone-merged {
+    --tone: var(--sb-purple);
+}
+.tone-staging {
+    --tone: var(--sb-ship-staging);
+}
+.tone-live {
+    --tone: var(--sb-accent);
+}
+
+/* ---- Header ---- */
+.ship-title-row {
+    display: flex;
+    align-items: baseline;
+    flex-wrap: wrap;
+    gap: 4px 14px;
+}
+
+.ship-title {
+    font-size: 22px;
+    line-height: 28px;
+}
+
+.ship-controls {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+
+    .sw-seg {
+        margin-left: 0;
+    }
+}
+
+.sw-btn.ship-hide.is-on {
+    background: var(--sb-mint);
+    border-color: transparent;
+    color: var(--sb-accent);
+}
+
+.ship-hidden-count {
+    min-width: 18px;
+    padding: 0 5px;
+    border-radius: 999px;
+    background: rgba(var(--sb-overlay-rgb), 0.08);
+    font: 700 11px var(--sb-font-head);
+    text-align: center;
+}
+
+/* ---- Body ---- */
+.ship-body {
+    flex: 1;
+    min-height: 0;
+    overflow: auto;
+    padding: 18px 28px 28px;
+}
+
+.ship-message {
+    margin: 0;
+    padding: 12px 10px;
+    font-size: 13px;
+    color: var(--sb-text-faint);
+}
+
+/* ---- The matrix: each row is a grid on the same columns ---- */
+.ship-matrix {
+    min-width: min-content;
+    padding: 6px;
+    border-radius: var(--sb-r-card);
+    background: var(--sb-bg-panel);
+    box-shadow: var(--sb-edge);
+}
+
+.ship-rows {
+    margin: 0;
+    padding: 0;
+    list-style: none;
+}
+
+.ship-row {
+    display: grid;
+    grid-template-columns: var(--ship-columns);
+    align-items: center;
+    min-height: 40px;
+    padding: 0 10px 0 4px;
+    border-radius: var(--sb-r-control);
+    cursor: default;
+
+    &:hover {
+        background: rgba(var(--sb-overlay-rgb), 0.04);
+    }
+
+    &.is-piece.is-nested {
+        min-height: 34px;
+    }
+
+    &.is-cursor,
+    &.is-cursor:hover {
+        background: var(--sb-mint);
+        box-shadow: inset 0 0 0 1px rgba(var(--sb-accent-rgb), 0.25);
+    }
+}
+
+.ship-head {
+    position: sticky;
+    top: 0;
+    z-index: 1;
+    min-height: 32px;
+    background: var(--sb-bg-panel);
+
+    &:hover {
+        background: var(--sb-bg-panel);
+    }
+}
+
+.ship-head-rung,
+.ship-head-now {
+    font: 800 11px var(--sb-font-head);
+    white-space: nowrap;
+}
+
+.ship-head-rung {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    text-align: center;
+    color: var(--tone);
+}
+
+.ship-head-now {
+    padding-left: 14px;
+    color: var(--sb-text-muted);
+}
+
+/* ---- Title cell: the caret, the number, the title ---- */
+.ship-cell-title {
+    display: flex;
+    align-items: center;
+    gap: 2px;
+    min-width: 0;
+
+    .is-nested & {
+        padding-left: 22px;
+    }
+}
+
+.ship-caret,
+.ship-caret-space {
+    flex-shrink: 0;
+    width: 22px;
+    height: 22px;
+}
+
+.ship-caret {
+    appearance: none;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    padding: 0;
+    border: 0;
+    border-radius: 6px;
+    background: none;
+    color: var(--sb-text-faint);
+    cursor: pointer;
+
+    svg {
+        transition: transform 0.15s;
+    }
+
+    &.is-open svg {
+        transform: rotate(90deg);
+    }
+
+    &:hover {
+        background: rgba(var(--sb-overlay-rgb), 0.06);
+        color: var(--sb-text-strong);
+    }
+
+    @media (prefers-reduced-motion: reduce) {
+        svg {
+            transition: none;
+        }
+    }
+}
+
+.ship-title-btn {
+    appearance: none;
+    display: flex;
+    align-items: baseline;
+    gap: 6px;
+    min-width: 0;
+    padding: 2px 4px;
+    border: 0;
+    border-radius: 6px;
+    background: none;
+    color: var(--sb-text-strong);
+    font: 13px var(--sb-font-body);
+    text-align: left;
+    cursor: pointer;
+
+    &:hover .ship-title-text {
+        text-decoration: underline;
+        text-underline-offset: 2px;
+    }
+
+    .is-feature & {
+        font-weight: 700;
+    }
+
+    .is-nested & {
+        color: var(--sb-text);
+        font-size: 12.5px;
+    }
+
+    .is-done & {
+        color: var(--sb-text-muted);
+    }
+}
+
+.ship-number {
+    flex-shrink: 0;
+    font: 11.5px var(--sb-font-mono);
+    color: var(--sb-text-dimmest);
+}
+
+.ship-title-text {
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+
+/* ---- The track across the rung columns ---- */
+.ship-track {
+    grid-column: 2 / -2;
+    position: relative;
+    align-self: stretch;
+    min-height: 34px;
+
+    /* The line every piece's marks sit on. */
+    &.is-full::before {
+        content: '';
+        position: absolute;
+        top: 50%;
+        left: 0;
+        right: 0;
+        height: 1px;
+        background: var(--sb-line);
+    }
+}
+
+.ship-rail {
+    position: absolute;
+    top: 50%;
+    height: 2px;
+    margin-top: -1px;
+    border-radius: 1px;
+    background: var(--sb-text-dimmest);
+    opacity: 0.6;
+
+    &.is-done {
+        height: 3px;
+        margin-top: -1.5px;
+        background: var(--tone);
+        opacity: 0.55;
+    }
+}
+
+.ship-cluster {
+    position: absolute;
+    top: 50%;
+    display: inline-flex;
+    align-items: center;
+    gap: 3px;
+    transform: translate(-50%, -50%);
+}
+
+.ship-mark {
+    flex-shrink: 0;
+    width: var(--ship-mark);
+    height: var(--ship-mark);
+    border-radius: 50%;
+    box-sizing: border-box;
+
+    &.is-done {
+        background: var(--tone);
+    }
+
+    &.is-now {
+        border: 2px solid var(--tone);
+        background: var(--sb-bg-panel);
+    }
+
+    &.is-stopped {
+        border-radius: 3px;
+        background: var(--sb-red);
+    }
+
+    &.is-todo {
+        border: 1.5px solid var(--sb-ship-todo);
+        background: var(--sb-bg-panel);
+    }
+}
+
+.ship-more {
+    font: 700 10px var(--sb-font-head);
+    color: var(--sb-text-faint);
+}
+
+/* ---- The Now column ---- */
+.ship-now {
+    padding-left: 14px;
+    font-size: 12px;
+    line-height: 16px;
+    color: var(--sb-text-muted);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+
+    &.is-stopped {
+        color: var(--sb-red);
+        font-weight: 600;
+    }
+}

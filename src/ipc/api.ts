@@ -48,6 +48,7 @@ import type {AskPatchResult, CaptureTarget, RouteRequest} from '../domain/ask/mo
 import type {IssueWorktreeRequest, IssueWorktreeResult} from '../domain/plan/issue-session';
 import type {Plan, PlanSummary} from '../domain/plan/model';
 import type {ProjectOverview, ProjectOverviewOptions, WorktreeCleanResult} from '../domain/project/overview';
+import type {ShipStatusAnswer} from '../domain/ship/model';
 import type {
     ErrandResult,
     FixRequest,
@@ -488,6 +489,12 @@ export interface SwitchboardApi {
      * plans at all (`plansPending`), which answers in a fraction of the time.
      */
     projectOverview(projectPath: string, options?: ProjectOverviewOptions): Promise<ProjectOverview>;
+    /**
+     * The project's Ship status: its plans, maps, loose issues and loose PRs,
+     * each piece on the ladder from Idea to its last environment. Kept in main
+     * and served stale when a refresh fails.
+     */
+    projectShipStatus(projectPath: string): Promise<ShipStatusAnswer>;
     /**
      * Clean: remove the project's merged, clean, unlocked linked worktrees
      * with no session running in them, then prune. Never forced; branches are

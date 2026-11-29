@@ -28,7 +28,12 @@ import type {
     MergeAnswer,
     NewLineComment,
 } from '../../application/ports/github-cli';
-import {GitHubRateLimited, type PullRequestCloses} from '../../application/ports/github-cli';
+import {
+    GitHubRateLimited,
+    type CommitsAhead,
+    type DeploymentEnvironment,
+    type PullRequestCloses,
+} from '../../application/ports/github-cli';
 import type {IssueKey, Plan, PlanSummary} from '../../domain/plan/model';
 import {
     MORE_SUB_ISSUE_PAGES,
@@ -55,6 +60,15 @@ import {
 } from './gh-overview';
 import type {RepositoryIssue, RepositoryPullRequest} from '../../domain/project/overview';
 import {LATEST_TAG_QUERY, RECENT_TAGS_QUERY, toLatestTag, toTags} from './gh-tags';
+import {
+    COMPARE_JQ,
+    MERGED_PULL_REQUESTS_QUERY,
+    mergedSearch,
+    readCommitsAhead,
+    readDeploymentEnvironments,
+    toMergedPullRequests,
+} from './gh-ship';
+import type {MergedPullRequest} from '../../domain/ship/model';
 import {toCheck} from './gh-checks';
 import {BRANCH_PULL_REQUEST_QUERY, toBranchPullRequest} from './gh-branch-pr';
 import {INBOX_ISSUES_QUERY, ISSUE_THREAD_QUERY, toInboxIssues, toIssueThread} from './gh-inbox';
@@ -174,11 +188,13 @@ function isAuthFailure(result: GhResult): boolean {
 export class GhCli implements GitHubCli {
     private readonly run: GhRunner;
     private readonly budget: GraphqlBudget;
+    private readonly clock: Clock;
 
     constructor(options: GhCliOptions = {}) {
         this.run = options.run ?? defaultGhRunner(options.env);
+        this.clock = options.clock ?? systemClock;
         this.budget = new GraphqlBudget({
-            clock: options.clock ?? systemClock,
+            clock: this.clock,
             log: options.log ?? {info: () => {}},
             timers: options.timers,
         });
@@ -381,11 +397,32 @@ export class GhCli implements GitHubCli {
 
     public async refContains(repo: string, ref: string, sha: string): Promise<boolean | null> {
         if (!REPO.test(repo) || !/^[0-9a-f]{7,40}$/i.test(sha) || !ref) return null;
-        const body = await this.getJson(`repos/${repo}/compare/${sha}...${encodeURIComponent(ref)}`);
+        // Only the status: the compare's answer carries every file's patch between the two.
+        const body = await this.getJson(`repos/${repo}/compare/${sha}...${encodeURIComponent(ref)}`, '{status}');
         const status = body?.status;
         if (typeof status !== 'string') return null;
         // The tag is ahead of the commit, or is it: the commit is in the tag.
         return status === 'ahead' || status === 'identical';
+    }
+
+    // ── Ship status: the query, the walk and their mapping are in `gh-ship.ts` ──
+
+    public async mergedPullRequests(repo: string, sinceIso: string): Promise<MergedPullRequest[] | null> {
+        if (!REPO.test(repo) || !/^\d{4}-\d{2}-\d{2}/.test(sinceIso)) return null;
+        const data = await this.graphql('mergedPullRequests', MERGED_PULL_REQUESTS_QUERY, {
+            search: mergedSearch(repo, sinceIso),
+        });
+        return data ? toMergedPullRequests(data, repo) : null;
+    }
+
+    public async deploymentEnvironments(repo: string): Promise<DeploymentEnvironment[] | null> {
+        if (!REPO.test(repo)) return null;
+        return readDeploymentEnvironments(repo, (path) => this.getJson(path), this.clock.now());
+    }
+
+    public async commitsAhead(repo: string, base: string, head: string): Promise<CommitsAhead | null> {
+        if (!REPO.test(repo) || !base || !/^[0-9a-f]{7,40}$/i.test(head)) return null;
+        return readCommitsAhead(repo, base, head, (path) => this.getJson(path, COMPARE_JQ));
     }
 
     public async inboxIssuesIn(repo: string): Promise<InboxIssuesAnswer | null> {
@@ -606,9 +643,9 @@ export class GhCli implements GitHubCli {
         return this.rest(['api', '--method', 'POST', ciJobPaths.rerunFailed(repo, runId)]);
     }
 
-    /** A REST read's JSON; null when `gh` could not ask or GitHub refused. */
-    private async getJson(path: string): Promise<any | null> {
-        const result = await this.run(['api', path]);
+    /** A REST read's JSON, cut down by `jq` when given; null when `gh` could not ask or GitHub refused. */
+    private async getJson(path: string, jq?: string): Promise<any | null> {
+        const result = await this.run(jq ? ['api', path, '--jq', jq] : ['api', path]);
         if (result.missing || result.code !== 0) return null;
         try {
             return JSON.parse(result.stdout);

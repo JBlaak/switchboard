@@ -21,6 +21,7 @@ import type {IssueThread} from '../../domain/inbox/issue-manager';
 import type {LaneRead, MergeMethod, WorkflowFile} from '../../domain/merge-manager/model';
 import type {OpenPullRequest} from '../../domain/merge-manager/not-landed';
 import type {BranchPullRequest} from '../../domain/inbox/stage';
+import type {MergedPullRequest} from '../../domain/ship/model';
 
 /** Whether `gh` can be asked anything: installed, and signed in to github.com. */
 export type {GitHubAvailability};
@@ -119,6 +120,30 @@ export interface GitHubCli {
 
     /** Whether `ref` (a tag) contains commit `sha`, by GitHub's compare (#414). Null when unavailable. */
     refContains(repo: string, ref: string, sha: string): Promise<boolean | null>;
+
+    // ── Ship status: what merged lately, and where it is deployed ──
+
+    /**
+     * The PRs merged into `repo` since `sinceIso` (a date or a time), newest
+     * merge first: at most 50, each with its merge commit and the issues it
+     * closes. One GraphQL search. Null when unavailable.
+     */
+    mergedPullRequests(repo: string, sinceIso: string): Promise<MergedPullRequest[] | null>;
+
+    /**
+     * The deployment environments of `repo` (GitHub Deployments, REST), from
+     * its newest 100 deployments: each with its newest deployment's state and
+     * its newest successful one. An environment with no deployment in the
+     * last 90 days is left out. Empty when it has none; null when unavailable.
+     */
+    deploymentEnvironments(repo: string): Promise<DeploymentEnvironment[] | null>;
+
+    /**
+     * The commits `head` has that `base` lacks, by GitHub's compare, as shas:
+     * none when `head` is `base` or behind it. Read up to 300 commits;
+     * `complete` when that was all of them. Null when unavailable.
+     */
+    commitsAhead(repo: string, base: string, head: string): Promise<CommitsAhead | null>;
 
     /**
      * The open issues in `repo` as the Issue manager reads them (#413): each
@@ -313,6 +338,34 @@ export type CiJobQueueCalls =
     | 'runCompleted'
     | 'cancelRun'
     | 'rerunFailedJobs';
+
+/** What a ship status reads (Ship status page). */
+export type ShipReads = 'mergedPullRequests' | 'deploymentEnvironments' | 'commitsAhead' | 'refContains' | 'recentTags';
+
+/** What `commitsAhead` answers: the shas read, and whether they are all of them. */
+export interface CommitsAhead {
+    shas: string[];
+    complete: boolean;
+}
+
+/**
+ * One deployment environment as `deploymentEnvironments` reads it: its
+ * newest deployment and that deployment's state, and its newest successful
+ * deployment (which is the newest one when that succeeded).
+ */
+export interface DeploymentEnvironment {
+    /** Its name on GitHub: `production`, `staging`, `github-pages`. */
+    name: string;
+    latest: {
+        sha: string;
+        /** The newest status's state: `success`, `failure`, `error`, `in_progress`, `queued`, `pending`, `inactive`; `pending` without one. */
+        state: string;
+        /** When that status was set; the deployment's creation without one. */
+        at: string;
+    };
+    /** Null when none of the deployments looked at succeeded. */
+    latestSuccess: {sha: string; at: string} | null;
+}
 
 /** A PR and the issues it closes. */
 export interface PullRequestCloses {

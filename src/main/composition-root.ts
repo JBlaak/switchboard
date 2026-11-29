@@ -68,6 +68,7 @@ import {SessionLinksService} from '../application/services/session-links-service
 import {IssueSessionService, type IssueSessionCandidate} from '../application/services/issue-session-service';
 import {PlanService} from '../application/services/plan-service';
 import {ProjectOverviewService} from '../application/services/project-overview-service';
+import {ShipStatusService} from '../application/services/ship-status-service';
 import {MergeQueueWatchService} from '../application/services/merge-queue-watch-service';
 import {ReviewService} from '../application/services/review-service';
 import {PullRequestPageService} from '../application/services/pull-request-page-service';
@@ -279,6 +280,8 @@ export interface Container {
     readonly worktreeCleanup: WorktreeCleanupService;
     readonly plans: PlanService;
     readonly projectOverview: ProjectOverviewService;
+    /** Ship status: the project page's reads plus merged PRs and deployments, on one ladder. */
+    readonly shipStatus: ShipStatusService;
     /** The merge queue outside the project page (#315): the sidebar's pills and the header panel. */
     readonly mergeQueueWatch: MergeQueueWatchService;
     /** The Merge manager (#434): landed PRs, their lanes and stages, Land and Unland, read every minute. */
@@ -1511,6 +1514,15 @@ export function buildContainer(): Container {
         agentlessRemote,
     });
 
+    // Ship status: the project page's reads, shared, plus merged PRs and deployments.
+    const shipStatus = new ShipStatusService({
+        reads: projectOverview,
+        owners: issueSessions,
+        github,
+        releasesTagged: (projectPath) => inboxSettings.releasesTagged(projectPath),
+        clock,
+    });
+
     // The merge queue of every running session's repository (#315), page or no
     // page, on the CI watch's cadence.
     const mergeQueueWatch = new MergeQueueWatchService({
@@ -1863,6 +1875,7 @@ export function buildContainer(): Container {
         worktreeCleanup,
         plans,
         projectOverview,
+        shipStatus,
         mergeQueueWatch,
         mergeManager,
         fixErrands,

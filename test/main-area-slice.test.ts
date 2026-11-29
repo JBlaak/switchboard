@@ -6,7 +6,7 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {initialRendererState, rekeyState, rootReducer} from '../src/renderer/state/root';
-import {highlightedSession, projectPlan, projectPlanOwner} from '../src/renderer/state/main-area-slice';
+import {highlightedSession, projectPlan, projectPlanOwner, projectShip} from '../src/renderer/state/main-area-slice';
 import type {RendererEvent} from '../src/renderer/state/events';
 import type {RendererState} from '../src/renderer/state/root';
 
@@ -135,6 +135,36 @@ test('a sidebar click while a project is open shows that session and closes the 
     /* Then */
     assert.deepEqual(next.mainArea.route, {kind: 'session', sessionId: 's2'});
     assert.equal(projectPlan(next.mainArea), null);
+});
+
+test('a project’s Ship status is a project route of its own, opened once, with no row lit', () => {
+    /* Given */
+    const ship: RendererEvent = {type: 'projectOpened', projectPath: '/dev/app', view: {kind: 'ship'}};
+    const state = run(onScreen('s1'), ship);
+
+    /* When */
+    const again = rootReducer(state, ship);
+
+    /* Then */
+    assert.deepEqual(state.mainArea.route, {kind: 'project', projectPath: '/dev/app', view: {kind: 'ship'}});
+    assert.equal(projectShip(state.mainArea), '/dev/app');
+    assert.equal(projectPlan(state.mainArea), null);
+    assert.equal(highlightedSession(state.mainArea), null);
+    assert.equal(again.mainArea, state.mainArea);
+});
+
+test('back from the Ship status is the project’s overview, and Close goes back to the session', () => {
+    /* Given */
+    const state = run(onScreen('s1'), {type: 'projectOpened', projectPath: '/dev/app', view: {kind: 'ship'}});
+
+    /* When */
+    const back = run(state, {type: 'projectOpened', projectPath: '/dev/app', view: {kind: 'overview'}});
+    const closed = run(state, {type: 'projectClosed'});
+
+    /* Then */
+    assert.equal(projectShip(back.mainArea), null);
+    assert.deepEqual(back.mainArea.route, {kind: 'project', projectPath: '/dev/app', view: {kind: 'overview'}});
+    assert.deepEqual(closed.mainArea.route, {kind: 'session', sessionId: 's1'});
 });
 
 for (const [what, events, kind] of [

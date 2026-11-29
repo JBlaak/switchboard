@@ -1,6 +1,7 @@
 /**
  * The project page's header (#173): Close, the project's name and where it
- * is, and the GitHub, Settings and New session buttons.
+ * is, and the GitHub, Ship status, Settings and New session buttons. Ship
+ * status shows where GitHub does, for a project on this Mac.
  *
  * The subline has the GitHub repository and the current branch, as the
  * project overview (#172) answers them (#174), then the path, then how fresh
@@ -35,7 +36,14 @@ import {CopyOriginLink, HandOffButton} from './HandoffSections';
 import {useHostLink, VmLink} from './VmLink';
 import {HTML} from '../session-list/markup';
 import {isProjectPinned, toggleProjectPin} from '../session-list/actions';
-import {closeProject, isRemoteProject, openProjectOnGitHub, openProjectSettings, startProjectSession} from './actions';
+import {
+    closeProject,
+    isRemoteProject,
+    openProjectOnGitHub,
+    openProjectSettings,
+    openProjectShipStatus,
+    startProjectSession,
+} from './actions';
 
 /** The repository on GitHub, as a link, and the branch the main checkout is on. */
 function HeaderFacts({projectPath}: {projectPath: string}): JSX.Element | null {
@@ -244,6 +252,25 @@ export function ProjectHeader({projectPath}: {projectPath: string}): JSX.Element
                                 <path d="M14 4h6v6M20 4l-9 9M18 14v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1h5" />
                             </svg>
                             GitHub
+                        </button>
+                    )}
+                    {!remote && opensGitHub(projectPath, vm) && !noGitHub && (
+                        <button type="button" className="sw-btn" onClick={() => openProjectShipStatus(projectPath)}>
+                            <svg
+                                width="14"
+                                height="14"
+                                viewBox="0 0 24 24"
+                                fill="none"
+                                stroke="currentColor"
+                                strokeWidth="2"
+                                strokeLinecap="round"
+                                aria-hidden="true">
+                                <path d="M3 12h18" />
+                                <circle cx="5" cy="12" r="2" fill="currentColor" />
+                                <circle cx="12" cy="12" r="2" />
+                                <circle cx="19" cy="12" r="2" />
+                            </svg>
+                            Ship status
                         </button>
                     )}
                     {!remote && <HandOffButton projectPath={projectPath} />}

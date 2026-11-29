@@ -176,6 +176,8 @@ export const INVOKE = {
     projectOverview: 'project:overview',
     projectCleanWorktrees: 'project:clean-worktrees',
     projectForgetPlans: 'project:forget-plans',
+    // Ship status: a project's work on one ladder, idea to production
+    projectShipStatus: 'project:ship-status',
     // The merge queue's buttons and errands (#315)
     queueNudge: 'queue:nudge',
     queueForgetNudge: 'queue:forget-nudge',

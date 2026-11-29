@@ -42,6 +42,8 @@ import {initialSessionWorkState, rekeySessionWork, sessionWorkReducer} from './s
 import {initialPlanState, planReducer, rekeyPlan} from './plan-slice';
 import {highlightedSession, initialMainAreaState, mainAreaReducer, rekeyMainArea} from './main-area-slice';
 import {initialProjectPageState, projectPageReducer} from './project-page-slice';
+import {initialShipStatusState, shipStatusReducer} from './ship-status-slice';
+import type {ShipStatusState} from './ship-status-slice';
 import {initialTasksState, tasksReducer} from './tasks-slice';
 import {initialPhoneAccessState, phoneAccessReducer, rekeyPhoneAccess} from './phone-access-slice';
 import {initialSettingsState, settingsReducer} from './settings-slice';
@@ -137,6 +139,8 @@ export interface RendererState {
     readonly bugPage: BugPageState;
     /** GitHub's GraphQL budget: until when expensive reads are held back, for the freshness lines. */
     readonly github: GithubState;
+    /** A project's Ship status page: main's answer, its switch, Hide shipped, the unfolded features and the cursor. */
+    readonly shipStatus: ShipStatusState;
 }
 
 export function initialRendererState(activeSessionId: string | null = null): RendererState {
@@ -182,6 +186,7 @@ export function initialRendererState(activeSessionId: string | null = null): Ren
         scheduleCreate: initialScheduleCreateState,
         bugPage: initialBugPageState,
         github: initialGithubState,
+        shipStatus: initialShipStatusState,
     };
 }
 
@@ -235,6 +240,7 @@ export function rootReducer(state: RendererState, event: RendererEvent): Rendere
     const scheduleCreate = scheduleCreateReducer(state.scheduleCreate, event);
     const bugPage = bugPageReducer(state.bugPage, event);
     const github = githubReducer(state.github, event);
+    const shipStatus = shipStatusReducer(state.shipStatus, event);
 
     return settle(state, {
         view,
@@ -278,6 +284,7 @@ export function rootReducer(state: RendererState, event: RendererEvent): Rendere
         scheduleCreate,
         bugPage,
         github,
+        shipStatus,
     });
 }
 
@@ -362,6 +369,8 @@ export function rekeyState(state: RendererState, oldId: string, newId: string): 
         bugPage: state.bugPage,
         // Names no session.
         github: state.github,
+        // Keyed by project path and GitHub keys, which a re-key leaves alone.
+        shipStatus: state.shipStatus,
     });
 }
 

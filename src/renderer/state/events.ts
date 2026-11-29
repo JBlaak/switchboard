@@ -36,6 +36,7 @@ import type {BackgroundTask} from '../../domain/session/background-tasks';
 import type {ToolbarEvent} from './toolbar-slice';
 import type {SessionListEvent} from './session-list-slice';
 import type {ProjectPageEvent} from './project-page-slice';
+import type {ShipStatusEvent} from './ship-status-slice';
 import type {TasksPageEvent} from './tasks-slice';
 import type {IssueManagerEvent} from './issue-manager-slice';
 import type {BugPageEvent} from './bug-page-slice';
@@ -402,6 +403,7 @@ export type RendererEvent =
     | ToolbarEvent
     | SessionListEvent
     | ProjectPageEvent
+    | ShipStatusEvent
     | PhoneAccessEvent
     | SessionTaskEvent
     | TasksPageEvent
