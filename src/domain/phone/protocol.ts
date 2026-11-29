@@ -37,6 +37,8 @@ export const FEATURES = {
     chat: 'chat',
     /** `land-check`, `land` and `unland`, answered with a session's `land` and `land-result`. */
     land: 'land',
+    /** `snooze`, answered with the next `sessions`, whose rows carry `snoozedUntil`. */
+    snooze: 'snooze',
 } as const;
 
 /** The Bonjour service type the Mac advertises. */
@@ -94,6 +96,13 @@ export interface PhoneSession {
      * teammate's that is not landed). Only from a Mac that names FEATURES.land.
      */
     land?: PhoneLand;
+    /**
+     * Epoch ms the session is snoozed until, as the Mac's sidebar keeps it out
+     * of the list until then; left out when it isn't snoozed, or the time has
+     * passed. The phone hides it by its own clock and lists it under Snoozed.
+     * Only from a Mac that names FEATURES.snooze.
+     */
+    snoozedUntil?: number;
 }
 
 /**
@@ -231,6 +240,12 @@ export type ClientMessage =
     | {type: 'list-projects'}
     /** Archive the session, as ⌘E does on the Mac: it is stopped first, and stays listed if that fails. */
     | {type: 'archive'; sessionId: string}
+    /**
+     * Snooze the session until `until` (epoch ms), or wake it with null, as the
+     * sidebar's moon does: nothing is stopped. The next `sessions` says so.
+     * Only to a Mac that named FEATURES.snooze.
+     */
+    | {type: 'snooze'; sessionId: string; until: number | null}
     /**
      * Voice input: a recording starts. `sessionId`, when the phone is in a
      * session, primes Whisper and the cleanup with that session's project. A
