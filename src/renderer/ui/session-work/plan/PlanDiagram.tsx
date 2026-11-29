@@ -14,7 +14,7 @@ import {issueKeyString, sameIssue} from '../../../../domain/plan/model';
 import type {IssueKey, NodeState, Plan, PlanLayout} from '../../../../domain/plan/model';
 import {arrowInChain, chainOf, inChain, NODE_H, NODE_W, PAD, GHOST_H, planGeometry} from './geometry';
 import {issueIn, issueUrl, levelStatus, nodeMiniLine, planQueuePill, shortRef, STATE_LABEL} from './describe';
-import {readyOnLevel} from './start-level';
+import {readyOnLevel} from '../../../../domain/plan/layout';
 import type {MergeManagerState} from '../../../../domain/merge-manager/model';
 import type {IssueActions, PlanHandlers, PlanUi} from './types';
 import {sameRepository} from '../../../../domain/project/repo-url';

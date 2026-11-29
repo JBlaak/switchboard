@@ -1,7 +1,7 @@
 /**
  * What a paired phone can do once it is in (#194): see the running sessions,
  * watch and type into a session's terminal, answer its questions, and start a
- * new one through Ask Patch. Also the Mac's side of terminal ownership, which
+ * new one through Ask Patch or from a plan (`PhonePlansService`). Also the Mac's side of terminal ownership, which
  * the terminal IPC handlers ask before they resize or type.
  *
  * The phone access service hands every connection over after `welcome`; from
@@ -24,7 +24,7 @@ import {routeCandidates, folderName} from '../../domain/ask/route';
 import {parseRemoteProjectPath} from '../../domain/project/remote-target';
 import {byRecency, sessionRecency} from '../../domain/project/project-recency';
 import {isAgentPty} from './agent-client/agent-pty';
-import {defaultSessionOptions} from '../../domain/launch/session-options';
+import {defaultSessionOptions, type SessionOptions} from '../../domain/launch/session-options';
 import {MAC, NO_OWNERSHIP, acceptsInput, applyOwnership, ownerOf} from '../../domain/phone/ownership';
 import {sessionTier, TIER_ATTENTION, TIER_RUNNING} from '../../domain/session/tiers';
 import {turnHolds, type BackgroundTask, type TurnHolds} from '../../domain/session/background-tasks';
@@ -67,6 +67,7 @@ import type {GrillService} from './grill-service';
 import type {BatteryService} from './battery-service';
 import type {VoiceService} from './voice-service';
 import type {PhoneChatService} from './phone-chat-service';
+import type {PhonePlansService, PlanRequestContext} from './phone-plans-service';
 import type {OpenSessionRequest, OpenSessionResult} from './session-launcher';
 
 /**
@@ -134,6 +135,8 @@ export interface PhoneSessionsServiceDeps {
     battery: Pick<BatteryService, 'connected' | 'disconnected'>;
     /** The chat view: a session's transcript as messages, which keeps its own subscriptions per connection. */
     chat: Pick<PhoneChatService, 'message' | 'disconnected' | 'sessionForked'>;
+    /** The Plans tab: lists, lays out and starts from plans; a start is launched here, owned by the phone. */
+    plans: Pick<PhonePlansService, 'message'>;
     ids: IdGenerator;
     clock: Clock;
     timers: Timers;
@@ -279,6 +282,14 @@ export class PhoneSessionsService {
             case 'land':
             case 'unland':
                 void this.landAction(phone, message.type, message.sessionId);
+                return;
+            case 'plans-list':
+            case 'plan-get':
+            case 'plan-start':
+                void this.deps.plans.message(
+                    this.planContext(phone, message.type === 'plan-start' ? sizeOf(message) : undefined),
+                    message,
+                );
                 return;
             case 'hello':
             case 'pair':
@@ -595,7 +606,8 @@ export class PhoneSessionsService {
             if (phone.open) phone.connection.send({type: 'land-result', sessionId: requested, action, ...result});
         };
         const land = this.landOf(sessionId, landing.state());
-        if (!land) return answer({ok: false, error: phoneLandFailedText(action, 0, 'this session has no pull request')});
+        if (!land)
+            return answer({ok: false, error: phoneLandFailedText(action, 0, 'this session has no pull request')});
         const {repository, number} = land;
         if (action === 'unland' && land.offer !== 'landed') {
             return answer({ok: false, error: phoneLandFailedText(action, number, 'it is not landed')});
@@ -766,20 +778,43 @@ export class PhoneSessionsService {
         else phone.connection.send({type: 'ask-started', requestId, sessionId: started.sessionId});
     }
 
-    /**
-     * Start a Claude session with the project's default options, owned by the
-     * phone from the start: the PTY takes its size as soon as it exists, and the
-     * Mac shows the placeholder for it.
-     */
-    private async launch(
+    /** Start a Claude session with the project's default options and `prompt`, owned by the phone (`launchWith`). */
+    private launch(
         phone: Phone,
         projectPath: string,
         prompt: string,
         size: TerminalSize | undefined,
     ): Promise<{sessionId: string} | {error: string}> {
-        const {launcher, settings, ids, renderer, log} = this.deps;
+        const options = {...defaultSessionOptions(this.deps.settings.effective(projectPath)), initialPrompt: prompt};
+        return this.launchWith(phone, projectPath, options, size);
+    }
+
+    /**
+     * What a Plans tab request answers and starts with: its answers go to the
+     * phone while it is connected, and its sessions are the phone's.
+     */
+    private planContext(phone: Phone, size: TerminalSize | undefined): PlanRequestContext {
+        return {
+            send: (message) => {
+                if (phone.open) phone.connection.send(message);
+            },
+            launch: (projectPath, options) => this.launchWith(phone, projectPath, options, size),
+        };
+    }
+
+    /**
+     * Start a Claude session in `projectPath` with `options`, owned by the
+     * phone from the start: the PTY takes its size as soon as it exists, and
+     * the Mac shows the placeholder for it.
+     */
+    private async launchWith(
+        phone: Phone,
+        projectPath: string,
+        options: SessionOptions,
+        size: TerminalSize | undefined,
+    ): Promise<{sessionId: string} | {error: string}> {
+        const {launcher, ids, renderer, log} = this.deps;
         const sessionId = ids.newId();
-        const options = {...defaultSessionOptions(settings.effective(projectPath)), initialPrompt: prompt};
         let opened: OpenSessionResult;
         try {
             opened = await launcher.open({sessionId, projectPath, isNew: true, options});

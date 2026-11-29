@@ -11,7 +11,7 @@ import type {TaskRow} from '../../../domain/tasks/model';
 import {dismissStart, startFromTask} from './actions';
 import {useStore} from '../use-store';
 import {StartWhereButtons} from '../session-handoff/StartWhereButtons';
-import {handOffQuestion} from '../session-handoff/start-on-vm';
+import {handOffQuestion} from '../../../application/services/start-on-vm';
 import type {HandoffHost} from '../../../application/services/project-handoff';
 
 const NO_HOSTS: readonly HandoffHost[] = [];

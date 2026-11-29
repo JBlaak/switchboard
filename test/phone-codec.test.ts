@@ -10,6 +10,8 @@ import {
 } from '../src/domain/phone/codec';
 import type {ClientMessage, PairingInvite} from '../src/domain/phone/protocol';
 
+const PLAN = {repository: 'me/app', number: 1};
+
 /** One of every message, the way a well-behaved phone sends it. */
 const EVERY_MESSAGE: ClientMessage[] = [
     {type: 'hello', protocol: 1, appVersion: '2.9.0'},
@@ -58,6 +60,32 @@ const EVERY_MESSAGE: ClientMessage[] = [
     {type: 'grill-cancel-queue', sessionId: 's1', roundId: 'b1'},
     {type: 'chat-subscribe', sessionId: 's1'},
     {type: 'chat-unsubscribe', sessionId: 's1'},
+    {type: 'plans-list'},
+    {type: 'plan-get', repository: 'JBlaak/switchboard', number: 121, projectPath: '/Users/joris/switchboard'},
+    {
+        type: 'plan-start',
+        requestId: 'p1',
+        projectPath: '/Users/joris/switchboard',
+        plan: {repository: 'JBlaak/switchboard', number: 121},
+        start: {kind: 'issue', repository: 'JBlaak/switchboard', number: 124},
+        cols: 48,
+        rows: 30,
+    },
+    {
+        type: 'plan-start',
+        requestId: 'p2',
+        projectPath: '/p',
+        plan: {repository: 'me/app.js', number: 1},
+        start: {kind: 'issue', repository: 'other-org/lib_x', number: 9, existing: 'reuse'},
+    },
+    {type: 'plan-start', requestId: 'p3', projectPath: '/p', plan: PLAN, start: {kind: 'level'}},
+    {
+        type: 'plan-start',
+        requestId: 'p4',
+        projectPath: '/p',
+        plan: PLAN,
+        start: {kind: 'launcher', launcher: 'reconcile'},
+    },
 ];
 
 const GRILL = {sessionId: 's1', roundId: 'b1'};
@@ -212,6 +240,40 @@ const MALFORMED: Record<string, unknown[]> = {
     ],
     'grill-queue': [{type: 'grill-queue', sessionId: 's1', roundId: ''}],
     'grill-cancel-queue': [{type: 'grill-cancel-queue', sessionId: 'x'.repeat(257), roundId: 'b1'}],
+    'plan-get': [
+        {type: 'plan-get', number: 1, projectPath: '/p'},
+        {type: 'plan-get', repository: 'me/app', projectPath: '/p'},
+        {type: 'plan-get', repository: 'me/app', number: 1},
+        {type: 'plan-get', repository: 'app', number: 1, projectPath: '/p'},
+        {type: 'plan-get', repository: 'me/app/extra', number: 1, projectPath: '/p'},
+        {type: 'plan-get', repository: 'me/a pp', number: 1, projectPath: '/p'},
+        {type: 'plan-get', repository: 'me/' + 'x'.repeat(260), number: 1, projectPath: '/p'},
+        {type: 'plan-get', repository: 'me/app', number: 0, projectPath: '/p'},
+        {type: 'plan-get', repository: 'me/app', number: 1.5, projectPath: '/p'},
+        {type: 'plan-get', repository: 'me/app', number: '1', projectPath: '/p'},
+        {type: 'plan-get', repository: 'me/app', number: 1, projectPath: ''},
+    ],
+    'plan-start': [
+        {type: 'plan-start', projectPath: '/p', plan: PLAN, start: {kind: 'level'}},
+        {type: 'plan-start', requestId: 'p1', plan: PLAN, start: {kind: 'level'}},
+        {type: 'plan-start', requestId: 'p1', projectPath: '/p', start: {kind: 'level'}},
+        {type: 'plan-start', requestId: 'p1', projectPath: '/p', plan: {repository: 'me/app'}, start: {kind: 'level'}},
+        {type: 'plan-start', requestId: 'p1', projectPath: '/p', plan: 'me/app#1', start: {kind: 'level'}},
+        {type: 'plan-start', requestId: 'p1', projectPath: '/p', plan: PLAN},
+        {type: 'plan-start', requestId: 'p1', projectPath: '/p', plan: PLAN, start: {kind: 'everything'}},
+        {type: 'plan-start', requestId: 'p1', projectPath: '/p', plan: PLAN, start: {kind: 'issue', number: 2}},
+        {
+            type: 'plan-start',
+            requestId: 'p1',
+            projectPath: '/p',
+            plan: PLAN,
+            start: {kind: 'issue', repository: 'me/app', number: 2, existing: 'delete'},
+        },
+        {type: 'plan-start', requestId: 'p1', projectPath: '/p', plan: PLAN, start: {kind: 'launcher'}},
+        {type: 'plan-start', requestId: 'p1', projectPath: '/p', plan: PLAN, start: {kind: 'launcher', launcher: 'x'}},
+        {type: 'plan-start', requestId: 'p1', projectPath: '/p', plan: PLAN, start: {kind: 'level'}, cols: 48},
+        {type: 'plan-start', requestId: 'p1', projectPath: '/p', plan: PLAN, start: {kind: 'level'}, cols: 0, rows: 9},
+    ],
 };
 
 test('every client message round-trips through JSON', () => {
@@ -227,7 +289,10 @@ test('every client message round-trips through JSON', () => {
 
 test('the malformed cases cover every message type', () => {
     /* Given */
-    const types = [...new Set(EVERY_MESSAGE.map((message) => message.type))].filter((type) => type !== 'list-projects');
+    const types = [...new Set(EVERY_MESSAGE.map((message) => message.type))].filter(
+        // Nothing to break in a message with no fields.
+        (type) => type !== 'list-projects' && type !== 'plans-list',
+    );
 
     /* When */
     const covered = Object.keys(MALFORMED);

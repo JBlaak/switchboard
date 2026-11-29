@@ -7,10 +7,17 @@
 import {openSession, startClaudeSessionIn} from '../../../features/sessions/session-actions';
 import {resolveDefaultSessionOptions} from '../../../features/dialogs/launch-options';
 import {sessionMap} from '../../../state/session-store';
-import {startIssueSessionWith, type StartIssueSessionRequest, type StartIssueSessionSteps} from './start-issue-session';
+import {
+    startIssueSessionWith,
+    type StartIssueSessionRequest,
+    type StartIssueSessionSteps,
+} from '../../../../application/services/plan-start/start-issue-session';
 import {vmStartSteps} from '../../session-handoff/vm-start-steps';
 import type {IssueSessionStart} from '../../../../domain/plan/issue-session';
-import {startMapLauncherWith, type MapLauncherRequest} from './start-map-launcher';
+import {
+    startMapLauncherWith,
+    type MapLauncherRequest,
+} from '../../../../application/services/plan-start/start-map-launcher';
 
 /**
  * Start a session on a plan's issue: a worktree on a branch named after it,

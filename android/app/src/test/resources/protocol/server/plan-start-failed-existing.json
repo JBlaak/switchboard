@@ -1,0 +1,6 @@
+{
+    "type": "plan-start-failed",
+    "requestId": "r-1",
+    "reason": "Branch 542-plans-tab exists",
+    "existing": {"branch": "542-plans-tab", "changedFiles": 3, "ahead": 2, "main": false, "sessionId": "s-3"}
+}

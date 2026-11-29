@@ -3,7 +3,7 @@
  * renderer starts the session in the copy, as it starts any VM session.
  */
 import {startClaudeSessionOnVm} from '../../features/sessions/session-actions';
-import type {VmStartSteps} from './start-on-vm';
+import type {VmStartSteps} from '../../../application/services/start-on-vm';
 
 export const vmStartSteps: VmStartSteps = {
     handOff: async (localPath, hostKey, worktrees, options, onProgress) => {

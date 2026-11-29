@@ -29,7 +29,7 @@ import {
 import {blockersInPlan} from './geometry';
 import type {IssueActions, PlanHandlers} from './types';
 import {StartWhereButtons} from '../../session-handoff/StartWhereButtons';
-import {handOffQuestion} from '../../session-handoff/start-on-vm';
+import {handOffQuestion} from '../../../../application/services/start-on-vm';
 import {StartSteps} from '../../session-handoff/StartSteps';
 
 export function IssueDetail({

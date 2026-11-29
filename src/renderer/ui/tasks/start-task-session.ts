@@ -15,7 +15,7 @@ import type {SessionOptions} from '../../../domain/launch/session-options';
 import type {TaskSessionStart, TaskStartPreparation, TaskStartRequest} from '../../../domain/tasks/surface';
 import type {HandoffHost} from '../../../application/services/project-handoff';
 import {isRemoteProjectPath} from '../../../domain/project/remote-target';
-import {handOffWorktree, type VmStartSteps} from '../session-handoff/start-on-vm';
+import {handOffWorktree, type VmStartSteps} from '../../../application/services/start-on-vm';
 
 export interface StartTaskSessionSteps {
     prepare(request: TaskStartRequest): Promise<TaskStartPreparation>;

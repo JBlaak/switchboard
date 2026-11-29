@@ -70,7 +70,7 @@ internal val clientFixtures: List<Pair<String, ClientMessage>> = listOf(
     "land-check" to ClientMessage.LandCheck(sessionId = "s-1"),
     "land" to ClientMessage.Land(sessionId = "s-1"),
     "unland" to ClientMessage.Unland(sessionId = "s-1"),
-)
+) + planClientFixtures
 
 private const val SWITCHBOARD_PATH = "/Users/joris/Development/switchboard"
 private val pixel = TerminalOwner.Device(deviceId = "d-7", name = "Pixel 9")
@@ -380,4 +380,4 @@ internal val serverFixtures: List<Pair<String, ServerMessage>> = listOf(
         sessionId = "s-1",
         messages = listOf(ChatMessage(id = "a3:0", role = ChatRole.Assistant, text = "Pushed.")),
     ),
-)
+) + planServerFixtures

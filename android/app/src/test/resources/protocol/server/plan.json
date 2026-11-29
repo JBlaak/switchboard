@@ -1,0 +1,59 @@
+{
+    "type": "plan",
+    "plan": {
+        "repository": "jblaak/switchboard",
+        "number": 540,
+        "title": "Plans on the Android app",
+        "wayfinder": false,
+        "projectPath": "/Users/joris/Development/switchboard",
+        "parent": {"repository": "jblaak/switchboard", "number": 500, "title": "Phone parity"},
+        "current": 2,
+        "levels": [
+            {"level": 1, "issues": [{"repository": "jblaak/switchboard", "number": 541}]},
+            {"level": 2, "issues": [{"repository": "jblaak/switchboard", "number": 542}, {"repository": "jblaak/switchboard", "number": 543}]}
+        ],
+        "issues": [
+            {
+                "repository": "jblaak/switchboard",
+                "number": 541,
+                "title": "Protocol messages",
+                "state": "merged",
+                "summary": "Add the **plans** messages.",
+                "acceptance": [{"text": "Codec round-trips", "done": true}],
+                "pullRequests": [{"number": 600, "state": "merged", "draft": false, "additions": 159, "deletions": 1}],
+                "blockedBy": [],
+                "unlocks": [{"repository": "jblaak/switchboard", "number": 542}, {"repository": "jblaak/switchboard", "number": 543}],
+                "sessionId": null
+            },
+            {
+                "repository": "jblaak/switchboard",
+                "number": 542,
+                "title": "Plans tab",
+                "state": "ready",
+                "summary": "",
+                "acceptance": [{"text": "Lists pinned plans first", "done": false}],
+                "pullRequests": [],
+                "blockedBy": [
+                    {"repository": "jblaak/switchboard", "number": 541, "title": "Protocol messages", "state": "closed", "outside": false},
+                    {"repository": "jblaak/patch", "number": 12, "title": "Plan glyphs", "state": "open", "outside": true}
+                ],
+                "unlocks": [],
+                "sessionId": null
+            },
+            {
+                "repository": "jblaak/switchboard",
+                "number": 543,
+                "title": "Plan screen",
+                "state": "draft",
+                "summary": "",
+                "acceptance": [],
+                "pullRequests": [{"number": 601, "state": "open", "draft": true, "additions": 20, "deletions": 4}],
+                "blockedBy": [],
+                "unlocks": [],
+                "sessionId": "s-4"
+            }
+        ],
+        "warnings": ["#539 was closed without a PR"],
+        "levelStart": [{"repository": "jblaak/switchboard", "number": 542}]
+    }
+}

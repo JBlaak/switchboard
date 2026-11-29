@@ -1739,6 +1739,10 @@ export function buildContainer(): Container {
         },
         battery: e2e ? {read: async () => null} : new PmsetBatteryGauge(),
         transcripts,
+        // The Plans tab: plans through the Plan tab's cache, worktrees as its Start session makes them.
+        plans,
+        issueSessions,
+        pinnedPlans: repository,
         ids,
         clock,
         timers,

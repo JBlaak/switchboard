@@ -1,0 +1,48 @@
+{
+    "type": "plans",
+    "sections": [
+        {
+            "kind": "pinned",
+            "title": "Pinned",
+            "projectPath": null,
+            "plans": [
+                {
+                    "repository": "jblaak/switchboard",
+                    "number": 540,
+                    "title": "Plans on the Android app",
+                    "wayfinder": false,
+                    "projectPath": "/Users/joris/Development/switchboard",
+                    "current": 2,
+                    "levels": 3,
+                    "done": 3,
+                    "total": 7
+                }
+            ]
+        },
+        {
+            "kind": "project",
+            "title": "switchboard",
+            "projectPath": "/Users/joris/Development/switchboard",
+            "plans": [
+                {
+                    "repository": "jblaak/switchboard",
+                    "number": 420,
+                    "title": "Merge manager",
+                    "wayfinder": true,
+                    "projectPath": "/Users/joris/Development/switchboard",
+                    "current": null,
+                    "levels": 0,
+                    "done": 8,
+                    "total": 10
+                }
+            ]
+        },
+        {
+            "kind": "project",
+            "title": "james",
+            "projectPath": "/Users/joris/Development/james",
+            "plans": [],
+            "error": "GitHub's rate limit is spent until 14:05"
+        }
+    ]
+}
