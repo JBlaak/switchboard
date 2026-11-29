@@ -4,6 +4,8 @@ import assert from 'node:assert/strict';
 import {availableUpdate, isNewer, parseLatestRelease, updateAssetName} from '../src/domain/update/release';
 import {downloadWorthReporting, updateOutcome} from '../src/domain/update/progress';
 import {UpdateService} from '../src/application/services/update-service';
+import {GitHubReleaseFeed} from '../src/infrastructure/github/github-release-feed';
+import type {GhResult, GhRunner} from '../src/infrastructure/github/gh-cli';
 import {fakeRenderer, fakeTimers, silentLog} from './support/fakes';
 import type {PublishedRelease} from '../src/domain/update/release';
 import type {AppInstaller, PendingUpdateStore, PrepareListener, ReleaseFeed} from '../src/application/ports/updates';
@@ -180,7 +182,7 @@ type PrepareScript = (listener: PrepareListener) => Promise<void>;
 function harness(
     opts: {
         release?: PublishedRelease | null;
-        fails?: boolean;
+        fails?: boolean | number;
         canInstall?: boolean;
         prepare?: PrepareScript;
         swapFails?: boolean;
@@ -189,9 +191,10 @@ function harness(
 ) {
     const installs: string[] = [];
     const swapped: string[] = [];
+    let failuresLeft = opts.fails === true ? Infinity : opts.fails || 0;
     const feed: ReleaseFeed = {
         latest: async () => {
-            if (opts.fails) throw new Error('offline');
+            if (failuresLeft-- > 0) throw new Error('offline');
             return opts.release === undefined ? RELEASE : opts.release;
         },
     };
@@ -430,4 +433,121 @@ test('checks are scheduled after launch, not during it', () => {
 
     /* Then */
     assert.equal(timers.pending, 2);
+});
+
+test('a failed check is tried again soon, without waiting for the next regular one', async () => {
+    /* Given */
+    const {service, renderer, timers} = harness({fails: 1});
+
+    /* When */
+    await service.check();
+    timers.tick();
+    await new Promise((resolve) => setImmediate(resolve));
+
+    /* Then */
+    assert.equal(renderer.only('updateAvailable').length, 1);
+});
+
+test('a check that works schedules no retry, and a later check replaces a pending one', async () => {
+    /* Given */
+    const {service, timers} = harness({fails: 1});
+    await service.check();
+    assert.equal(timers.pending, 1);
+
+    /* When */
+    await service.check();
+
+    /* Then */
+    assert.equal(timers.pending, 0);
+});
+
+// ── The release feed ──
+
+const RELEASE_BODY = {
+    tag_name: 'v2.1.0',
+    html_url: 'https://github.com/JBlaak/switchboard/releases/tag/v2.1.0',
+    assets: [{name: 'Switchboard-2.1.0-arm64.zip', browser_download_url: 'https://example.test/arm64.zip'}],
+};
+
+function ghAnswering(result: Partial<GhResult>, calls: (readonly string[])[] = []): GhRunner {
+    return async (args) => {
+        calls.push(args);
+        return {missing: false, code: 0, stdout: '', stderr: '', ...result};
+    };
+}
+
+function fetchAnswering(status: number, body: unknown, calls: string[] = []): typeof fetch {
+    return (async (url: string) => {
+        calls.push(url);
+        return new Response(JSON.stringify(body), {status});
+    }) as typeof fetch;
+}
+
+const REPO = {owner: 'JBlaak', name: 'switchboard'};
+
+test('the release feed asks through gh, signed in, and makes no logged-out request', async () => {
+    /* Given */
+    const ghCalls: (readonly string[])[] = [];
+    const fetched: string[] = [];
+    const feed = new GitHubReleaseFeed(
+        REPO,
+        ghAnswering({stdout: JSON.stringify(RELEASE_BODY)}, ghCalls),
+        fetchAnswering(200, {}, fetched),
+    );
+
+    /* When */
+    const release = await feed.latest();
+
+    /* Then */
+    assert.deepEqual(ghCalls, [['api', 'repos/JBlaak/switchboard/releases/latest']]);
+    assert.deepEqual(fetched, []);
+    assert.equal(release?.version, '2.1.0');
+});
+
+test('the release feed falls back to the logged-out request when gh is missing or logged out', async () => {
+    /* Given */
+    const cases: Partial<GhResult>[] = [
+        {missing: true, code: null},
+        {code: 4, stderr: 'To get started with GitHub CLI, please run:  gh auth login'},
+    ];
+
+    for (const result of cases) {
+        const fetched: string[] = [];
+        const feed = new GitHubReleaseFeed(REPO, ghAnswering(result), fetchAnswering(200, RELEASE_BODY, fetched));
+
+        /* When */
+        const release = await feed.latest();
+
+        /* Then */
+        assert.deepEqual(fetched, ['https://api.github.com/repos/JBlaak/switchboard/releases/latest']);
+        assert.equal(release?.version, '2.1.0');
+    }
+});
+
+test('no published release through gh is nothing new, not a failure', async () => {
+    /* Given */
+    const fetched: string[] = [];
+    const feed = new GitHubReleaseFeed(
+        REPO,
+        ghAnswering({code: 1, stderr: 'gh: Not Found (HTTP 404)'}),
+        fetchAnswering(200, RELEASE_BODY, fetched),
+    );
+
+    /* When */
+    const release = await feed.latest();
+
+    /* Then */
+    assert.equal(release, null);
+    assert.deepEqual(fetched, []);
+});
+
+test('a rate-limited logged-out request is a failed check', async () => {
+    /* Given */
+    const feed = new GitHubReleaseFeed(REPO, undefined, fetchAnswering(403, {message: 'API rate limit exceeded'}));
+
+    /* When */
+    const check = feed.latest();
+
+    /* Then */
+    await assert.rejects(check, /GitHub answered 403/);
 });

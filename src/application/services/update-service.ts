@@ -17,7 +17,7 @@ import {availableUpdate} from '../../domain/update/release';
 import {downloadWorthReporting, updateOutcome} from '../../domain/update/progress';
 import type {AvailableUpdate, UpdateNotice} from '../../domain/update/release';
 import type {InstallProgress, InstallResult, InstallStep, UpdateOutcome} from '../../domain/update/progress';
-import type {Timers} from '../ports/clock';
+import type {TimerHandle, Timers} from '../ports/clock';
 import type {Logger} from '../ports/logger';
 import type {RendererGateway} from '../ports/renderer-gateway';
 import type {AppInstaller, PendingUpdateStore, ReleaseFeed} from '../ports/updates';
@@ -26,11 +26,18 @@ import type {AppInstaller, PendingUpdateStore, ReleaseFeed} from '../ports/updat
 export const FIRST_CHECK_MS = 10 * 1000;
 /** How often the release feed is asked again. */
 export const CHECK_EVERY_MS = 4 * 60 * 60 * 1000;
+/**
+ * How soon a failed check is tried again, rather than waiting for the next
+ * regular one. A refused check is usually GitHub's hourly rate limit, which
+ * lifts within the hour; four hours would hide a release for the whole day.
+ */
+export const RETRY_AFTER_FAILURE_MS = 15 * 60 * 1000;
 
 export class UpdateService {
     private available: AvailableUpdate | null = null;
     private installing = false;
     private settled: Promise<UpdateOutcome | null> = Promise.resolve(null);
+    private retry: TimerHandle | null = null;
 
     constructor(
         private readonly deps: {
@@ -57,13 +64,18 @@ export class UpdateService {
     }
 
     public async check(): Promise<void> {
-        const {feed, renderer, log, currentVersion, arch} = this.deps;
+        const {feed, renderer, log, timers, currentVersion, arch} = this.deps;
+        timers.clearTimeout(this.retry);
+        this.retry = null;
         let found: AvailableUpdate | null;
         try {
             const release = await feed.latest();
             found = release ? availableUpdate(release, currentVersion, arch) : null;
         } catch (err) {
-            log.warn('[update] check failed:', (err as Error).message);
+            log.warn('[update] check failed, trying again in 15 minutes:', (err as Error).message);
+            this.retry = timers.setTimeout(() => {
+                void this.check();
+            }, RETRY_AFTER_FAILURE_MS);
             return;
         }
         if (!found || found.version === this.available?.version) return;
