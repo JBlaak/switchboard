@@ -303,4 +303,7 @@ object MacFeatures {
 
     /** [ClientMessage.LandCheck], [ClientMessage.Land] and [ClientMessage.Unland], with [PhoneSession.land]. */
     const val LAND = "land"
+
+    /** [ClientMessage.PlansList], [ClientMessage.PlanGet] and [ClientMessage.PlanStart], for the Plans tab. */
+    const val PLANS = "plans"
 }

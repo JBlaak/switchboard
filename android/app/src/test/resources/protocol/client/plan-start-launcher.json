@@ -1,0 +1,7 @@
+{
+    "type": "plan-start",
+    "requestId": "r-1",
+    "projectPath": "/Users/joris/Development/switchboard",
+    "plan": {"repository": "jblaak/switchboard", "number": 420},
+    "start": {"kind": "launcher", "launcher": "reconcile"}
+}

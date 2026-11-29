@@ -1,7 +1,8 @@
 /**
  * Phone access (#194), put together: the listener, the access service that
- * owns it, the sessions service the enrolled phones talk to, and the voice
- * service it hands their hold-to-talk to.
+ * owns it, the sessions service the enrolled phones talk to, and the voice,
+ * chat and plans services it hands their hold-to-talk, chat view and Plans
+ * tab to.
  *
  * Kept apart from `composition-root.ts` and free of Electron so the whole of
  * it can be driven in node against a real listener (test/phone-access-wiring
@@ -18,6 +19,7 @@ import {PhoneAccessService} from '../application/services/phone-access-service';
 import {PhoneSessionsService} from '../application/services/phone-sessions-service';
 import {BatteryService} from '../application/services/battery-service';
 import {PhoneChatService} from '../application/services/phone-chat-service';
+import {PhonePlansService, type PhonePlansServiceDeps} from '../application/services/phone-plans-service';
 import {VoiceService} from '../application/services/voice-service';
 import {TlsDeviceLink} from '../infrastructure/phone/tls-device-link';
 import type {PhoneAccessState, TerminalOwner} from '../domain/phone/state';
@@ -241,7 +243,7 @@ export class PhoneEventTee implements RendererGateway {
 
 export interface PhoneAccessDeps extends Omit<
     PhoneSessionsServiceDeps,
-    'settings' | 'renderer' | 'voice' | 'battery' | 'chat'
+    'settings' | 'renderer' | 'voice' | 'battery' | 'chat' | 'plans'
 > {
     identity: ServerIdentityStore;
     devices: DeviceRegistry;
@@ -258,6 +260,10 @@ export interface PhoneAccessDeps extends Omit<
     battery: BatteryGauge;
     /** The Mac's own transcripts, which the chat view reads. */
     transcripts: Pick<TranscriptStore, 'readFrom'>;
+    /** The Plans tab: GitHub plans through the Mac's cache, the issue worktrees, and the plans pinned on the Mac. */
+    plans: PhonePlansServiceDeps['plans'];
+    issueSessions: PhonePlansServiceDeps['issueSessions'];
+    pinnedPlans: PhonePlansServiceDeps['pinnedPlans'];
     ids: IdGenerator;
     clock: Clock;
     timers: Timers;
@@ -295,12 +301,23 @@ export function buildPhoneAccess(deps: PhoneAccessDeps): PhoneAccess {
         timers: deps.timers,
         log,
     });
+    const plans = new PhonePlansService({
+        plans: deps.plans,
+        issueSessions: deps.issueSessions,
+        pinnedPlans: deps.pinnedPlans,
+        projects: deps.projects,
+        registry: deps.registry,
+        running: deps.running,
+        settings: deps.settings,
+        log,
+    });
     const sessions = new PhoneSessionsService({
         ...deps,
         renderer,
         voice,
         battery,
         chat,
+        plans,
         // A session a phone starts gets its row on the Mac at once (#194 story
         // 69), not only once its transcript has been written and indexed.
         launcher: {
