@@ -29,7 +29,7 @@ class SessionListTest {
         )
 
         /* When */
-        val list = sessionListOf(sessions, emptyList(), DEVICE_ID)
+        val list = sessionListOf(sessions, emptyList(), DEVICE_ID, now = 0)
 
         /* Then */
         assertEquals(listOf("n1", "n2"), list.needsYou.map { it.id })
@@ -47,7 +47,7 @@ class SessionListTest {
         )
 
         /* When */
-        val list = sessionListOf(sessions, emptyList(), DEVICE_ID)
+        val list = sessionListOf(sessions, emptyList(), DEVICE_ID, now = 0)
 
         /* Then */
         assertEquals(emptyList<String>(), list.needsYou.map { it.id })
@@ -67,7 +67,7 @@ class SessionListTest {
         )
 
         /* When */
-        val list = sessionListOf(sessions, emptyList(), DEVICE_ID)
+        val list = sessionListOf(sessions, emptyList(), DEVICE_ID, now = 0)
 
         /* Then */
         assertEquals(listOf("mine", "stuck"), list.needsYou.map { it.id })
@@ -83,7 +83,7 @@ class SessionListTest {
         val sessions = listOf(phoneSession("asking", SessionState.NeedsYou, waiting = WaitingReason.Questions, errand = phoneErrand()))
 
         /* When */
-        val list = sessionListOf(sessions, emptyList(), DEVICE_ID)
+        val list = sessionListOf(sessions, emptyList(), DEVICE_ID, now = 0)
 
         /* Then */
         assertEquals(listOf("asking"), list.needsYou.map { it.id })
@@ -96,7 +96,7 @@ class SessionListTest {
         val sessions = listOf(phoneSession("fixer", SessionState.Busy, errand = phoneErrand()))
 
         /* When */
-        val list = sessionListOf(sessions, emptyList(), DEVICE_ID)
+        val list = sessionListOf(sessions, emptyList(), DEVICE_ID, now = 0)
 
         /* Then */
         assertFalse(list.isEmpty)
@@ -185,5 +185,104 @@ class SessionListTest {
 
         /* Then */
         assertNull(label)
+    }
+
+    @Test
+    fun `a snoozed session leaves the sections and is listed under snoozed`() {
+        /* Given */
+        val sessions = listOf(
+            phoneSession("awake", SessionState.Idle),
+            phoneSession("asleep", SessionState.Idle, snoozedUntil = 2_000),
+        )
+
+        /* When */
+        val list = sessionListOf(sessions, emptyList(), DEVICE_ID, now = 1_000)
+
+        /* Then */
+        assertEquals(listOf("awake"), list.ready.map { it.id })
+        assertEquals(listOf("asleep"), list.snoozed.map { it.id })
+    }
+
+    @Test
+    fun `a snoozed session that needs you stays hidden, so it is not counted`() {
+        /* Given */
+        val sessions = listOf(
+            phoneSession("n1", SessionState.NeedsYou),
+            phoneSession("n2", SessionState.NeedsYou, snoozedUntil = 2_000),
+        )
+
+        /* When */
+        val list = sessionListOf(sessions, emptyList(), DEVICE_ID, now = 1_000)
+
+        /* Then */
+        assertEquals(listOf("n1"), list.needsYou.map { it.id })
+        assertEquals(listOf("n2"), list.snoozed.map { it.id })
+    }
+
+    @Test
+    fun `a snoozed errand is not among the errands`() {
+        /* Given */
+        val sessions = listOf(phoneSession("fixer", SessionState.Busy, errand = phoneErrand(needsYou = true), snoozedUntil = 2_000))
+
+        /* When */
+        val list = sessionListOf(sessions, emptyList(), DEVICE_ID, now = 1_000)
+
+        /* Then */
+        assertEquals(emptyList<String>(), list.errands.map { it.id })
+        assertEquals(emptyList<String>(), list.needsYou.map { it.id })
+        assertEquals(listOf("fixer"), list.snoozed.map { it.id })
+    }
+
+    @Test
+    fun `snoozed sessions are listed soonest to wake first`() {
+        /* Given */
+        val sessions = listOf(
+            phoneSession("late", snoozedUntil = 9_000),
+            phoneSession("soon", snoozedUntil = 3_000),
+            phoneSession("middle", snoozedUntil = 5_000),
+        )
+
+        /* When */
+        val list = sessionListOf(sessions, emptyList(), DEVICE_ID, now = 1_000)
+
+        /* Then */
+        assertEquals(listOf("soon", "middle", "late"), list.snoozed.map { it.id })
+    }
+
+    @Test
+    fun `a snooze that has passed lists the session as usual`() {
+        /* Given */
+        val sessions = listOf(phoneSession("woke", SessionState.Busy, snoozedUntil = 1_000))
+
+        /* When */
+        val list = sessionListOf(sessions, emptyList(), DEVICE_ID, now = 1_000)
+
+        /* Then */
+        assertEquals(listOf("woke"), list.working.map { it.id })
+        assertEquals(emptyList<String>(), list.snoozed.map { it.id })
+    }
+
+    @Test
+    fun `a row carries when its session wakes`() {
+        /* Given */
+        val session = phoneSession("asleep", snoozedUntil = 2_000)
+
+        /* When */
+        val row = sessionRowOf(session, emptyList(), DEVICE_ID)
+
+        /* Then */
+        assertEquals(2_000L, row.snoozedUntil)
+    }
+
+    @Test
+    fun `a list of only snoozed sessions is not empty`() {
+        /* Given */
+        val sessions = listOf(phoneSession("asleep", snoozedUntil = 2_000))
+
+        /* When */
+        val list = sessionListOf(sessions, emptyList(), DEVICE_ID, now = 1_000)
+
+        /* Then */
+        assertFalse(list.isEmpty)
     }
 }

@@ -28,6 +28,8 @@ val EnterIcon: ImageVector by lazy { lineIcon("Enter", "M20 5v7a3 3 0 0 1-3 3H5"
 val ArchiveIcon: ImageVector by lazy {
     lineIcon("Archive", "M4 4h16v4H4z", "M5 8v11a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1V8", "M12 11v6", "M9 14l3 3 3-3")
 }
+/** Snooze, as the Mac's row moon. */
+val MoonIcon: ImageVector by lazy { lineIcon("Moon", "M20 14.6A8.5 8.5 0 1 1 9.4 4a6.8 6.8 0 0 0 10.6 10.6z") }
 val CheckIcon: ImageVector by lazy { lineIcon("Check", "M5 12.5l4.5 4.5L19 7.5") }
 val SearchIcon: ImageVector by lazy { lineIcon("Search", "M17.5 11a6.5 6.5 0 1 1-13 0a6.5 6.5 0 1 1 13 0z", "M20 20l-4-4") }
 val MicIcon: ImageVector by lazy {

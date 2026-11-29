@@ -8,10 +8,13 @@ import dev.jblaak.switchboard.protocol.TerminalOwner
 import dev.jblaak.switchboard.protocol.WaitingReason
 
 /**
- * The session list's three sections, each in the Mac's sidebar order, and the errands kept apart from them.
+ * The session list's three sections, each in the Mac's sidebar order, and the errands and snoozed sessions kept
+ * apart from them.
  *
  * An errand is a session Switchboard started by itself for a pull request. It is listed under the errands chip,
  * not in the sections, except that a stuck one also stays in [needsYou], after the user's own sessions.
+ *
+ * A snoozed session is out of everything else, even when it needs you, as on the Mac, until its time comes.
  */
 data class SessionList(
     val needsYou: List<SessionRow>,
@@ -19,8 +22,11 @@ data class SessionList(
     val ready: List<SessionRow>,
     /** Every errand, stuck or not, in the Mac's order. */
     val errands: List<SessionRow> = emptyList(),
+    /** Snoozed and still asleep, the soonest to wake first. */
+    val snoozed: List<SessionRow>,
 ) {
-    val isEmpty: Boolean get() = needsYou.isEmpty() && working.isEmpty() && ready.isEmpty() && errands.isEmpty()
+    val isEmpty: Boolean
+        get() = needsYou.isEmpty() && working.isEmpty() && ready.isEmpty() && errands.isEmpty() && snoozed.isEmpty()
 
     /** How many errands need you; the chip turns red when any do. */
     val errandsNeedingYou: Int get() = errands.count { it.errand?.needsYou == true }
@@ -38,6 +44,8 @@ data class SessionRow(
     val changedAt: Long,
     /** What it does for which pull request, when Switchboard started it as an errand; null for the user's own. */
     val errand: Errand? = null,
+    /** Epoch ms it is snoozed until; null when it isn't. */
+    val snoozedUntil: Long?,
 )
 
 /** An errand session's pull request and what it is doing there. */
@@ -68,14 +76,16 @@ sealed interface TerminalPlace {
     data class OtherPhone(val name: String) : TerminalPlace
 }
 
-fun sessionListOf(sessions: List<PhoneSession>, pending: List<PendingQuestions>, deviceId: String): SessionList {
-    val rows = sessions.map { sessionRowOf(it, pending, deviceId) }
-    val (errands, own) = rows.partition { it.errand != null }
+/** The list at [now] (epoch ms): a session snoozed until a time that has passed is listed as usual again. */
+fun sessionListOf(sessions: List<PhoneSession>, pending: List<PendingQuestions>, deviceId: String, now: Long): SessionList {
+    val (snoozed, awake) = sessions.map { sessionRowOf(it, pending, deviceId) }.partition { isSnoozed(it.snoozedUntil, now) }
+    val (errands, own) = awake.partition { it.errand != null }
     return SessionList(
         needsYou = own.filter { it.status == SessionStatus.NeedsYou } + errands.filter { it.status == SessionStatus.NeedsYou },
         working = own.filter { it.status == SessionStatus.Working },
         ready = own.filter { it.status == SessionStatus.Ready },
         errands = errands,
+        snoozed = snoozed.sortedBy { it.snoozedUntil },
     )
 }
 
@@ -93,6 +103,7 @@ fun sessionRowOf(session: PhoneSession, pending: List<PendingQuestions>, deviceI
         place = session.owner.placeFor(deviceId),
         changedAt = session.changedAt,
         errand = errand,
+        snoozedUntil = session.snoozedUntil,
     )
 }
 
