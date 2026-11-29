@@ -10,8 +10,8 @@
  * here. Kept free of the terminal and the DOM, so the sequences that use it
  * are tested in node with fakes.
  */
-import type {SessionOptions} from '../../../domain/launch/session-options';
-import type {HandoffHost, StartHandoffResult} from '../../../application/services/project-handoff';
+import type {SessionOptions} from '../../domain/launch/session-options';
+import type {HandoffHost, StartHandoffResult} from './project-handoff';
 
 /** What a start needs to go to a VM. */
 export interface VmStartSteps {

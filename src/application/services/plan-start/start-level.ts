@@ -8,16 +8,18 @@
  * session starts in the project, with every worktree added to it and a
  * prompt that hands each issue to its own agent (`levelSessionPrompt`).
  *
- * `startLevelWith` is the sequence alone, tested in node with fakes;
- * `issue-actions` hands it the real steps.
+ * `startLevelWith` is the sequence alone, tested in node with fakes. The
+ * renderer's `issue-actions` hands it the real steps, and so does the phone's
+ * Plans tab in main (`PhonePlansService`); the issues it takes are
+ * `readyOnLevel`'s.
  */
-import type {IssueKey, Plan, PlanLayout} from '../../../../domain/plan/model';
-import type {IssueWorktreeResult} from '../../../../domain/plan/issue-session';
-import {levelSessionPrompt, type LevelAgent} from '../../../../domain/plan/start';
+import type {IssueKey, Plan} from '../../../domain/plan/model';
+import type {IssueWorktreeResult} from '../../../domain/plan/issue-session';
+import {levelSessionPrompt, type LevelAgent} from '../../../domain/plan/start';
 import type {StartIssueSessionSteps} from './start-issue-session';
-import type {HandoffHost, StartHandoffResult} from '../../../../application/services/project-handoff';
-import {parseRemoteProjectPath} from '../../../../domain/project/remote-target';
-import {notHandedOff, sentence} from '../../session-handoff/start-on-vm';
+import type {HandoffHost, StartHandoffResult} from '../project-handoff';
+import {parseRemoteProjectPath} from '../../../domain/project/remote-target';
+import {notHandedOff, sentence} from '../start-on-vm';
 
 export interface LevelStartReport {
     /** How many issues got an agent in the level's session. */
@@ -35,11 +37,6 @@ export interface StartLevelRequest {
     issues: readonly IssueKey[];
     /** Hand the level off to this VM: the worktrees go there, and the session starts in the project's copy. */
     vm?: HandoffHost;
-}
-
-/** The issues Start level starts on `level`: its Ready ones, in row order. */
-export function readyOnLevel(layout: PlanLayout, level: number): IssueKey[] {
-    return (layout.levels[level - 1] ?? []).filter((issue) => layout.stateOf(issue) === 'ready');
 }
 
 /**

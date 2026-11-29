@@ -1,19 +1,21 @@
 /**
- * Starting a session on a plan's issue (A2, A3), from the renderer's side.
+ * Starting a session on a plan's issue (A2, A3).
  *
  * Main makes the worktree and the prompt (`prepareIssueWorktree`); the
- * session is started here, because its row is the renderer's to make. It
- * starts with the project's usual session options, minus `--worktree` (it is
- * in one already), and with the prompt as the CLI's first prompt.
+ * session is started by whoever asked: the renderer, whose row it is to make,
+ * or a phone's Plans tab in main (`PhonePlansService`). It starts with the
+ * project's usual session options, minus `--worktree` (it is in one already),
+ * and with the prompt as the CLI's first prompt.
  *
  * Kept free of the terminal and the DOM, so the sequence is tested in node
- * with fakes; `actions.ts` hands it the real steps.
+ * with fakes; the renderer's `actions.ts` and the phone's plans service hand
+ * it the real steps.
  */
-import type {IssueKey, Plan} from '../../../../domain/plan/model';
-import type {IssueSessionStart, IssueWorktreeRequest, IssueWorktreeResult} from '../../../../domain/plan/issue-session';
-import type {SessionOptions} from '../../../../domain/launch/session-options';
-import type {HandoffHost} from '../../../../application/services/project-handoff';
-import {handOffWorktree, START_STEP, type VmStartSteps} from '../../session-handoff/start-on-vm';
+import type {IssueKey, Plan} from '../../../domain/plan/model';
+import type {IssueSessionStart, IssueWorktreeRequest, IssueWorktreeResult} from '../../../domain/plan/issue-session';
+import type {SessionOptions} from '../../../domain/launch/session-options';
+import type {HandoffHost} from '../project-handoff';
+import {handOffWorktree, START_STEP, type VmStartSteps} from '../start-on-vm';
 
 export interface StartIssueSessionSteps {
     prepare(request: IssueWorktreeRequest): Promise<IssueWorktreeResult>;

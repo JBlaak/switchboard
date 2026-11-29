@@ -23,7 +23,7 @@ import type {IssueKey, Plan} from '../../../../domain/plan/model';
 import type {IdRecord} from '../../../state/records';
 import {issueSessionSteps, jumpToSession, startIssueSession, startMapLauncher} from './actions';
 import type {IssueActions, IssueSession} from './types';
-import {startLevelWith} from './start-level';
+import {startLevelWith} from '../../../../application/services/plan-start/start-level';
 import {reloadOwners} from './load';
 import {pulseSessionRow} from '../../session-list/pulse';
 import {isRemoteProjectPath} from '../../../../domain/project/remote-target';

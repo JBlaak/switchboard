@@ -4,10 +4,10 @@ import assert from 'node:assert/strict';
 import {
     startIssueSessionWith,
     type StartIssueSessionSteps,
-} from '../src/renderer/ui/session-work/plan/start-issue-session';
-import {startLevelWith} from '../src/renderer/ui/session-work/plan/start-level';
+} from '../src/application/services/plan-start/start-issue-session';
+import {startLevelWith} from '../src/application/services/plan-start/start-level';
 import {startTaskSessionWith, type StartTaskSessionSteps} from '../src/renderer/ui/tasks/start-task-session';
-import {handOffQuestion, type VmStartSteps} from '../src/renderer/ui/session-handoff/start-on-vm';
+import {handOffQuestion, type VmStartSteps} from '../src/application/services/start-on-vm';
 import type {SessionOptions} from '../src/domain/launch/session-options';
 import type {HandoffHost, StartHandoffResult} from '../src/application/services/project-handoff';
 import type {IssueKey} from '../src/domain/plan/model';

@@ -7,10 +7,10 @@ import type {JSX} from 'react';
 import {sameIssue} from '../../../../domain/plan/model';
 import type {Plan} from '../../../../domain/plan/model';
 import {shortRef} from './describe';
-import {levelStartLine} from './start-level';
+import {levelStartLine} from '../../../../application/services/plan-start/start-level';
 import type {IssueActions} from './types';
 import {StartWhereButtons} from '../../session-handoff/StartWhereButtons';
-import {handOffQuestion} from '../../session-handoff/start-on-vm';
+import {handOffQuestion} from '../../../../application/services/start-on-vm';
 
 export function LevelStart({plan, issueActions}: {plan: Plan; issueActions?: IssueActions}): JSX.Element | null {
     const asked = issueActions?.levelStart;

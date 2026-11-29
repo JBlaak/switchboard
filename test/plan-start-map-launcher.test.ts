@@ -1,7 +1,7 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 
-import {startMapLauncherWith, type MapLauncherSteps} from '../src/renderer/ui/session-work/plan/start-map-launcher';
+import {startMapLauncherWith, type MapLauncherSteps} from '../src/application/services/plan-start/start-map-launcher';
 import type {SessionOptions} from '../src/domain/launch/session-options';
 
 const PROJECT = '/dev/connect-android';
