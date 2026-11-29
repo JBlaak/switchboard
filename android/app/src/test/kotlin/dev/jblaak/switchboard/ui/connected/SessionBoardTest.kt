@@ -6,6 +6,7 @@ import dev.jblaak.switchboard.protocol.ClientMessage
 import dev.jblaak.switchboard.protocol.GrillSendState
 import dev.jblaak.switchboard.protocol.GrillView
 import dev.jblaak.switchboard.protocol.MacBattery
+import dev.jblaak.switchboard.protocol.MacFeatures
 import dev.jblaak.switchboard.protocol.PendingQuestions
 import dev.jblaak.switchboard.protocol.ServerMessage
 import dev.jblaak.switchboard.ui.session.TerminalSize
@@ -17,6 +18,8 @@ import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 @OptIn(ExperimentalCoroutinesApi::class)
@@ -188,6 +191,115 @@ class SessionBoardTest {
         /* Then */
         assertEquals(SendOutcome.NotConnected, outcome)
         assertEquals(listOf("a"), board.sessions.value.map { it.id })
+    }
+
+    private fun macSnoozes() {
+        link.state.value = LinkState.Connected(DEVICE_ID, "joris-mbp.local", features = setOf(MacFeatures.SNOOZE))
+    }
+
+    @Test
+    fun `snoozing sends snooze and shows the session asleep at once`() = runTest(UnconfinedTestDispatcher()) {
+        /* Given */
+        macSnoozes()
+        val board = newBoard()
+        link.macSays(ServerMessage.Sessions(listOf(phoneSession("a"), phoneSession("b"))))
+
+        /* When */
+        val outcome = board.snooze("a", until = 5_000)
+
+        /* Then */
+        assertEquals(SendOutcome.Sent, outcome)
+        assertEquals(listOf(ClientMessage.Snooze("a", until = 5_000)), link.sent)
+        assertEquals(listOf(5_000L, null), board.sessions.value.map { it.snoozedUntil })
+    }
+
+    @Test
+    fun `waking sends snooze without a time and shows the session awake at once`() = runTest(UnconfinedTestDispatcher()) {
+        /* Given */
+        macSnoozes()
+        val board = newBoard()
+        link.macSays(ServerMessage.Sessions(listOf(phoneSession("a", snoozedUntil = 5_000))))
+
+        /* When */
+        board.snooze("a", until = null)
+
+        /* Then */
+        assertEquals(listOf(ClientMessage.Snooze("a", until = null)), link.sent)
+        assertEquals(listOf(null), board.sessions.value.map { it.snoozedUntil })
+    }
+
+    @Test
+    fun `the Mac's next list replaces a snooze shown here`() = runTest(UnconfinedTestDispatcher()) {
+        /* Given */
+        macSnoozes()
+        val board = newBoard()
+        link.macSays(ServerMessage.Sessions(listOf(phoneSession("a"))))
+        board.snooze("a", until = 5_000)
+
+        /* When */
+        link.macSays(ServerMessage.Sessions(listOf(phoneSession("a", snoozedUntil = 6_000))))
+
+        /* Then */
+        assertEquals(listOf(6_000L), board.sessions.value.map { it.snoozedUntil })
+    }
+
+    @Test
+    fun `a snooze shown here follows its session through a re-key`() = runTest(UnconfinedTestDispatcher()) {
+        /* Given */
+        macSnoozes()
+        val board = newBoard()
+        link.macSays(ServerMessage.Sessions(listOf(phoneSession("a"))))
+        board.snooze("a", until = 5_000)
+
+        /* When */
+        link.macSays(ServerMessage.SessionRekeyed(from = "a", to = "a2"))
+
+        /* Then */
+        assertEquals(listOf("a2" to 5_000L), board.sessions.value.map { it.id to it.snoozedUntil })
+    }
+
+    @Test
+    fun `snoozing while not connected sends nothing and changes nothing`() = runTest(UnconfinedTestDispatcher()) {
+        /* Given */
+        macSnoozes()
+        val board = newBoard()
+        link.macSays(ServerMessage.Sessions(listOf(phoneSession("a"))))
+        link.state.value = LinkState.Reconnecting
+
+        /* When */
+        val outcome = board.snooze("a", until = 5_000)
+
+        /* Then */
+        assertEquals(SendOutcome.NotConnected, outcome)
+        assertEquals(listOf(null), board.sessions.value.map { it.snoozedUntil })
+    }
+
+    @Test
+    fun `a Mac that named snooze takes it`() = runTest(UnconfinedTestDispatcher()) {
+        /* Given */
+        val board = newBoard()
+
+        /* When */
+        macSnoozes()
+
+        /* Then */
+        assertTrue(board.snoozable.value)
+    }
+
+    @Test
+    fun `an older Mac is not offered snoozing and is sent none`() = runTest(UnconfinedTestDispatcher()) {
+        /* Given */
+        val board = newBoard()
+        link.macSays(ServerMessage.Sessions(listOf(phoneSession("a"))))
+
+        /* When */
+        val outcome = board.snooze("a", until = 5_000)
+
+        /* Then */
+        assertFalse(board.snoozable.value)
+        assertEquals(SendOutcome.NotConnected, outcome)
+        assertEquals(emptyList<ClientMessage>(), link.sent)
+        assertEquals(listOf(null), board.sessions.value.map { it.snoozedUntil })
     }
 
     @Test

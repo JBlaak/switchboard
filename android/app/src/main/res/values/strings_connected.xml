@@ -138,6 +138,7 @@
     <string name="session_new">New session</string>
     <string name="session_prompt_placeholder">Message Claude</string>
     <string name="session_send">Send</string>
+    <string name="session_snooze">Snooze</string>
     <string name="session_started_in">Started in %1$s, active on this phone</string>
     <string name="session_started_ok">OK</string>
     <string name="session_use_here">Use here</string>
@@ -191,9 +192,30 @@
     <string name="sessions_section_needs_you">Needs you</string>
     <string name="sessions_section_ready">Ready</string>
     <string name="sessions_section_working">Working</string>
+    <!-- The folded line at the end of the list: how many sessions are snoozed. -->
+    <string name="sessions_snoozed">Snoozed · %1$d</string>
+    <!-- Read out on the folded Snoozed line. -->
+    <string name="sessions_snoozed_hide">Hide snoozed sessions</string>
+    <string name="sessions_snoozed_show">Show snoozed sessions</string>
+    <!-- A snoozed row: when it comes back, "until 15:00" or "until Wed 08:00". -->
+    <string name="sessions_snoozed_until">until %1$s</string>
     <string name="sessions_ssh">SSH</string>
+    <!-- A row's swipe actions, also offered to TalkBack. -->
+    <string name="sessions_swipe_archive">Archive</string>
+    <string name="sessions_swipe_snooze">Snooze</string>
     <string name="sessions_title">Sessions</string>
     <string name="sessions_waiting_terminal">waiting in the terminal</string>
+    <string name="snooze_after_lunch">After lunch</string>
+    <string name="snooze_later_this_week">Later this week</string>
+    <string name="snooze_later_today">Later today</string>
+    <string name="snooze_next_week">Next week</string>
+    <string name="snooze_this_evening">This evening</string>
+    <string name="snooze_this_weekend">This weekend</string>
+    <string name="snooze_title">Snooze until</string>
+    <string name="snooze_tomorrow">Tomorrow</string>
+    <string name="snooze_wake">Wake</string>
+    <!-- Beside Wake in the snooze sheet, where the times stand for the others. -->
+    <string name="snooze_wake_meta">back in the list now</string>
     <string name="voice_failed">Couldn’t transcribe: %1$s</string>
     <string name="voice_hold_to_talk">Hold to talk</string>
     <string name="voice_no_microphone">Couldn’t open the microphone</string>

@@ -586,4 +586,45 @@ class SessionModelTest {
         /* Then */
         assertEquals(listOf(ClientMessage.LandCheck("s-1")), link.sent)
     }
+
+    @Test
+    fun `on a Mac that snoozes the screen offers the moon and knows the session's snooze`() = runTest(UnconfinedTestDispatcher()) {
+        /* Given */
+        link.state.value = LinkState.Connected(DEVICE_ID, "joris-mbp.local", features = setOf(MacFeatures.SNOOZE))
+        val model = newModel()
+
+        /* When */
+        link.macSays(ServerMessage.Sessions(listOf(phoneSession("s-1", snoozedUntil = 5_000))))
+
+        /* Then */
+        assertTrue(model.state.value.snoozable)
+        assertEquals(5_000L, model.state.value.snoozedUntil)
+    }
+
+    @Test
+    fun `on an older Mac the screen offers no moon`() = runTest(UnconfinedTestDispatcher()) {
+        /* Given */
+        val model = newModel()
+
+        /* When */
+        link.macSays(ServerMessage.Sessions(listOf(phoneSession("s-1"))))
+
+        /* Then */
+        assertFalse(model.state.value.snoozable)
+    }
+
+    @Test
+    fun `snooze from the screen asks the Mac for this session`() = runTest(UnconfinedTestDispatcher()) {
+        /* Given */
+        link.state.value = LinkState.Connected(DEVICE_ID, "joris-mbp.local", features = setOf(MacFeatures.SNOOZE))
+        val model = newModel()
+        link.macSays(ServerMessage.Sessions(listOf(phoneSession("s-1"))))
+
+        /* When */
+        val sent = model.snooze(until = 5_000)
+
+        /* Then */
+        assertTrue(sent)
+        assertEquals(ClientMessage.Snooze("s-1", until = 5_000), link.sent.last())
+    }
 }

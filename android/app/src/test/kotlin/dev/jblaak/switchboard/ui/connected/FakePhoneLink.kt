@@ -51,6 +51,7 @@ fun phoneSession(
     owner: TerminalOwner = TerminalOwner.Mac,
     waiting: WaitingReason? = null,
     errand: PhoneErrand? = null,
+    snoozedUntil: Long? = null,
 ): PhoneSession {
     return PhoneSession(
         id = id,
@@ -63,6 +64,7 @@ fun phoneSession(
         owner = owner,
         changedAt = 0,
         errand = errand,
+        snoozedUntil = snoozedUntil,
     )
 }
 
