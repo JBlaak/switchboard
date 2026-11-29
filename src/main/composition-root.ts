@@ -624,6 +624,8 @@ export function buildContainer(): Container {
     // `gh`, and the filters a git checkout runs (`git-lfs`), need the login
     // shell's PATH: launched from the Finder, the app's own has no Homebrew in it.
     const toolEnv = loginShellEnv(() => shells.resolve(shellProfileId()).path, terminals.baseEnv, log);
+    // The user's own `gh`, signed in as them: the GitHub views and the update check ask through it.
+    const ghRun: GhRunner = async (args) => defaultGhRunner(await toolEnv())(args);
     // The Mac's own git. The pages get `workspace` below, which routes a VM
     // project's paths (#276 stage 4) through its agent; the launcher only ever
     // asks about local folders, so it keeps this one.
@@ -823,7 +825,7 @@ export function buildContainer(): Container {
         log,
     });
     const updates = new UpdateService({
-        feed: new GitHubReleaseFeed({owner: 'JBlaak', name: 'switchboard'}),
+        feed: new GitHubReleaseFeed({owner: 'JBlaak', name: 'switchboard'}, ghRun),
         installer: new BundleInstaller(log),
         pending: new PendingUpdateFile(path.join(app.getPath('userData'), 'pending-update.json')),
         renderer,
@@ -987,7 +989,6 @@ export function buildContainer(): Container {
         log,
     });
 
-    const ghRun: GhRunner = async (args) => defaultGhRunner(await toolEnv())(args);
     const github = new GhCli({run: ghRun, log, timers});
     // Every GitHub-backed view's freshness line says when its reads are paused.
     github.onBudgetHeld((until) => renderer.githubBudgetHeld(until));
