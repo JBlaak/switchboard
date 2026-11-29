@@ -1,14 +1,19 @@
 /**
- * Polls that only ask while somebody is looking.
+ * The renderer's GitHub polls, paced like main's (`poll-pace`).
  *
- * Electron's background throttling still fires minute-long timers in a
- * hidden or background window, so a GitHub poll on a plain `setInterval`
- * keeps spending the GraphQL budget while the user is in another app. A
- * watched interval skips its ticks while the window is hidden or out of
- * focus — the same rule the looping animations pause on (`motion/loops`) —
- * and, when the window is watched again after it skipped one, runs once at
- * once, so coming back shows fresh data without waiting for the next tick.
+ * On mains power a watched interval ticks at its own pace whether or not
+ * anybody looks. On battery it keeps that pace while the window is shown and
+ * in focus — the same rule the looping animations pause on (`motion/loops`) —
+ * and slows to five times it while the window is not; it never stops.
+ *
+ * Coming back to the window brings it up to date: a tick that is due by the
+ * faster pace runs at once, and otherwise a tick runs anyway when the last one
+ * is at least `ATTENTION_MIN_GAP_MS` old, so ⌘-tabbing does not spend the
+ * GraphQL budget. Each tick is measured from the one before.
  */
+import {ATTENTION_MIN_GAP_MS, pollInterval} from '../../domain/power/poll-pace';
+import {rendererPower} from './power';
+import type {PowerFollower} from './power';
 import type {LoopDocument, LoopWindow} from './motion/loops';
 
 export type WatchedDocument = Pick<LoopDocument, 'hidden' | 'hasFocus' | 'addEventListener' | 'removeEventListener'>;
@@ -18,28 +23,58 @@ export function isWatched(doc: Pick<LoopDocument, 'hidden' | 'hasFocus'> = docum
     return !doc.hidden && doc.hasFocus();
 }
 
-/** Run `tick` every `ms` while the window is watched. Answers the stop. */
+/** Run `tick` every `ms`, paced by power and attention. Answers the stop. */
 export function setWatchedInterval(
     tick: () => void,
     ms: number,
     win: LoopWindow = window,
     doc: WatchedDocument = document,
+    power: PowerFollower = rendererPower,
 ): () => void {
-    let skipped = false;
-    const timer = setInterval(() => {
-        if (isWatched(doc)) tick();
-        else skipped = true;
-    }, ms);
-    const catchUp = (): void => {
-        if (!skipped || !isWatched(doc)) return;
-        skipped = false;
+    let lastRun = Date.now();
+    let timer: ReturnType<typeof setTimeout> | null = null;
+    let watched = isWatched(doc);
+    let stopped = false;
+
+    const schedule = (): void => {
+        if (timer) clearTimeout(timer);
+        timer = null;
+        if (stopped) return;
+        const due = lastRun + pollInterval(ms, {onBattery: power.onBattery(), watched}) - Date.now();
+        if (due <= 0) {
+            run();
+            return;
+        }
+        timer = setTimeout(() => {
+            timer = null;
+            run();
+        }, due);
+    };
+    // Scheduled before the tick, so a tick that stops the interval stays stopped.
+    const run = (): void => {
+        lastRun = Date.now();
+        schedule();
         tick();
     };
-    win.addEventListener('focus', catchUp);
-    doc.addEventListener('visibilitychange', catchUp);
+    const changed = (): void => {
+        const before = watched;
+        watched = isWatched(doc);
+        if (watched && !before && Date.now() - lastRun >= ATTENTION_MIN_GAP_MS) run();
+        else schedule();
+    };
+
+    schedule();
+    win.addEventListener('focus', changed);
+    win.addEventListener('blur', changed);
+    doc.addEventListener('visibilitychange', changed);
+    const unsubscribe = power.subscribe(changed);
     return () => {
-        clearInterval(timer);
-        win.removeEventListener('focus', catchUp);
-        doc.removeEventListener('visibilitychange', catchUp);
+        stopped = true;
+        if (timer) clearTimeout(timer);
+        timer = null;
+        win.removeEventListener('focus', changed);
+        win.removeEventListener('blur', changed);
+        doc.removeEventListener('visibilitychange', changed);
+        unsubscribe();
     };
 }

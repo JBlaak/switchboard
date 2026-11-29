@@ -48,6 +48,7 @@ import {installBugPage} from '../ui/bug-manager/install-bug-page';
 import {installScheduleManagerPage} from '../ui/schedule-manager/install-schedule-manager-page';
 import {installScheduleCreate} from '../ui/schedule-manager/install-schedule-create';
 import {installGithubBudget} from '../ui/shared/install-github-budget';
+import {installPollPace} from '../ui/shared/install-poll-pace';
 import {installLoopPause} from '../lib/motion/loops';
 import type {GlobalSettings} from '../../domain/settings/settings';
 
@@ -86,6 +87,7 @@ export function bootstrap(): void {
     installScheduleManagerPage();
     installScheduleCreate();
     installGithubBudget();
+    installPollPace();
     followColorSchemeInTerminals();
     installTerminalProbe();
     // The surfaces that have moved to React portal out of it.

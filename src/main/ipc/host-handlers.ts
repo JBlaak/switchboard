@@ -4,6 +4,7 @@
 import {INVOKE, SEND} from '../../ipc/channels';
 import {isAgentlessRemote} from '../../domain/project/agentless-remote';
 import {repoWebUrl} from '../../domain/project/repo-url';
+import {asOnScreen} from '../../domain/power/poll-pace';
 import type {Container} from '../composition-root';
 import type {IpcRegistrar} from './support/registrar';
 
@@ -34,4 +35,12 @@ export function registerHostHandlers(ipc: IpcRegistrar, app: Container): void {
     ipc.on(SEND.windowDragMove, (dx: number, dy: number) => app.windowDrag.move(dx, dy));
     ipc.on(SEND.windowDragEnd, () => app.windowDrag.end());
     ipc.on(SEND.needsInputCount, (count: number) => app.dockAttention.set(count));
+
+    // ── The polls' pace ──
+    ipc.handle(INVOKE.powerOnBattery, () => app.pollPacer.conditions().onBattery);
+    // A screen opened or a session switched to: what it shows catches up.
+    ipc.on(SEND.screenShown, (onScreen: unknown) => {
+        const parsed = asOnScreen(onScreen);
+        if (parsed) app.pollPacer.screenShown(parsed);
+    });
 }

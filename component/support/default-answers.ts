@@ -52,6 +52,7 @@ export const DEFAULT_ANSWERS: Answers = {
     mergeManagerState: EMPTY_MERGE_MANAGER_STATE,
     scheduleManagerFacts: {schedules: [], recentRuns: [], wakeAt: null, suggestedWakeAt: null, week: null},
     githubHeldUntil: null,
+    powerOnBattery: false,
     warmAskRoute: undefined,
 
     // A session on screen: its tray and its header's reads

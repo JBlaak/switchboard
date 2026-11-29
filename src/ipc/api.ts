@@ -101,6 +101,7 @@ import type {
 } from '../application/services/issue-manager-service';
 import type {MergeManagerState} from '../domain/merge-manager/model';
 import type {MergeManagerPageFacts} from '../domain/merge-manager/page';
+import type {OnScreen} from '../domain/power/poll-pace';
 import type {LandResult} from '../application/services/merge-manager-service';
 import type {TryAgainResult} from '../application/services/fix-errand-service';
 import type {GitHubWrite} from '../application/ports/github-cli';
@@ -296,6 +297,8 @@ export interface SwitchboardApi {
     mergeManagerState(): Promise<MergeManagerState>;
     /** Until when expensive GitHub reads are held back for the GraphQL budget, or null; changes come as `onGithubBudgetHeld`. */
     githubHeldUntil(): Promise<number | null>;
+    /** Whether the Mac draws from its battery: the renderer's polls slow down unwatched; changes come as `onPowerChanged`. */
+    powerOnBattery(): Promise<boolean>;
     /** Land your own open, non-draft PR: it joins its repository's lane. */
     mergeManagerLand(repository: string, number: number): Promise<LandResult>;
     /** Unland a PR: it leaves its lane without merging. */
@@ -592,6 +595,8 @@ export interface SwitchboardApi {
      * for a window it opened (Quick Ask, R4).
      */
     rendererReady(): void;
+    /** What the main area shows now: main refreshes the polls behind it (`poll-pace`). */
+    screenShown(onScreen: OnScreen): void;
 
     // ── Phone access (#194) ──
     getPhoneAccess(): Promise<PhoneAccessState>;
@@ -783,6 +788,8 @@ export interface SwitchboardApi {
     onScheduleManagerChanged(cb: (facts: ScheduleManagerFacts) => void): Unsubscribe;
     /** Expensive GitHub reads are held back until this time for the GraphQL budget, or no longer (null). */
     onGithubBudgetHeld(cb: (until: number | null) => void): Unsubscribe;
+    /** The Mac went on battery (true) or back on mains power (false). */
+    onPowerChanged(cb: (onBattery: boolean) => void): Unsubscribe;
     /** One line of an agent install's progress, for the project whose host it is. */
     onAgentInstallProgress(cb: (projectPath: string, line: string) => void): Unsubscribe;
     /** One line of a hand-off's progress, for the local project being handed off. */

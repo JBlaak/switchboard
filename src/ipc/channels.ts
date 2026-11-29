@@ -265,6 +265,9 @@ export const INVOKE = {
 
     // GitHub's GraphQL budget: until when expensive reads are held back
     githubHeldUntil: 'github:held-until',
+
+    // The polls' pace: battery or mains (renderer polls follow main's power source)
+    powerOnBattery: 'power:on-battery',
 } as const;
 
 /** Renderer tells main; no answer expected. */
@@ -282,6 +285,7 @@ export const SEND = {
     headsUpAnswer: 'heads-up:answer',
     headsUpReady: 'heads-up:ready',
     rendererReady: 'renderer-ready',
+    screenShown: 'power:screen-shown',
 } as const;
 
 /** Main tells the renderer, unprompted. */
@@ -325,6 +329,7 @@ export const EVENT = {
     sessionBringBackPhase: 'session-bring-back:phase',
     vmHostsChanged: 'vm-registry:changed',
     githubBudgetHeld: 'github:budget-held',
+    powerChanged: 'power:changed',
 } as const;
 
 /** Main tells the Quick Ask pop-up, unprompted; it is a window of its own (#142). */

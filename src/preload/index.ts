@@ -130,6 +130,7 @@ const api: SwitchboardApi = {
     issueManagerClose: (key, comment) => ipcRenderer.invoke(INVOKE.issueManagerClose, key, comment),
     mergeManagerState: () => ipcRenderer.invoke(INVOKE.mergeManagerState),
     githubHeldUntil: () => ipcRenderer.invoke(INVOKE.githubHeldUntil),
+    powerOnBattery: () => ipcRenderer.invoke(INVOKE.powerOnBattery),
     mergeManagerLand: (repository, number) => ipcRenderer.invoke(INVOKE.mergeManagerLand, repository, number),
     mergeManagerUnland: (repository, number) => ipcRenderer.invoke(INVOKE.mergeManagerUnland, repository, number),
     mergeManagerTryAgain: (repository, number, note) =>
@@ -288,6 +289,7 @@ const api: SwitchboardApi = {
     moveWindowDrag: (dx, dy) => ipcRenderer.send(SEND.windowDragMove, dx, dy),
     endWindowDrag: () => ipcRenderer.send(SEND.windowDragEnd),
     setNeedsInputCount: (count) => ipcRenderer.send(SEND.needsInputCount, count),
+    screenShown: (onScreen) => ipcRenderer.send(SEND.screenShown, onScreen),
     rendererReady: () => ipcRenderer.send(SEND.rendererReady),
 
     // ── Events from main ──
@@ -330,6 +332,7 @@ const api: SwitchboardApi = {
     onMergeManagerChanged: (cb) => subscribe(EVENT.mergeManagerChanged, (_e, state) => cb(state)),
     onScheduleManagerChanged: (cb) => subscribe(EVENT.scheduleManagerChanged, (_e, facts) => cb(facts)),
     onGithubBudgetHeld: (cb) => subscribe(EVENT.githubBudgetHeld, (_e, until) => cb(until)),
+    onPowerChanged: (cb) => subscribe(EVENT.powerChanged, (_e, onBattery) => cb(onBattery)),
     onAgentInstallProgress: (cb) =>
         subscribe(EVENT.agentInstallProgress, (_e, projectPath, line) => cb(projectPath, line)),
     onHandoffProgress: (cb) => subscribe(EVENT.handoffProgress, (_e, localPath, line) => cb(localPath, line)),

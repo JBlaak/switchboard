@@ -67,6 +67,7 @@ export function installIpcBridge(
         api.onMergeManagerChanged((state) => send({type: 'mergeManagerChanged', state})),
         api.onScheduleManagerChanged((facts) => send({type: 'scheduleManagerChanged', facts})),
         api.onGithubBudgetHeld((until) => send({type: 'githubBudgetHeld', until})),
+        api.onPowerChanged((onBattery) => send({type: 'powerChanged', onBattery})),
         // Main names the host by the path the install was asked with; the store keys VMs by `user@host:port`.
         api.onAgentInstallProgress((path, line) =>
             send({type: 'agentInstallProgress', hostKey: hostKeyOfPath(path) ?? path, line}),

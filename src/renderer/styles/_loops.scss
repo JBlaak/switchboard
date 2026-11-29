@@ -1,0 +1,59 @@
+/* ========== LOOPS ==========
+   Holding the looping animations still while nobody is looking
+   (lib/motion/loops.ts flips `loops-paused` on the root while the window is
+   hidden or out of focus). Every window's stylesheet uses this partial: the
+   main window, Quick Ask and the 1Password heads-up. */
+
+/* Every animation that loops forever in our own stylesheets follows
+   `--loop-state` (`animation-play-state: var(--loop-state, running)` beside
+   it), so the window stops drawing frames while it is hidden or out of focus. */
+:root.loops-paused {
+    --loop-state: paused;
+}
+
+/* Patch and the manager Patches from @jblaak/patch loop too (breathing,
+   blinking, the weather and the season's scenery, the managers' props), and
+   repaint their SVG every frame. Their stylesheets are the package's, so they
+   are held here by class: every class in patch.css and manager.css that loops
+   forever (test/loop-pause.test.ts checks the list against the package). Their
+   one-shot reactions are left alone. The family scene pauses itself
+   (`.patch-family-paused`). */
+:root.loops-paused
+    :is(.patch, .patch-manager)
+    :is(
+        .patch-idle,
+        .patch-eye,
+        .patch-acc-sun,
+        .patch-acc-cloud,
+        .patch-star,
+        .patch-drop,
+        .patch-flake,
+        .patch-steam,
+        .patch-mood-sweat,
+        .patch-leaf,
+        .patch-petal,
+        .patch-confetti,
+        .patch-twinkle,
+        .patch-burst,
+        .patch-flutter,
+        .patch-hover,
+        .patch-rise,
+        .patch-ripple,
+        .patch-glow,
+        .patch-flag-wave,
+        .patch-sway,
+        .patch-mgr-bob,
+        .patch-mgr-eye,
+        .patch-mgr-dangle,
+        .patch-mgr-scurry,
+        .patch-mgr-spider-legs,
+        .patch-mgr-flail,
+        .patch-mgr-raise,
+        .patch-mgr-z,
+        .patch-mgr-wave,
+        .patch-mgr-flutter,
+        .patch-mgr-signal,
+        .patch-mgr-stream
+    ) {
+    animation-play-state: paused !important;
+}

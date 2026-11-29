@@ -5,6 +5,7 @@
 
 @use '../styles/reset';
 @use '../styles/tokens';
+@use '../styles/loops';
 
 :root {
     --hu-rim: rgba(var(--sb-overlay-rgb), 0.1);

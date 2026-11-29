@@ -55,6 +55,12 @@ export interface MainWindowDeps {
     onFullscreenChanged(isFullscreen: boolean): void;
     /** The window got focus: the user is back. */
     onFocus?(): void;
+    /**
+     * Whether the window is watched — focused, shown and not minimised — each
+     * time that may have changed, and false once it is gone. Told before
+     * `onFocus` on a focus.
+     */
+    onWatchedChanged?(watched: boolean): void;
     /** Every session's process has to go when the last window does. */
     onClosed(): void;
     /** Directory holding the built bundles — preload, renderer, icon. */
@@ -109,6 +115,7 @@ export function createMainWindow(deps: MainWindowDeps): BrowserWindow {
         void window.webContents.executeJavaScript(WINDOW_OPEN_SHIM);
     });
     trackBounds(window, deps);
+    reportWatched(window, deps);
     reportFullscreen(window, deps);
 
     window.on('closed', deps.onClosed);
@@ -165,6 +172,27 @@ function trackBounds(window: BrowserWindow, deps: MainWindowDeps): void {
         const bounds = boundsToSave(window);
         if (bounds) deps.saveBounds(bounds);
     });
+}
+
+/**
+ * Tell whether anyone is looking: the background polls slow down on battery
+ * while nobody is (`poll-pace`). Each event that may change it reports it again;
+ * the listener ignores repeats.
+ */
+function reportWatched(window: BrowserWindow, deps: MainWindowDeps): void {
+    const tell = deps.onWatchedChanged;
+    if (!tell) return;
+    const report = (): void => {
+        if (window.isDestroyed()) return;
+        tell(window.isVisible() && !window.isMinimized() && window.isFocused());
+    };
+    window.on('focus', report);
+    window.on('blur', report);
+    window.on('show', report);
+    window.on('hide', report);
+    window.on('minimize', report);
+    window.on('restore', report);
+    window.on('closed', () => tell(false));
 }
 
 /**

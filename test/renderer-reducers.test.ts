@@ -123,6 +123,7 @@ const SAMPLES: {[K in PushEvent['type']]: Extract<PushEvent, {type: K}>} = {
         facts: {schedules: [], recentRuns: [], wakeAt: null, suggestedWakeAt: null, week: null},
     },
     githubBudgetHeld: {type: 'githubBudgetHeld', until: 5},
+    powerChanged: {type: 'powerChanged', onBattery: true},
 };
 
 test('every push event reduces without mutating the state it was given', () => {
