@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 
 import {
     GITHUB_REFRESH_MS,
+    GIT_SWEEP_MS,
     LOCAL_DIFFERS,
     SessionWorkService,
     WATCH_DEBOUNCE_MS,
@@ -221,6 +222,7 @@ function setup(overrides: Partial<World> = {}) {
             return world.branchDiff;
         },
         async status(worktree) {
+            count('status');
             return world.status.get(worktree) ?? [];
         },
         async branchLineStats(_worktree, branch) {
@@ -345,6 +347,10 @@ function setup(overrides: Partial<World> = {}) {
         last: () => snapshots[snapshots.length - 1],
         /** The clock's latest reading (it moves on a second every time it is read). */
         now: () => now,
+        /** Move the clock on. */
+        advance: (ms: number) => {
+            now += ms;
+        },
     };
 }
 
@@ -986,6 +992,67 @@ test('gh is asked again every minute, and only then', async () => {
     /* Then */
     assert.equal(calls.pullRequests, 2);
     assert.equal(calls.available, 2);
+});
+
+test("the minute's poll asks GitHub, not git", async () => {
+    /* Given */
+    const {service, timers, calls} = polledPr();
+    await service.open('s1');
+    const statuses = calls.status ?? 0;
+
+    /* When */
+    timers.fireIntervals();
+    await settle();
+
+    /* Then */
+    assert.equal(calls.pullRequests, 2, 'GitHub is asked again');
+    assert.equal(calls.status ?? 0, statuses, 'git is not');
+});
+
+test('the poll reads git again once its last read is five minutes old', async () => {
+    /* Given */
+    const {service, timers, calls, advance} = polledPr();
+    await service.open('s1');
+    const statuses = calls.status ?? 0;
+
+    /* When */
+    advance(GIT_SWEEP_MS);
+    timers.fireIntervals();
+    await settle();
+
+    /* Then */
+    assert.ok((calls.status ?? 0) > statuses, 'edits no watcher saw show within five minutes');
+});
+
+test('a watcher event reads git again', async () => {
+    /* Given */
+    const {service, timers, calls, live} = polledPr();
+    await service.open('s1');
+    const statuses = calls.status ?? 0;
+
+    /* When */
+    live()[0].onChange();
+    timers.fireTimeouts();
+    await settle();
+
+    /* Then */
+    assert.ok((calls.status ?? 0) > statuses);
+});
+
+test('a GitHub-only rebuild keeps the uncommitted changes git last reported', async () => {
+    /* Given */
+    const {world, service, timers, last} = polledPr();
+    world.status.set(ROOT, [{path: 'a.txt', status: 'modified'}]);
+    await service.open('s1');
+    const before = last().items.length;
+    assert.ok(before > 0, 'the uncommitted changes are an item');
+
+    /* When */
+    timers.fireIntervals();
+    await settle();
+
+    /* Then */
+    assert.equal(last().items.length, before);
 });
 
 test('close stops the watchers and the polling', async () => {

@@ -65,6 +65,15 @@ export const WATCH_DEBOUNCE_MS = 300;
 /** How often `gh` is asked again while the page is open (W1's cadence). */
 export const GITHUB_REFRESH_MS = 60_000;
 
+/**
+ * How stale the git half of the page may get before the minute's poll reads it
+ * again. The poll is GitHub's: git's changes reach the page through the
+ * watchers and the transcripts, except edits made outside Claude (an editor),
+ * which no watcher reports. A session that worked in dozens of worktrees would
+ * otherwise run `git status` and friends in every one of them every minute.
+ */
+export const GIT_SWEEP_MS = 5 * 60_000;
+
 /** Where a session's transcripts live and the directory it was started in. */
 export interface SessionWorkTarget {
     /** The transcript folder; null when the session has none yet. */
@@ -171,6 +180,10 @@ interface Page {
     again: boolean;
     /** The next build asks `gh` again even if nothing new was linked. */
     askGitHub: boolean;
+    /** The next build reads git again rather than reusing `git`. */
+    gitStale: boolean;
+    /** What git said as last read, and when; null until the first build. */
+    git: {locations: WorkLocation[]; changes: WorktreeChanges[]; branches: BranchFacts[]; at: number} | null;
     github: GitHubFacts | null;
     /** The items as last built, errors from the build included. */
     items: Map<string, SessionWorkItem>;
@@ -224,6 +237,7 @@ export class SessionWorkService {
             this.opening++;
             this.pending = null;
             current.askGitHub = true;
+            current.gitStale = true;
             await this.refresh(current);
             return current.last;
         }
@@ -253,6 +267,8 @@ export class SessionWorkService {
             building: null,
             again: false,
             askGitHub: true,
+            gitStale: true,
+            git: null,
             github: null,
             items: new Map(),
             diffErrors: new Map(),
@@ -265,6 +281,7 @@ export class SessionWorkService {
         this.page = page;
         page.poll = this.deps.timers.setInterval(() => {
             page.askGitHub = true;
+            if (!page.git || this.deps.clock.now() - page.git.at >= GIT_SWEEP_MS) page.gitStale = true;
             void this.refresh(page);
         }, GITHUB_REFRESH_MS);
 
@@ -404,6 +421,7 @@ export class SessionWorkService {
     /** Rebuild the page once per burst of watcher events. */
     private schedule(page: Page): void {
         if (page.closed) return;
+        page.gitStale = true;
         this.deps.timers.clearTimeout(page.debounce);
         page.debounce = this.deps.timers.setTimeout(() => {
             page.debounce = null;
@@ -433,50 +451,20 @@ export class SessionWorkService {
     }
 
     private async build(page: Page): Promise<void> {
-        const {git, transcripts} = this.deps;
+        const {transcripts} = this.deps;
         const {folder, projectPath} = page.target;
 
         if (page.repository === null) page.repository = await this.repository(page.projectRoot);
         const repository = page.repository;
 
-        const locations = await this.locations(page);
-        if (page.closed) return;
-        this.syncWatchers(page, locations);
+        const facts = page.gitStale || !page.git ? await this.readGit(page) : page.git;
+        if (!facts || page.closed) return;
+        const {locations, changes, branches} = facts;
 
         const pullRequests: SessionPullRequest[] = folder
             ? ((await transcripts.readSession(folder, page.sessionId, projectPath))?.pullRequests ?? [])
             : [];
         const mentions = folder ? await transcripts.issueMentions(folder, page.sessionId, repository) : [];
-
-        // What git says about each worktree and branch the session was in.
-        const worktrees = [...new Set(locations.map((location) => location.worktree))];
-        const changes: WorktreeChanges[] = [];
-        for (const worktree of worktrees) {
-            const [branch, files] = await Promise.all([git.currentBranch(worktree), git.status(worktree)]);
-            if (!branch) continue;
-            const stats = files.length > 0 ? await git.workingLineStats(worktree) : NO_LINES;
-            changes.push({worktree, branch, files, ...stats});
-        }
-        const branches: BranchFacts[] = [];
-        for (const location of locations) {
-            if (!(await git.branchExists(location.worktree, location.branch))) continue;
-            const defaultBranch = await this.defaultBranch(page, location.worktree);
-            const base = await this.baseRef(page, location.worktree);
-            const isDefault = location.branch === defaultBranch;
-            const ahead = isDefault ? 0 : (await git.aheadBehind(location.worktree, location.branch, base)).ahead;
-            const stats = ahead > 0 ? await git.branchLineStats(location.worktree, location.branch, base) : NO_LINES;
-            const pushed = ahead > 0 && (await git.isPushed(location.worktree, location.branch));
-            branches.push({
-                worktree: location.worktree,
-                branch: location.branch,
-                isDefault,
-                ahead,
-                base,
-                ...stats,
-                pushed,
-            });
-        }
-        if (page.closed) return;
 
         const github = await this.github(page, pullRequests, mentions, repository);
         if (page.closed) return;
@@ -534,6 +522,48 @@ export class SessionWorkService {
             ...(pullRequestsRead ? {pullRequestsRead} : {}),
         };
         this.deps.renderer.sessionWorkSnapshot(page.last);
+    }
+
+    /** Read the git half of the page: where the session worked, and what git says there. Null once closed. */
+    private async readGit(page: Page): Promise<NonNullable<Page['git']> | null> {
+        const {git} = this.deps;
+        // Cleared first: a change while git answers marks it again, and the build runs once more.
+        page.gitStale = false;
+        const locations = await this.locations(page);
+        if (page.closed) return null;
+        this.syncWatchers(page, locations);
+
+        // What git says about each worktree and branch the session was in.
+        const worktrees = [...new Set(locations.map((location) => location.worktree))];
+        const changes: WorktreeChanges[] = [];
+        for (const worktree of worktrees) {
+            const [branch, files] = await Promise.all([git.currentBranch(worktree), git.status(worktree)]);
+            if (!branch) continue;
+            const stats = files.length > 0 ? await git.workingLineStats(worktree) : NO_LINES;
+            changes.push({worktree, branch, files, ...stats});
+        }
+        const branches: BranchFacts[] = [];
+        for (const location of locations) {
+            if (!(await git.branchExists(location.worktree, location.branch))) continue;
+            const defaultBranch = await this.defaultBranch(page, location.worktree);
+            const base = await this.baseRef(page, location.worktree);
+            const isDefault = location.branch === defaultBranch;
+            const ahead = isDefault ? 0 : (await git.aheadBehind(location.worktree, location.branch, base)).ahead;
+            const stats = ahead > 0 ? await git.branchLineStats(location.worktree, location.branch, base) : NO_LINES;
+            const pushed = ahead > 0 && (await git.isPushed(location.worktree, location.branch));
+            branches.push({
+                worktree: location.worktree,
+                branch: location.branch,
+                isDefault,
+                ahead,
+                base,
+                ...stats,
+                pushed,
+            });
+        }
+        if (page.closed) return null;
+        page.git = {locations, changes, branches, at: this.deps.clock.now()};
+        return page.git;
     }
 
     /**
