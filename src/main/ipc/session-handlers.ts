@@ -74,6 +74,8 @@ export function registerSessionHandlers(ipc: IpcRegistrar, app: Container): void
 
     ipc.handle(INVOKE.snoozeSession, (sessionId: string, until: string | null) => {
         app.repository.setSnoozedUntil(sessionId, until);
+        // The phones list snoozed sessions apart, so they hear of it too.
+        app.phoneSessions.sessionsChanged();
     });
 
     /** The session tray's stats (#341), read fresh so a checkout shows on the next ask. */

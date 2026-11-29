@@ -41,6 +41,11 @@ class ConnectedNavigation {
         if ((mutableRoute.value as? ConnectedRoute.Session)?.sessionId == sessionId) back()
     }
 
+    /** Snoozed from its screen: back as after an archive, the row now under Snoozed. */
+    fun sessionSnoozed(sessionId: String) {
+        sessionArchived(sessionId)
+    }
+
     fun back() {
         mutableRoute.value = when (val route = mutableRoute.value) {
             is ConnectedRoute.Session -> route.returnTo

@@ -131,4 +131,16 @@ class ConnectedNavigationTest {
         /* Then */
         assertEquals(ConnectedRoute.Plan(plan), navigation.route.value)
     }
+
+    @Test
+    fun `snoozing the open session goes back home`() {
+        /* Given */
+        navigation.sessionOpened("s-1", questionsOpen = false)
+
+        /* When */
+        navigation.sessionSnoozed("s-1")
+
+        /* Then */
+        assertEquals(ConnectedRoute.Home(HomeTab.Sessions), navigation.route.value)
+    }
 }

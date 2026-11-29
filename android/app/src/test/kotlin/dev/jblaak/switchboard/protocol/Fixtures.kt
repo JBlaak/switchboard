@@ -70,6 +70,8 @@ internal val clientFixtures: List<Pair<String, ClientMessage>> = listOf(
     "land-check" to ClientMessage.LandCheck(sessionId = "s-1"),
     "land" to ClientMessage.Land(sessionId = "s-1"),
     "unland" to ClientMessage.Unland(sessionId = "s-1"),
+    "snooze" to ClientMessage.Snooze(sessionId = "s-1", until = 1792764000000),
+    "snooze-wake" to ClientMessage.Snooze(sessionId = "s-1", until = null),
 ) + planClientFixtures
 
 private const val SWITCHBOARD_PATH = "/Users/joris/Development/switchboard"

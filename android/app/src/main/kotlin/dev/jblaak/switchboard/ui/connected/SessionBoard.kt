@@ -1,9 +1,11 @@
 package dev.jblaak.switchboard.ui.connected
 
+import dev.jblaak.switchboard.link.LinkState
 import dev.jblaak.switchboard.link.SendOutcome
 import dev.jblaak.switchboard.protocol.ClientMessage
 import dev.jblaak.switchboard.protocol.GrillView
 import dev.jblaak.switchboard.protocol.MacBattery
+import dev.jblaak.switchboard.protocol.MacFeatures
 import dev.jblaak.switchboard.protocol.PendingQuestions
 import dev.jblaak.switchboard.protocol.PhoneSession
 import dev.jblaak.switchboard.protocol.ServerMessage
@@ -14,9 +16,12 @@ import kotlinx.coroutines.channels.BufferOverflow
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharedFlow
+import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 
 /**
@@ -32,7 +37,18 @@ class SessionBoard(private val link: PhoneLink, scope: CoroutineScope) {
     /** Archived here and not yet gone from the Mac's list: hidden meanwhile, back if the Mac couldn't stop them. */
     private var archiving: Set<String> = emptySet()
 
+    /**
+     * Snoozed or woken here (session id to the time, null for awake) and not yet in a list from the Mac, which
+     * carries the truth: shown so meanwhile, as the Mac's row dozes off at once.
+     */
+    private var snoozing: Map<String, Long?> = emptyMap()
+
     private val mutableSessions = MutableStateFlow<List<PhoneSession>>(emptyList())
+
+    /** Whether the Mac takes [snooze]: an older one doesn't, and the phone then offers no snoozing at all. */
+    val snoozable: StateFlow<Boolean> = link.state
+        .map(::offersSnooze)
+        .stateIn(scope, SharingStarted.Eagerly, offersSnooze(link.state.value))
 
     /** In the Mac's sidebar order. */
     val sessions: StateFlow<List<PhoneSession>> = mutableSessions.asStateFlow()
@@ -83,10 +99,25 @@ class SessionBoard(private val link: PhoneLink, scope: CoroutineScope) {
         return outcome
     }
 
+    /**
+     * Asks the Mac to snooze [sessionId] until [until] (epoch ms), or to wake it with null, and shows it so at once.
+     * Sends nothing to a Mac that doesn't take it ([snoozable]).
+     */
+    fun snooze(sessionId: String, until: Long?): SendOutcome {
+        if (!snoozable.value) return SendOutcome.NotConnected
+        val outcome = link.send(ClientMessage.Snooze(sessionId, until))
+        if (outcome == SendOutcome.Sent) {
+            snoozing = snoozing + (sessionId to until)
+            publish()
+        }
+        return outcome
+    }
+
     private fun receive(message: ServerMessage) {
         when (message) {
             is ServerMessage.Sessions -> {
                 received = message.sessions
+                snoozing = emptyMap()
                 // Gone from the Mac's list: nothing left to hide.
                 archiving = archiving.filterTo(mutableSetOf()) { id -> received.any { it.id == id } }
                 publish()
@@ -122,7 +153,9 @@ class SessionBoard(private val link: PhoneLink, scope: CoroutineScope) {
     }
 
     private fun publish() {
-        mutableSessions.value = received.filterNot { it.id in archiving }
+        mutableSessions.value = received
+            .filterNot { it.id in archiving }
+            .map { session -> if (session.id in snoozing) session.copy(snoozedUntil = snoozing[session.id]) else session }
     }
 
     private fun rekey(from: String, to: String) {
@@ -130,6 +163,7 @@ class SessionBoard(private val link: PhoneLink, scope: CoroutineScope) {
             if (session.id == from) session.copy(id = to) else session
         }
         if (from in archiving) archiving = archiving - from + to
+        if (from in snoozing) snoozing = snoozing - from + (to to snoozing[from])
         publish()
         mutablePending.value = mutablePending.value.map { set ->
             if (set.sessionId == from) set.copy(sessionId = to) else set
@@ -138,4 +172,8 @@ class SessionBoard(private val link: PhoneLink, scope: CoroutineScope) {
             if (view.sessionId == from) view.copy(sessionId = to) else view
         }
     }
+}
+
+private fun offersSnooze(state: LinkState): Boolean {
+    return state is LinkState.Connected && MacFeatures.SNOOZE in state.features
 }

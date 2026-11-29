@@ -64,9 +64,14 @@ class SessionModel(
     /** What came of a Land it or Unland from here, for a toast: the Mac's words. */
     val landResults: Flow<LandNote> = landNotes.receiveAsFlow()
 
-    val state: StateFlow<SessionScreenState> = combine(facts, board.sessions, board.pending) { facts, sessions, pending ->
-        screenStateOf(facts, sessions.firstOrNull { it.id == facts.sessionId }, pending)
-    }.stateIn(scope, SharingStarted.Eagerly, screenStateOf(facts.value, null, emptyList()))
+    val state: StateFlow<SessionScreenState> = combine(
+        facts,
+        board.sessions,
+        board.pending,
+        board.snoozable,
+    ) { facts, sessions, pending, snoozable ->
+        screenStateOf(facts, sessions.firstOrNull { it.id == facts.sessionId }, pending, snoozable)
+    }.stateIn(scope, SharingStarted.Eagerly, screenStateOf(facts.value, null, emptyList(), board.snoozable.value))
 
     init {
         scope.launch(start = CoroutineStart.UNDISPATCHED) {
@@ -119,6 +124,12 @@ class SessionModel(
         if (sent) facts.update { it.copy(archived = true) }
         return sent
     }
+
+    /**
+     * Snoozes the session until [until] (epoch ms), or wakes it with null; false when it couldn't be sent, so
+     * nothing happened.
+     */
+    fun snooze(until: Long?): Boolean = board.snooze(facts.value.sessionId, until) == SendOutcome.Sent
 
     /**
      * Land it: hands the session's PR to the Mac's Merge manager, which merges it once it is approved and green;
@@ -214,7 +225,12 @@ class SessionModel(
         }
     }
 
-    private fun screenStateOf(facts: Facts, listed: PhoneSession?, pending: List<PendingQuestions>): SessionScreenState {
+    private fun screenStateOf(
+        facts: Facts,
+        listed: PhoneSession?,
+        pending: List<PendingQuestions>,
+        snoozable: Boolean,
+    ): SessionScreenState {
         if (listed != null) lastListed = listed
         val session = listed ?: lastListed?.takeIf { facts.archived }
         val owner = facts.owner ?: session?.owner
@@ -238,6 +254,8 @@ class SessionModel(
             archivedElsewhere = facts.archivedElsewhere,
             land = session?.land,
             landing = facts.landing,
+            snoozable = snoozable,
+            snoozedUntil = session?.snoozedUntil,
         )
     }
 
@@ -277,6 +295,10 @@ data class SessionScreenState(
     val land: PhoneLand? = null,
     /** Landing… or Unlanding…, until the Mac answers. */
     val landing: LandAction? = null,
+    /** The Mac takes a snooze; an older one doesn't, and the moon is left out. */
+    val snoozable: Boolean = false,
+    /** Epoch ms the session is snoozed until; null when it isn't. */
+    val snoozedUntil: Long? = null,
 )
 
 /** Whether this phone shows the terminal, and if not, why. */

@@ -19,6 +19,7 @@ import dev.jblaak.switchboard.ui.connected.PhoneLink
 import dev.jblaak.switchboard.ui.connected.SessionBoard
 import dev.jblaak.switchboard.ui.connected.rememberScopedModel
 import dev.jblaak.switchboard.ui.questions.QuestionSheetRoute
+import dev.jblaak.switchboard.ui.sessions.SnoozeSheet
 import dev.jblaak.switchboard.ui.voice.rememberHoldToTalk
 import dev.jblaak.switchboard.ui.voice.withDictated
 
@@ -33,6 +34,8 @@ fun SessionRoute(
     questionsOpen: Boolean,
     /** The session was archived from here: confetti from [from], then back to the list. */
     onArchived: (from: Offset) -> Unit,
+    /** The session was snoozed from here: back to the list, where it waits under Snoozed. */
+    onSnoozed: () -> Unit,
     onBack: () -> Unit,
 ) {
     val context = LocalContext.current
@@ -49,6 +52,7 @@ fun SessionRoute(
     val voice = rememberHoldToTalk(sessionId) { heard -> prompt = withDictated(prompt, heard) }
     var sheetSet by remember { mutableStateOf<PendingQuestions?>(null) }
     var sheetWanted by remember { mutableStateOf(questionsOpen) }
+    var snoozeOpen by remember { mutableStateOf(false) }
 
     LaunchedEffect(sheetWanted, state.pendingQuestions) {
         val pending = state.pendingQuestions
@@ -90,6 +94,7 @@ fun SessionRoute(
                 Toast.makeText(context, R.string.session_archive_offline, Toast.LENGTH_SHORT).show()
             }
         },
+        onSnooze = { snoozeOpen = true },
         onBack = onBack,
         view = view,
         onLand = {
@@ -111,6 +116,19 @@ fun SessionRoute(
         },
         chat = { modifier -> ChatView(chatState, chatList, modifier) },
     )
+    if (snoozeOpen) {
+        SnoozeSheet(
+            snoozedUntil = state.snoozedUntil,
+            onPick = { until ->
+                snoozeOpen = false
+                when {
+                    !model.snooze(until) -> Toast.makeText(context, R.string.session_archive_offline, Toast.LENGTH_SHORT).show()
+                    until != null -> onSnoozed()
+                }
+            },
+            onClose = { snoozeOpen = false },
+        )
+    }
     sheetSet?.let { set ->
         QuestionSheetRoute(link, board.grills, set, state.name, onClose = { sheetSet = null })
     }

@@ -36,6 +36,8 @@ const EVERY_MESSAGE: ClientMessage[] = [
     {type: 'ask-start', requestId: 'r1', projectPath: '/Users/joris/Development/switchboard', prompt: 'Add dark mode'},
     {type: 'list-projects'},
     {type: 'archive', sessionId: 's1'},
+    {type: 'snooze', sessionId: 's1', until: 1_795_000_000_000},
+    {type: 'snooze', sessionId: 's1', until: null},
     {type: 'voice-start', voiceId: 'v1'},
     {type: 'voice-start', voiceId: 'v2', sessionId: 's1'},
     {type: 'voice-chunk', voiceId: 'v1', seq: 0, audio: 'AAABAAIA/38AgA=='},
@@ -127,6 +129,13 @@ const MALFORMED: Record<string, unknown[]> = {
     ],
     'use-here': [{type: 'use-here'}, {type: 'use-here', sessionId: null}],
     archive: [{type: 'archive'}, {type: 'archive', sessionId: ''}, {type: 'archive', sessionId: 7}],
+    snooze: [
+        {type: 'snooze', until: 1_795_000_000_000},
+        {type: 'snooze', sessionId: '', until: null},
+        {type: 'snooze', sessionId: 's1'},
+        {type: 'snooze', sessionId: 's1', until: '2026-11-29T15:00:00Z'},
+        {type: 'snooze', sessionId: 's1', until: 9e15},
+    ],
     'chat-subscribe': [{type: 'chat-subscribe'}, {type: 'chat-subscribe', sessionId: ''}],
     'chat-unsubscribe': [{type: 'chat-unsubscribe'}, {type: 'chat-unsubscribe', sessionId: 'x'.repeat(257)}],
     'voice-start': [

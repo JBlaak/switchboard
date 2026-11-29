@@ -241,6 +241,7 @@ async function mac() {
         router: () => ({route: async () => ({kind: 'cancelled' as const}), cancel() {}}),
         launcher,
         archiver: sessionArchiver({...stopper, repository, renderer, worktreeCleanup}),
+        snoozer: {snooze: () => {}},
         settings: {
             get: <T>(key: string) => (settings.get(key) ?? null) as T | null,
             set: (key: string, value: unknown) => {
@@ -454,7 +455,7 @@ test('a phone pairs with the code on the Mac, is confirmed, and reconnects enrol
         macName: 'Joris’s MacBook Pro',
         deviceId: accepted.deviceId,
         addresses: ['127.0.0.1'],
-        features: ['chat', 'land', 'plans'],
+        features: ['chat', 'land', 'snooze', 'plans'],
     });
     assert.deepEqual(
         list.sessions.map((session) => [session.id, session.owner]),

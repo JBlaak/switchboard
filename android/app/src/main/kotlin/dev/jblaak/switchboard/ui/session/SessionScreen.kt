@@ -66,6 +66,7 @@ import dev.jblaak.switchboard.protocol.QuestionsSource
 import dev.jblaak.switchboard.theme.SwitchboardTheme
 import dev.jblaak.switchboard.theme.TerminalTextStyle
 import dev.jblaak.switchboard.ui.connected.ArchiveIcon
+import dev.jblaak.switchboard.ui.connected.MoonIcon
 import dev.jblaak.switchboard.ui.connected.BackIcon
 import dev.jblaak.switchboard.ui.connected.ChatIcon
 import dev.jblaak.switchboard.ui.connected.DownIcon
@@ -109,6 +110,8 @@ fun SessionScreen(
     onStartedNoteDismissed: () -> Unit,
     /** With the middle of the Archive button, in window coordinates, for the confetti. */
     onArchive: (from: Offset) -> Unit,
+    /** The moon, beside Archive on a Mac that takes a snooze: opens the snooze sheet. */
+    onSnooze: () -> Unit,
     onBack: () -> Unit,
     view: SessionView,
     /** Land it, Unland, and a tap on a draft's faded Land it with why it doesn't land. */
@@ -122,7 +125,7 @@ fun SessionScreen(
     val colors = SwitchboardTheme.colors
     Surface(modifier = Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
         Column(Modifier.safeDrawingPadding()) {
-            SessionTopBar(state, view, onToggleView, onArchive, onBack)
+            SessionTopBar(state, view, onToggleView, onArchive, onSnooze, onBack)
             state.land?.let { land -> LandBar(land, state.landing, onLand, onUnland, onDraftTapped) }
             Box(Modifier.weight(1f)) {
                 Column(Modifier.fillMaxSize()) {
@@ -166,6 +169,7 @@ private fun SessionTopBar(
     view: SessionView,
     onToggleView: () -> Unit,
     onArchive: (from: Offset) -> Unit,
+    onSnooze: () -> Unit,
     onBack: () -> Unit,
 ) {
     val colors = SwitchboardTheme.colors
@@ -190,6 +194,7 @@ private fun SessionTopBar(
         trailing = {
             AccessChip(state.access)
             ViewSwitch(view, onToggleView)
+            if (state.snoozable) SnoozeButton(onSnooze)
             ArchiveButton(onArchive)
         },
     )
@@ -229,6 +234,18 @@ private fun ViewSwitch(view: SessionView, onToggle: () -> Unit) {
                 )
             }
         }
+    }
+}
+
+@Composable
+private fun SnoozeButton(onSnooze: () -> Unit) {
+    IconButton(onClick = onSnooze, modifier = Modifier.size(48.dp)) {
+        Icon(
+            MoonIcon,
+            contentDescription = stringResource(R.string.session_snooze),
+            tint = SwitchboardTheme.colors.textDim,
+            modifier = Modifier.size(22.dp),
+        )
     }
 }
 
@@ -618,6 +635,7 @@ private fun previewState(access: TerminalAccess, startedIn: String?, questions: 
         },
         waitingInTerminal = waitingInTerminal,
         startedIn = startedIn,
+        snoozable = true,
     )
 }
 
@@ -640,6 +658,7 @@ private fun SessionScreenPreviewOf(
             onAnswer = {},
             onStartedNoteDismissed = {},
             onArchive = {},
+            onSnooze = {},
             onBack = {},
             view = view,
             onToggleView = {},

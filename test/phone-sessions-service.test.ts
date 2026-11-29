@@ -89,6 +89,8 @@ function harness() {
     const launches: OpenSessionRequest[] = [];
     const archived: string[] = [];
     let archiveResult: {ok: boolean; error?: string} = {ok: true};
+    /** What the snoozer wrote, as [session id, ISO time or null]. */
+    const snoozed: [string, string | null][] = [];
     let projects: Project[] = [
         {projectPath: APP, folder: '-code-app', sessions: []},
         {projectPath: SITE, folder: '-code-site', sessions: []},
@@ -194,6 +196,11 @@ function harness() {
                 return archiveResult;
             },
         },
+        snoozer: {
+            snooze(sessionId, until) {
+                snoozed.push([sessionId, until]);
+            },
+        },
         settings: {effective: () => ({permissionMode: 'auto', worktree: true})},
         errands: {mergeManager: () => mergeManager, queue: () => queueErrands},
         landing: {
@@ -268,6 +275,7 @@ function harness() {
         ptys,
         launches,
         archived,
+        snoozed,
         questions,
         addSession,
         connect,
@@ -669,6 +677,73 @@ test('a session that has already exited is pushed as archived under the id it ha
 
     /* Then */
     assert.deepEqual(phone.of('archived'), [{type: 'archived', sessionId: 'gone'}]);
+});
+
+// ── Snoozing ──
+
+test('snooze writes the time under the session’s current id, reloads the sidebar and sends the list', () => {
+    /* Given */
+    const h = harness();
+    h.addSession('old');
+    const phone = h.connect();
+    h.registry.rekey('old', 'new');
+    h.service.sessionForked('old', 'new');
+    h.timers.tick();
+    phone.clear();
+    const until = Date.parse('2026-11-30T08:00:00.000Z');
+
+    /* When */
+    h.send(phone, {type: 'snooze', sessionId: 'old', until});
+    h.timers.tick();
+
+    /* Then */
+    assert.deepEqual(h.snoozed, [['new', '2026-11-30T08:00:00.000Z']]);
+    assert.equal(h.renderer.only('projectsChanged').length, 1);
+    assert.equal(phone.of('sessions').length, 1);
+});
+
+test('snooze with no time wakes the session', () => {
+    /* Given */
+    const h = harness();
+    h.addSession('s1');
+    const phone = h.connect();
+
+    /* When */
+    h.send(phone, {type: 'snooze', sessionId: 's1', until: null});
+
+    /* Then */
+    assert.deepEqual(h.snoozed, [['s1', null]]);
+});
+
+test('a snoozed session is still listed, with the time it wakes in epoch ms', () => {
+    /* Given */
+    const h = harness();
+    h.addSession('s1');
+    h.setProjects([
+        {projectPath: APP, folder: '-code-app', sessions: [row('s1', {snoozedUntil: '2026-11-30T08:00:00.000Z'})]},
+    ]);
+
+    /* When */
+    const phone = h.connect();
+
+    /* Then */
+    assert.equal(lastList(phone)[0]!.snoozedUntil, Date.parse('2026-11-30T08:00:00.000Z'));
+});
+
+test('a snooze whose time has passed is left out of the session', () => {
+    /* Given */
+    const h = harness();
+    h.addSession('s1');
+    // The harness clock stands at 9,000 ms; this snooze ended at 1,000.
+    h.setProjects([
+        {projectPath: APP, folder: '-code-app', sessions: [row('s1', {snoozedUntil: '1970-01-01T00:00:01.000Z'})]},
+    ]);
+
+    /* When */
+    const phone = h.connect();
+
+    /* Then */
+    assert.equal('snoozedUntil' in lastList(phone)[0]!, false);
 });
 
 // ── The terminal ──

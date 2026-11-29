@@ -44,6 +44,11 @@ data class PhoneSession(
     val errand: PhoneErrand? = null,
     /** What Land it shows for the session's pull request; absent when there is nothing to show, and from older Macs. */
     val land: PhoneLand? = null,
+    /**
+     * Epoch ms the session is snoozed until; absent when it isn't, and from older Macs. Hidden from the list by this
+     * phone's clock and shown under Snoozed meanwhile.
+     */
+    val snoozedUntil: Long? = null,
 )
 
 /**
@@ -303,6 +308,9 @@ object MacFeatures {
 
     /** [ClientMessage.LandCheck], [ClientMessage.Land] and [ClientMessage.Unland], with [PhoneSession.land]. */
     const val LAND = "land"
+
+    /** [ClientMessage.Snooze], with [PhoneSession.snoozedUntil]. */
+    const val SNOOZE = "snooze"
 
     /** [ClientMessage.PlansList], [ClientMessage.PlanGet] and [ClientMessage.PlanStart], for the Plans tab. */
     const val PLANS = "plans"

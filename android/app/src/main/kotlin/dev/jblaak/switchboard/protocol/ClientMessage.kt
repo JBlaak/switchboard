@@ -87,6 +87,14 @@ sealed interface ClientMessage {
     data class Archive(val sessionId: String) : ClientMessage
 
     /**
+     * Snooze the session until [until] (epoch ms), or wake it with null, as the Mac's moon does: nothing is stopped.
+     * The next `sessions` says so. Only to a Mac that named [MacFeatures.SNOOZE].
+     */
+    @Serializable
+    @SerialName("snooze")
+    data class Snooze(val sessionId: String, val until: Long?) : ClientMessage
+
+    /**
      * Voice input: a recording starts. [sessionId], when the phone is in a session, primes Whisper and the cleanup
      * with that session's project. One recording at a time; a new start drops the previous one.
      */

@@ -12,11 +12,13 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalResources
 import dev.jblaak.switchboard.R
 import dev.jblaak.switchboard.link.LinkState
+import dev.jblaak.switchboard.link.SendOutcome
 import dev.jblaak.switchboard.ui.ask.AskRoute
 import dev.jblaak.switchboard.ui.home.HomeScreen
 import dev.jblaak.switchboard.ui.plans.PlanRoute
@@ -27,6 +29,7 @@ import dev.jblaak.switchboard.ui.sessions.LinkStatus
 import dev.jblaak.switchboard.ui.sessions.SessionStatus
 import dev.jblaak.switchboard.ui.sessions.SessionsScreen
 import dev.jblaak.switchboard.ui.sessions.Waiting
+import dev.jblaak.switchboard.ui.sessions.rememberMinuteClock
 import dev.jblaak.switchboard.ui.sessions.sessionListOf
 import dev.jblaak.switchboard.ui.voice.LocalVoiceControls
 import dev.jblaak.switchboard.ui.voice.VoiceControls
@@ -77,7 +80,17 @@ fun ConnectedApp(
                     is ConnectedRoute.Home -> HomeScreen(
                         tab = current.tab,
                         onTabSelected = navigation::tabSelected,
-                        sessions = { SessionsRoute(link, board, deviceId, macName, navigation, onMenuClick) },
+                        sessions = {
+                            SessionsRoute(
+                                link = link,
+                                board = board,
+                                deviceId = deviceId,
+                                macName = macName,
+                                navigation = navigation,
+                                onArchived = { from -> confetti.burst(from, density) },
+                                onMenuClick = onMenuClick,
+                            )
+                        },
                         plans = { PlansRoute(plans, onPlanClick = navigation::planOpened) },
                     )
                     is ConnectedRoute.Plan -> PlanRoute(
@@ -103,6 +116,7 @@ fun ConnectedApp(
                                 navigation.sessionArchived(current.sessionId)
                             }
                         },
+                        onSnoozed = { navigation.sessionSnoozed(current.sessionId) },
                         onBack = navigation::back,
                     )
                     ConnectedRoute.Ask -> AskRoute(
@@ -125,16 +139,23 @@ private fun SessionsRoute(
     deviceId: String,
     macName: String,
     navigation: ConnectedNavigation,
+    /** A row was archived by a swipe: confetti from [from], as from the session screen's button. */
+    onArchived: (from: Offset) -> Unit,
     onMenuClick: () -> Unit,
 ) {
+    val context = LocalContext.current
     val sessions by board.sessions.collectAsState()
     val pending by board.pending.collectAsState()
     val macBattery by board.macBattery.collectAsState()
+    val snoozable by board.snoozable.collectAsState()
     val linkState by link.state.collectAsState()
+    val now = rememberMinuteClock()
     SessionsScreen(
-        list = sessionListOf(sessions, pending, deviceId),
+        list = sessionListOf(sessions, pending, deviceId, now),
+        now = now,
         macName = macName,
         macBattery = macBattery,
+        snoozable = snoozable,
         linkStatus = when (linkState) {
             is LinkState.Connected -> LinkStatus.Connected
             LinkState.Reconnecting, LinkState.Connecting, LinkState.Searching -> LinkStatus.Reconnecting
@@ -143,6 +164,16 @@ private fun SessionsRoute(
         onSessionClick = { row ->
             val answering = row.status == SessionStatus.NeedsYou && row.waiting is Waiting.Questions
             navigation.sessionOpened(row.id, questionsOpen = answering)
+        },
+        onArchive = { row, from ->
+            val sent = board.archive(row.id) == SendOutcome.Sent
+            if (sent) onArchived(from) else Toast.makeText(context, R.string.session_archive_offline, Toast.LENGTH_SHORT).show()
+            sent
+        },
+        onSnooze = { row, until ->
+            val sent = board.snooze(row.id, until) == SendOutcome.Sent
+            if (!sent) Toast.makeText(context, R.string.session_archive_offline, Toast.LENGTH_SHORT).show()
+            sent
         },
         onAskPatchClick = navigation::askOpened,
         onMenuClick = onMenuClick,

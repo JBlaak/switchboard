@@ -76,6 +76,11 @@ export function parseClientMessage(text: string): ClientMessage | null {
             if (!isText(raw.sessionId, MAX_ID)) return null;
             return {type: raw.type, sessionId: raw.sessionId};
         }
+        case 'snooze': {
+            if (!isText(raw.sessionId, MAX_ID)) return null;
+            if (raw.until !== null && !isEpochMs(raw.until)) return null;
+            return {type: 'snooze', sessionId: raw.sessionId, until: raw.until};
+        }
         case 'input': {
             if (!isText(raw.sessionId, MAX_ID) || !isText(raw.data, MAX_TEXT)) return null;
             return {type: 'input', sessionId: raw.sessionId, data: raw.data};
@@ -379,6 +384,14 @@ function isCells(value: unknown): value is number {
 }
 
 const BASE64 = /^[A-Za-z0-9+/]*={0,2}$/;
+
+/** The largest epoch ms a Date holds; past it, writing the time as ISO throws. */
+const MAX_EPOCH_MS = 8.64e15;
+
+/** A moment as epoch ms that a Date can hold. */
+function isEpochMs(value: unknown): value is number {
+    return typeof value === 'number' && Number.isFinite(value) && Math.abs(value) <= MAX_EPOCH_MS;
+}
 
 /** `owner/repo`, as GitHub spells names: letters, digits, `-`, `_` and `.`. */
 const REPOSITORY = /^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/;
