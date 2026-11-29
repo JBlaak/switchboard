@@ -48,6 +48,7 @@ import type {
     GitHubCli,
     PlanReads,
     ProjectReads,
+    ShipReads,
     IssueManagerCalls,
     LaneReads,
     LaneMergeChecks,
@@ -108,6 +109,7 @@ export interface SessionWorkServiceDeps {
         | CiJobQueueCalls
         | PlanReads
         | ProjectReads
+        | ShipReads
     >;
     remotes: GitRemotes;
     renderer: Pick<RendererGateway, 'sessionWorkSnapshot'>;

@@ -126,7 +126,31 @@ interface GitHubReads {
     queue: QueueReads | null;
     /** A Switchboard lane's CI run durations (#441), for its estimate; null in any other repository. */
     lane: {ciRunDurationsMs: number[]} | null;
+    /** The issues and PRs as `gh` answered them, for Ship status (`repositoryReads`). */
+    read: {issues: RepositoryIssue[]; pullRequests: RepositoryPullRequest[]};
 }
+
+/**
+ * The project page's reads as `gh` answered them, for Ship status: the same
+ * reads the full overview is made of (open plans, open issues, PRs), shared
+ * with it rather than read again. Or why there are none.
+ */
+export type RepositoryReads =
+    | {
+          ok: true;
+          repository: string;
+          /** Epoch ms of the issues' and PRs' read. */
+          fetchedAt: number;
+          /** The last refresh failed: these are the reads before it. */
+          stale: boolean;
+          /** Open plans and closed ones that are still read with them, each read in full through PlanService. */
+          plans: OverviewPlanSource[];
+          /** Open issues. */
+          issues: RepositoryIssue[];
+          /** Open PRs, and the ones merged or closed most recently. */
+          pullRequests: RepositoryPullRequest[];
+      }
+    | {ok: false; reason: 'no-repository' | 'remote' | GitHubUnavailableReason};
 
 /** A project's plans as read, and when: kept for OVERVIEW_PLANS_MS, so older than the reads around them. */
 interface PlanSources {
@@ -210,6 +234,35 @@ export class ProjectOverviewService {
         ]);
         const remote = isRemoteProjectPath(projectPath);
         return {projectPath, remote, repository, github, worktrees, running: [...projectRunning]};
+    }
+
+    /**
+     * The reads the full overview (open plans, no merged PRs) is made of, as
+     * `gh` answered them, for Ship status. Kept and refreshed with the
+     * overview's own: asking both costs one read. `remote` for an ssh project
+     * without an agent, `no-repository` without a GitHub remote.
+     */
+    public async repositoryReads(projectPath: string): Promise<RepositoryReads> {
+        if ((this.deps.agentlessRemote ?? isRemoteProjectPath)(projectPath)) return {ok: false, reason: 'remote'};
+        const root = await this.deps.git.worktreeRoot(projectPath);
+        const origin = root ? await this.deps.remotes.originUrl(root) : null;
+        const repository = (origin && gitHubRepository(origin)) || null;
+        if (!root || !repository) return {ok: false, reason: 'no-repository'};
+
+        const key = `${repository}:open:open`;
+        const fresh = await this.reads(key, () => this.read(projectPath, root, repository, false, false));
+        if (fresh) this.last.set(key, fresh);
+        const reads = fresh ?? this.last.get(key);
+        if (!reads) return {ok: false, reason: await this.unavailable()};
+        return {
+            ok: true,
+            repository,
+            fetchedAt: reads.fetchedAt,
+            stale: fresh === null,
+            plans: reads.plans,
+            issues: reads.read.issues,
+            pullRequests: reads.read.pullRequests,
+        };
     }
 
     /**
@@ -321,6 +374,7 @@ export class ProjectOverviewService {
             pullRequests: pullRequests.prs.map((pr) => projectPullRequest(pr, repository)),
             queue: pullRequests.queue,
             lane: pullRequests.lane,
+            read: {issues, pullRequests: pullRequests.prs},
         };
     }
 
@@ -378,6 +432,7 @@ export class ProjectOverviewService {
             pullRequests: pullRequests.prs.map((pr) => projectPullRequest(pr, repository)),
             queue: pullRequests.queue,
             lane: pullRequests.lane,
+            read: {issues, pullRequests: pullRequests.prs},
         };
     }
 

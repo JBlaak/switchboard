@@ -18,11 +18,12 @@
 import type {RendererEvent} from './events';
 import {isPullRequestPageId} from '../../domain/session-work/pull-request-link';
 
-/** What a project route shows: its page (#173), one of its plans (#128), or its settings (#176). */
+/** What a project route shows: its page (#173), one of its plans (#128), its settings (#176), or its Ship status. */
 export type ProjectView =
     | {readonly kind: 'overview'}
     | {readonly kind: 'plan'; readonly repository: string; readonly number: number}
-    | {readonly kind: 'settings'};
+    | {readonly kind: 'settings'}
+    | {readonly kind: 'ship'};
 
 export type MainAreaRoute =
     | {readonly kind: 'session'; readonly sessionId: string}
@@ -170,6 +171,12 @@ export function highlightedSession(state: MainAreaState): string | null {
 export function projectRoute(state: MainAreaState): {readonly projectPath: string; readonly view: ProjectView} | null {
     const {route} = state;
     return route.kind === 'project' ? {projectPath: route.projectPath, view: route.view} : null;
+}
+
+/** The project whose Ship status the main area shows; null for any other route. */
+export function projectShip(state: MainAreaState): string | null {
+    const {route} = state;
+    return route.kind === 'project' && route.view.kind === 'ship' ? route.projectPath : null;
 }
 
 /** The project route's plan, when it shows one. */

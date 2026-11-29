@@ -17,6 +17,7 @@ import type {
     GitHubCli,
     PlanReads,
     ProjectReads,
+    ShipReads,
     IssueManagerCalls,
     LaneReads,
     LaneMergeChecks,
@@ -289,6 +290,7 @@ function setup(overrides: Partial<World> = {}) {
         | CiJobQueueCalls
         | PlanReads
         | ProjectReads
+        | ShipReads
     > = {
         async available() {
             count('available');

@@ -4,6 +4,9 @@
  * part is kept for 30 s in main (its plans for 5 minutes, unless an explicit
  * reload forgets them first). Asked with `plans: false`, the answer comes
  * without the plans, which take longest.
+ *
+ * Ship status answers from the same reads, plus the merged PRs and the
+ * deployments, kept for 5 minutes.
  */
 import {INVOKE} from '../../ipc/channels';
 import type {Container} from '../composition-root';
@@ -22,6 +25,7 @@ export function registerProjectOverviewHandlers(ipc: IpcRegistrar, app: Containe
     ipc.handle(INVOKE.projectForgetPlans, (projectPath: string) =>
         app.projectOverview.forgetPlans(String(projectPath)),
     );
+    ipc.handle(INVOKE.projectShipStatus, (projectPath: string) => app.shipStatus.status(String(projectPath)));
     ipc.handle(INVOKE.projectCleanWorktrees, (projectPath: string) =>
         app.projectOverview.cleanWorktrees(String(projectPath)),
     );

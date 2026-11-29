@@ -33,6 +33,7 @@ import {installSessionList} from '../ui/session-list/install-session-list';
 import {installSessionWork} from '../ui/session-work/install-session-work';
 import {installPlan} from '../ui/session-work/plan/install-plan';
 import {installPlanPage} from '../ui/plan-page/install-plan-page';
+import {installShipStatus} from '../ui/ship-status/install-ship-status';
 import {installProjectPage} from '../ui/project-page/install-project-page';
 import {installTasksPage} from '../ui/tasks-page/install-tasks-page';
 import {followBlaakTasksSwitch} from '../ui/tasks-page/actions';
@@ -75,6 +76,7 @@ export function bootstrap(): void {
     installPlan();
     installPlanPage();
     installProjectPage();
+    installShipStatus();
     installTasksPage();
     installPhoneAccess();
     installVms();

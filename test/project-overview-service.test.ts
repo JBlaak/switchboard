@@ -1162,3 +1162,65 @@ test('asked with and without plans at once, the CI runs are read once for both',
     assert.equal(answered(full.github).mergeQueue?.head?.number, 201);
     assert.equal(calls.filter((call) => call === 'ciRunDurations').length, 1);
 });
+
+// ── The raw reads Ship status shares ──
+
+test('the reads Ship status asks for are the full overview’s: asking both reads GitHub once', async () => {
+    /* Given */
+    const {service, calls} = setUp({
+        summaries: [summary(112)],
+        plans: [plan(112, [planIssue(113)])],
+        issues: [issue(112, {subIssues: 1}), issue(150)],
+        pullRequests: [pullRequest(119, [150])],
+    });
+    await service.overview(PROJECT);
+    const first = calls.length;
+
+    /* When */
+    const reads = await service.repositoryReads(PROJECT);
+
+    /* Then */
+    assert.equal(calls.length, first);
+    assert.ok(reads.ok);
+    assert.equal(reads.repository, REPO);
+    assert.equal(reads.stale, false);
+    assert.deepEqual(
+        reads.plans.map((source) => source.plan.number),
+        [112],
+    );
+    assert.deepEqual(
+        reads.issues.map((read) => read.number),
+        [112, 150],
+    );
+    assert.deepEqual(reads.pullRequests[0].closes, [{repository: REPO, number: 150}]);
+});
+
+test('the reads for Ship status answer why there are none: no repository, or an ssh project', async () => {
+    /* Given */
+    const {service, calls} = setUp({origin: null});
+
+    /* When */
+    const local = await service.repositoryReads(PROJECT);
+    const remote = await service.repositoryReads('ssh://joris@build-box/srv/app');
+
+    /* Then */
+    assert.deepEqual(local, {ok: false, reason: 'no-repository'});
+    assert.deepEqual(remote, {ok: false, reason: 'remote'});
+    assert.deepEqual(calls, []);
+});
+
+test('the reads for Ship status are served stale after a failed refresh', async () => {
+    /* Given */
+    const {service, world, advance} = setUp({issues: [issue(150)]});
+    await service.repositoryReads(PROJECT);
+    world.gh = false;
+
+    /* When */
+    advance(31_000);
+    const reads = await service.repositoryReads(PROJECT);
+
+    /* Then */
+    assert.ok(reads.ok);
+    assert.equal(reads.stale, true);
+    assert.equal(reads.fetchedAt, 1_000_000);
+});
