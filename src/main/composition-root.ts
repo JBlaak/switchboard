@@ -1713,6 +1713,8 @@ export function buildContainer(): Container {
             worktreeCleanup,
             tasks,
         }),
+        // Snooze from a phone writes the row as the sidebar's moon does.
+        snoozer: {snooze: (sessionId, until) => repository.setSnoozedUntil(sessionId, until)},
         settings,
         // Which sessions are errands, so the phones keep them apart (#432).
         errands: {mergeManager: () => mergeManager.state(), queue: () => queueErrands.errands()},

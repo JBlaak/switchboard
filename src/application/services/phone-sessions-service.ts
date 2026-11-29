@@ -30,6 +30,7 @@ import {sessionTier, TIER_ATTENTION, TIER_RUNNING} from '../../domain/session/ti
 import {turnHolds, type BackgroundTask, type TurnHolds} from '../../domain/session/background-tasks';
 import {cleanDisplayName, resolveSessionName} from '../../domain/session/title';
 import {errandsBySession, type ErrandEntry} from '../../domain/session/errand-shelf';
+import {isSnoozed} from '../../domain/session/snooze';
 import {ENTER_ALT_SCREEN, HIDE_CURSOR} from '../../domain/terminal/ansi';
 import {phoneLand, phoneLandCandidate, phoneLandedText, phoneLandFailedText} from '../../domain/phone/land';
 import {findLanded} from '../../domain/merge-manager/stage-words';
@@ -108,6 +109,8 @@ export interface PhoneSessionsServiceDeps {
     launcher: {open(request: OpenSessionRequest): Promise<OpenSessionResult>};
     /** Stop the session and archive its row, as the Mac's archive does; `ok: false` leaves it running and listed. */
     archiver: {archive(sessionId: string): {ok: boolean; error?: string}};
+    /** Snooze the session's row until an ISO time, or wake it with null, as the sidebar's moon does. */
+    snoozer: {snooze(sessionId: string, until: string | null): void};
     settings: {effective(projectPath: string): EffectiveSettings};
     /**
      * What tells an errand from the user's own session: the Merge manager's
@@ -265,6 +268,8 @@ export class PhoneSessionsService {
                 return;
             case 'archive':
                 return this.archive(phone, message.sessionId);
+            case 'snooze':
+                return this.snooze(message.sessionId, message.until);
             case 'voice-start':
             case 'voice-chunk':
             case 'voice-end':
@@ -565,6 +570,24 @@ export class PhoneSessionsService {
         phone.connection.send({type: 'archive-result', sessionId: requested, ...result});
     }
 
+    /**
+     * Snooze or wake under the session's current id, as `archive` finds it.
+     * The Mac's sidebar reloads to hide or show the row, and the next list
+     * tells the phones; there is no result message.
+     */
+    private snooze(requested: string, until: number | null): void {
+        const sessionId = this.currentId(requested) ?? requested;
+        try {
+            this.deps.snoozer.snooze(sessionId, until === null ? null : new Date(until).toISOString());
+        } catch (err) {
+            this.deps.log.warn(`[phone] snooze ${sessionId} failed: ${(err as Error).message}`);
+            return;
+        }
+        this.deps.log.info(`[phone] snooze ${sessionId}: ${until === null ? 'woken' : 'until ' + until}`);
+        this.deps.renderer.projectsChanged();
+        this.schedulePush();
+    }
+
     // ── Land it ──
 
     /** Read the session's PRs from GitHub, so its `land` knows a draft and a teammate's PR; the list goes out again. */
@@ -850,6 +873,7 @@ export class PhoneSessionsService {
         const asking = new Set(questions.pending().map((set) => set.sessionId));
         const errands = this.errands();
         const lanes = this.deps.landing.state();
+        const now = this.deps.clock.now();
 
         const listed: {session: PhoneSession; tier: number; sortTime: number}[] = [];
         for (const sessionId of running.runningSessionIds()) {
@@ -885,6 +909,7 @@ export class PhoneSessionsService {
                     changedAt: this.changedAt.get(sessionId) ?? session.openedAt,
                     ...errandField(errands.get(sessionId)),
                     ...landField(this.landOf(sessionId, lanes, row)),
+                    ...snoozeField(row?.snoozedUntil, now),
                 },
             });
         }
@@ -928,6 +953,14 @@ export class PhoneSessionsService {
 /** The wire's `land`, spread into a session: nothing when there is nothing to show, so older fields stay as they were. */
 function landField(land: PhoneLand | null): {land?: PhoneLand} {
     return land ? {land} : {};
+}
+
+/**
+ * The wire's `snoozedUntil`, spread into a session: only while the snooze is
+ * still ahead. The row stays listed either way; the phone hides it by its own clock.
+ */
+function snoozeField(snoozedUntil: string | null | undefined, now: number): {snoozedUntil?: number} {
+    return isSnoozed(snoozedUntil, now) ? {snoozedUntil: Date.parse(snoozedUntil as string)} : {};
 }
 
 /** The wire's `errand`, spread into a session: nothing for the user's own sessions, so older fields stay as they were. */
