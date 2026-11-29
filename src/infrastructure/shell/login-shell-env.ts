@@ -19,8 +19,9 @@ const MARKER = '__SWITCHBOARD_PATH__';
 const SSH_AUTH_SOCK_MARKER = '__SWITCHBOARD_SSH_AUTH_SOCK__';
 const TIMEOUT_MS = 10_000;
 
-/** Where a missing login PATH most likely put the user's tools. */
+/** Where a missing login PATH most likely put the user's tools: Homebrew's, and Claude's own installer's. */
 const FALLBACK_DIRS = ['/opt/homebrew/bin', '/usr/local/bin'];
+const HOME_FALLBACK_DIRS = ['.local/bin'];
 
 /** The PATH between the markers; an interactive shell may print a banner around it. */
 export function pathFromShellOutput(output: string): string | null {
@@ -42,47 +43,66 @@ function betweenMarkers(output: string, marker: string): string | null {
 }
 
 /** `base` with the fallback directories appended where they are missing. */
-export function withFallbackPath(base: string | undefined): string {
+export function withFallbackPath(base: string | undefined, home?: string): string {
     const parts = (base ?? '').split(':').filter(Boolean);
-    for (const dir of FALLBACK_DIRS) if (!parts.includes(dir)) parts.push(dir);
+    const dirs = [...FALLBACK_DIRS, ...(home ? HOME_FALLBACK_DIRS.map((dir) => `${home}/${dir}`) : [])];
+    for (const dir of dirs) if (!parts.includes(dir)) parts.push(dir);
     return parts.join(':');
 }
+
+/** Runs `shell` with `args` and hands back what it printed, and the error if it failed. */
+export type ShellRunner = (
+    shell: string,
+    args: string[],
+    env: Record<string, string>,
+    done: (err: Error | null, stdout: string) => void,
+) => void;
+
+const runShell: ShellRunner = (shell, args, env, done) =>
+    execFile(shell, args, {env, timeout: TIMEOUT_MS, encoding: 'utf8'}, (err, stdout) => done(err, stdout ?? ''));
 
 /**
  * The base environment with the login shell's PATH and SSH agent, asked for
  * on the first call and remembered. When the shell cannot be asked, the base
- * PATH with Homebrew's usual directories added, and the base agent.
+ * PATH with the usual tool directories added, and the base agent; that
+ * answer is not remembered, so the next call asks the shell again. A single
+ * slow shell start (a busy Mac) would otherwise leave the app without
+ * `claude` until it restarts.
  */
 export function loginShellEnv(
     shellPath: () => string,
     baseEnv: Record<string, string>,
     log: Logger,
+    run: ShellRunner = runShell,
 ): () => Promise<Record<string, string>> {
     let env: Promise<Record<string, string>> | null = null;
     return () => {
-        env ??= new Promise((resolve) => {
+        if (env) return env;
+        let read = false;
+        const asked = new Promise<Record<string, string>>((resolve) => {
             const shell = shellPath();
             // printenv rather than `echo $PATH`: fish keeps PATH as a list, but
             // exports it colon-joined like every other shell.
             const command =
                 `printf '${MARKER}'; command printenv PATH; printf '${MARKER}';` +
                 ` printf '${SSH_AUTH_SOCK_MARKER}'; command printenv SSH_AUTH_SOCK; printf '${SSH_AUTH_SOCK_MARKER}'`;
-            execFile(
-                shell,
-                shellArgs(shell, command),
-                {env: baseEnv, timeout: TIMEOUT_MS, encoding: 'utf8'},
-                (err, stdout) => {
-                    const found = pathFromShellOutput(stdout ?? '');
-                    if (!found) log.warn('[shell] could not read the login shell PATH:', err?.message ?? 'no output');
-                    const sshAuthSock = sshAuthSockFromShellOutput(stdout ?? '');
-                    resolve({
-                        ...baseEnv,
-                        PATH: found ?? withFallbackPath(baseEnv.PATH),
-                        ...(sshAuthSock ? {SSH_AUTH_SOCK: sshAuthSock} : {}),
-                    });
-                },
-            );
+            run(shell, shellArgs(shell, command), baseEnv, (err, stdout) => {
+                const found = pathFromShellOutput(stdout);
+                if (found) read = true;
+                else log.warn('[shell] could not read the login shell PATH:', err?.message ?? 'no output');
+                const sshAuthSock = sshAuthSockFromShellOutput(stdout);
+                resolve({
+                    ...baseEnv,
+                    PATH: found ?? withFallbackPath(baseEnv.PATH, baseEnv.HOME),
+                    ...(sshAuthSock ? {SSH_AUTH_SOCK: sshAuthSock} : {}),
+                });
+            });
         });
-        return env;
+        env = asked;
+        // Forget a failed read once it is answered, so the next call asks again.
+        void asked.then(() => {
+            if (!read && env === asked) env = null;
+        });
+        return asked;
     };
 }

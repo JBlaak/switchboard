@@ -2,10 +2,12 @@ import {test} from 'node:test';
 import assert from 'node:assert/strict';
 
 import {
+    loginShellEnv,
     pathFromShellOutput,
     sshAuthSockFromShellOutput,
     withFallbackPath,
 } from '../src/infrastructure/shell/login-shell-env';
+import type {ShellRunner} from '../src/infrastructure/shell/login-shell-env';
 
 test('the login PATH is read from between the markers, whatever the shell printed around it', () => {
     /* Given */
@@ -70,4 +72,58 @@ test('a login shell without an SSH agent yields none', () => {
 
     /* Then */
     assert.equal(sshAuthSock, null);
+});
+
+test("without a login PATH, Claude's own installer directory under home is added too", () => {
+    /* When */
+    const withHome = withFallbackPath('/usr/bin', '/Users/me');
+    const alreadyThere = withFallbackPath('/Users/me/.local/bin:/usr/bin', '/Users/me');
+
+    /* Then */
+    assert.equal(withHome, '/usr/bin:/opt/homebrew/bin:/usr/local/bin:/Users/me/.local/bin');
+    assert.equal(alreadyThere, '/Users/me/.local/bin:/usr/bin:/opt/homebrew/bin:/usr/local/bin');
+});
+
+const silent = {info() {}, warn() {}, error() {}, debug() {}} as never;
+
+function scriptedShell(answers: Array<{err: Error | null; stdout: string}>): {run: ShellRunner; calls: () => number} {
+    let calls = 0;
+    const run: ShellRunner = (_shell, _args, _env, done) => {
+        const answer = answers[Math.min(calls, answers.length - 1)];
+        calls++;
+        done(answer.err, answer.stdout);
+    };
+    return {run, calls: () => calls};
+}
+
+test('a failed login shell read is not remembered: the next call asks the shell again', async () => {
+    /* Given */
+    const shell = scriptedShell([
+        {err: new Error('Command failed'), stdout: ''},
+        {err: null, stdout: '__SWITCHBOARD_PATH__/Users/me/.local/bin:/usr/bin__SWITCHBOARD_PATH__'},
+    ]);
+    const env = loginShellEnv(() => '/bin/zsh', {PATH: '/usr/bin', HOME: '/Users/me'}, silent, shell.run);
+
+    /* When */
+    const first = await env();
+    const second = await env();
+
+    /* Then */
+    assert.equal(first.PATH, '/usr/bin:/opt/homebrew/bin:/usr/local/bin:/Users/me/.local/bin');
+    assert.equal(second.PATH, '/Users/me/.local/bin:/usr/bin');
+    assert.equal(shell.calls(), 2);
+});
+
+test('a login shell read that worked is remembered', async () => {
+    /* Given */
+    const shell = scriptedShell([{err: null, stdout: '__SWITCHBOARD_PATH__/opt/homebrew/bin:/usr/bin__SWITCHBOARD_PATH__'}]);
+    const env = loginShellEnv(() => '/bin/zsh', {PATH: '/usr/bin'}, silent, shell.run);
+
+    /* When */
+    await env();
+    const second = await env();
+
+    /* Then */
+    assert.equal(second.PATH, '/opt/homebrew/bin:/usr/bin');
+    assert.equal(shell.calls(), 1);
 });
