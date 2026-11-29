@@ -13,7 +13,7 @@
  */
 import type {GrillAnswer} from '../grill/model';
 import type {Answers} from '../questions/question';
-import type {ClientMessage, PairingInvite} from './protocol';
+import type {ClientMessage, PairingInvite, PhoneIssueRef, PhonePlanStart} from './protocol';
 
 /** A whole text frame; larger than any legitimate message, by a wide margin. */
 export const MAX_MESSAGE_CHARS = 512 * 1024;
@@ -25,6 +25,8 @@ const MAX_DEVICE_NAME = 100;
 /** Generous on purpose: a wrong-length code must reach the pairing rules and count as a wrong guess. */
 const MAX_CODE = 64;
 const MAX_PATH = 4096;
+/** `owner/repo`: GitHub caps each part at 100 characters or so. */
+const MAX_REPOSITORY = 256;
 /** Prompt-box text, an Ask Patch request, a prompt, one answer. */
 const MAX_TEXT = 100_000;
 const MAX_ANSWERS = 50;
@@ -114,6 +116,28 @@ export function parseClientMessage(text: string): ClientMessage | null {
         }
         case 'list-projects':
             return {type: 'list-projects'};
+        case 'plans-list':
+            return {type: 'plans-list'};
+        case 'plan-get': {
+            const plan = parseIssueRef(raw);
+            if (!plan || !isText(raw.projectPath, MAX_PATH)) return null;
+            return {type: 'plan-get', ...plan, projectPath: raw.projectPath};
+        }
+        case 'plan-start': {
+            if (!isText(raw.requestId, MAX_ID) || !isText(raw.projectPath, MAX_PATH)) return null;
+            const plan = parseIssueRef(raw.plan);
+            const start = parsePlanStart(raw.start);
+            const size = parseOptionalSize(raw);
+            if (!plan || !start || !size) return null;
+            return {
+                type: 'plan-start',
+                requestId: raw.requestId,
+                projectPath: raw.projectPath,
+                plan,
+                start,
+                ...size.value,
+            };
+        }
         case 'voice-start': {
             if (!isText(raw.voiceId, MAX_ID)) return null;
             if (raw.sessionId === undefined) return {type: 'voice-start', voiceId: raw.voiceId};
@@ -209,8 +233,37 @@ function parseAnswers(value: unknown): Answers | null {
     return answers;
 }
 
+/** An issue by `owner/repo` and number; null unless both are well formed. */
+function parseIssueRef(value: unknown): PhoneIssueRef | null {
+    if (!isRecord(value)) return null;
+    if (!isText(value.repository, MAX_REPOSITORY) || !REPOSITORY.test(value.repository)) return null;
+    if (!isIssueNumber(value.number)) return null;
+    return {repository: value.repository, number: value.number};
+}
+
+/** What a `plan-start` asks to start: one issue, the current level, or a map's launcher. */
+function parsePlanStart(value: unknown): PhonePlanStart | null {
+    if (!isRecord(value)) return null;
+    switch (value.kind) {
+        case 'issue': {
+            const issue = parseIssueRef(value);
+            if (!issue) return null;
+            if (value.existing === undefined) return {kind: 'issue', ...issue};
+            if (value.existing !== 'replace' && value.existing !== 'reuse') return null;
+            return {kind: 'issue', ...issue, existing: value.existing};
+        }
+        case 'level':
+            return {kind: 'level'};
+        case 'launcher':
+            if (value.launcher !== 'next' && value.launcher !== 'reconcile') return null;
+            return {kind: 'launcher', launcher: value.launcher};
+        default:
+            return null;
+    }
+}
+
 /**
- * The optional size on `ask` and `ask-start`: both or neither, since half a
+ * The optional size on `ask`, `ask-start` and `plan-start`: both or neither, since half a
  * size can't size a PTY. Null when malformed; `value` is empty when absent.
  */
 function parseOptionalSize(raw: Record<string, unknown>): {value: {cols?: number; rows?: number}} | null {
@@ -338,6 +391,13 @@ const MAX_EPOCH_MS = 8.64e15;
 /** A moment as epoch ms that a Date can hold. */
 function isEpochMs(value: unknown): value is number {
     return typeof value === 'number' && Number.isFinite(value) && Math.abs(value) <= MAX_EPOCH_MS;
+}
+
+/** `owner/repo`, as GitHub spells names: letters, digits, `-`, `_` and `.`. */
+const REPOSITORY = /^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/;
+
+function isIssueNumber(value: unknown): value is number {
+    return typeof value === 'number' && Number.isInteger(value) && value >= 1 && value <= 1_000_000_000;
 }
 
 /** A revision number: 0 for a round as first posted. */

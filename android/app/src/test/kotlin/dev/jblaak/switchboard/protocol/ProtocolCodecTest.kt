@@ -97,4 +97,17 @@ class ProtocolCodecTest {
         /* Then */
         assertEquals(jsonOf("""{"type":"hello","protocol":1,"appVersion":"0.1.0"}"""), jsonOf(encoded))
     }
+
+    @Test
+    fun `a plan issue whose ticket type the Mac sends as null decodes with none`() {
+        /* Given */
+        val issue = """{"repository":"jblaak/switchboard","number":542,"title":"Plans tab","state":"ready","summary":"",""" +
+            """"acceptance":[],"pullRequests":[],"blockedBy":[],"unlocks":[],"ticketType":null,"sessionId":null}"""
+
+        /* When */
+        val decoded = codec.json.decodeFromString(PhonePlanIssue.serializer(), issue)
+
+        /* Then */
+        assertEquals(null, decoded.ticketType)
+    }
 }

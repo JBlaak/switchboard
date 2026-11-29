@@ -150,14 +150,20 @@ export class PlanService {
         return [...owned.values()];
     }
 
-    private plansIn(repository: string, closed: boolean): Promise<PlanSummary[] | null> {
+    /**
+     * A repository's plans (`owner/repo`), open ones or all; null when `gh`
+     * could not be asked. The phone's Plans tab reads it per repository, so a
+     * project that is no GitHub repository (`repositoryOf` null) tells apart
+     * from a read that failed.
+     */
+    public plansIn(repository: string, closed: boolean): Promise<PlanSummary[] | null> {
         return this.cached(`plans:${repository}:${closed ? 'all' : 'open'}`, () =>
             this.deps.github.plansIn(repository, {closed}),
         );
     }
 
     /** `owner/repo` of the project's origin remote; null when it is not a GitHub repository. */
-    private async repositoryOf(projectPath: string): Promise<string | null> {
+    public async repositoryOf(projectPath: string): Promise<string | null> {
         if ((this.deps.agentlessRemote ?? isRemoteProjectPath)(projectPath)) return null;
         const root = await this.deps.git.worktreeRoot(projectPath);
         if (!root) return null;

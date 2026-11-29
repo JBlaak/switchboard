@@ -273,6 +273,12 @@ async function mac() {
         },
         battery: {read: async () => ({percent: 37, charging: true})},
         transcripts: {readFrom: () => null},
+        plans: {plan: async () => null, plansIn: async () => null, repositoryOf: async () => null},
+        issueSessions: {
+            issueSessions: async () => ({}),
+            prepareIssueWorktree: async () => ({ok: false, reason: 'not in these tests'}),
+        },
+        pinnedPlans: {getPinnedIssuePlans: () => []},
         ids: {newId: () => `id-${++ids}`},
         clock: {now: () => Date.now()},
         timers: systemTimers,
@@ -449,7 +455,7 @@ test('a phone pairs with the code on the Mac, is confirmed, and reconnects enrol
         macName: 'Joris’s MacBook Pro',
         deviceId: accepted.deviceId,
         addresses: ['127.0.0.1'],
-        features: ['chat', 'land', 'snooze'],
+        features: ['chat', 'land', 'snooze', 'plans'],
     });
     assert.deepEqual(
         list.sessions.map((session) => [session.id, session.owner]),

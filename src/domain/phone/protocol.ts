@@ -17,6 +17,7 @@
 import type {GrillAnswer, GrillView} from '../grill/model';
 import type {Answers, PendingQuestions, QuestionsOutcome} from '../questions/question';
 import type {ChatMessage} from '../session/chat';
+import type {NodeState, WayfinderTicketType} from '../plan/model';
 
 export type {ChatMessage} from '../session/chat';
 
@@ -39,6 +40,8 @@ export const FEATURES = {
     land: 'land',
     /** `snooze`, answered with the next `sessions`, whose rows carry `snoozedUntil`. */
     snooze: 'snooze',
+    /** `plans-list`, `plan-get` and `plan-start`, answered with `plans`, `plan`, `plan-error`, `plan-started` and `plan-start-failed`. */
+    plans: 'plans',
 } as const;
 
 /** The Bonjour service type the Mac advertises. */
@@ -199,6 +202,133 @@ export interface MacBattery {
 /** Why a pairing attempt was turned away. */
 export type PairRejection = 'expired' | 'wrong-code' | 'locked-out' | 'declined' | 'not-pairing';
 
+
+// ── Plans (the phone's Plans tab) ──
+//
+// A plan is a GitHub issue with sub-issues (an epic), a standalone
+// `ready-for-agent` issue, or a wayfinder map (`wayfinder:map`). The Mac does
+// all the reading and laying out (`domain/plan/layout.ts`); the phone only
+// draws what it is sent. Everything here is only for a Mac that names
+// FEATURES.plans.
+
+/** An issue, by `owner/repo` and number. */
+export interface PhoneIssueRef {
+    repository: string;
+    number: number;
+}
+
+/** One plan as the Plans tab lists it. */
+export interface PhonePlanSummary extends PhoneIssueRef {
+    title: string;
+    /** Labelled `wayfinder:map`: its tickets are decisions, worked with `/wayfinder`. */
+    wayfinder: boolean;
+    /** The local project it is read and started in; the phone sends it back in `plan-get` and `plan-start`. */
+    projectPath: string;
+    /** The 1-based level you are on; null once the plan is cleared, or before the Mac has laid it out. */
+    current: number | null;
+    levels: number;
+    /** Closed issues, across every level. */
+    done: number;
+    total: number;
+}
+
+/**
+ * A group of plans on the Plans tab: the plans you pinned on the Mac first
+ * (`kind: 'pinned'`, `projectPath` null), then one per local project with a
+ * running session, newest first, with its open plans not already pinned.
+ */
+export interface PhonePlanSection {
+    kind: 'pinned' | 'project';
+    /** "Pinned", or the project's folder name. */
+    title: string;
+    projectPath: string | null;
+    plans: PhonePlanSummary[];
+    /** This section could not be read (`gh` failed, rate limited); `plans` is empty then. */
+    error?: string;
+}
+
+/** An issue another one is blocked by: in the plan, or outside it (drawn as a ghost on the Mac). */
+export interface PhonePlanBlocker extends PhoneIssueRef {
+    title: string;
+    state: 'open' | 'closed';
+    outside: boolean;
+}
+
+/** A PR that closes a plan issue. */
+export interface PhonePlanPullRequest {
+    number: number;
+    state: 'open' | 'merged' | 'closed';
+    draft: boolean;
+    additions: number;
+    deletions: number;
+}
+
+/** One issue of a plan, laid out. */
+export interface PhonePlanIssue extends PhoneIssueRef {
+    title: string;
+    /** As the Mac's diagram colours it: merged, closed, done, not-planned, review, draft, claimed, ready, locked. */
+    state: NodeState;
+    /** The first lines of the issue body, as the Mac's issue detail shows them. */
+    summary: string;
+    acceptance: {text: string; done: boolean}[];
+    pullRequests: PhonePlanPullRequest[];
+    blockedBy: PhonePlanBlocker[];
+    /** The plan issues this one unblocks, in level and row order. */
+    unlocks: PhoneIssueRef[];
+    /** On a wayfinder map: the ticket's kind, when labelled. */
+    ticketType?: WayfinderTicketType | null;
+    /** The running session that owns this issue (its branch or PR), when there is one; the phone opens it. */
+    sessionId: string | null;
+}
+
+/** A plan, laid out in levels, as the phone draws it. */
+export interface PhonePlan extends PhoneIssueRef {
+    title: string;
+    wayfinder: boolean;
+    projectPath: string;
+    /** The issue above this one, shown as a breadcrumb. */
+    parent: (PhoneIssueRef & {title: string}) | null;
+    /** The 1-based level you are on; null once the plan is cleared. */
+    current: number | null;
+    /** Level 1 first; each level's issues in the Mac's drawing order. */
+    levels: {level: number; issues: PhoneIssueRef[]}[];
+    /** Every plan issue once, keyed by nothing: look them up by repository and number. */
+    issues: PhonePlanIssue[];
+    /** Problems with the plan, in words: "No Blocked by links yet", "#12 was closed without a PR". */
+    warnings: string[];
+    /**
+     * What Start level would start on the current level: its Ready issues.
+     * Empty on a wayfinder map (it has launchers instead) and when nothing is ready.
+     */
+    levelStart: PhoneIssueRef[];
+}
+
+/** What a phone asks to start from a plan. */
+export type PhonePlanStart =
+    /**
+     * A session on one issue, in a worktree on a branch named after it (or
+     * `/wayfinder <map> <ticket>` on a wayfinder ticket). `existing` answers
+     * an earlier `plan-start-failed` that named an existing branch.
+     */
+    | ({kind: 'issue'; existing?: 'replace' | 'reuse'} & PhoneIssueRef)
+    /** Start level: one session coordinating an agent per Ready issue of the current level. */
+    | {kind: 'level'}
+    /** A wayfinder map's launcher: Next ticket (`/wayfinder`) or Reconcile (`/reconciling-the-map`). */
+    | {kind: 'launcher'; launcher: 'next' | 'reconcile'};
+
+/** The branch an issue's session would start on exists already. */
+export interface PhoneExistingBranch {
+    branch: string;
+    /** Uncommitted changes in its worktree. */
+    changedFiles: number;
+    /** Commits on it the default branch lacks. */
+    ahead: number;
+    /** It is the main checkout's branch, which Replace may not delete. */
+    main: boolean;
+    /** The session that last worked on it, when it is still running; the phone offers to open it. */
+    sessionId: string | null;
+}
+
 // ── Phone → Mac ──
 
 export type ClientMessage =
@@ -296,7 +426,25 @@ export type ClientMessage =
     /** Land it: hand the session's PR, as its `land` names it, to the Merge manager. Answered with `land-result`. */
     | {type: 'land'; sessionId: string}
     /** Take the session's landed PR back out of its lane. Answered with `land-result`. */
-    | {type: 'unland'; sessionId: string};
+    | {type: 'unland'; sessionId: string}
+    /** The Plans tab: answered with `plans`. Only to a Mac that named FEATURES.plans. */
+    | {type: 'plans-list'}
+    /** One plan, laid out: answered with `plan`, or `plan-error`. Sent again to refresh. */
+    | {type: 'plan-get'; repository: string; number: number; projectPath: string}
+    /**
+     * Start work from a plan in `projectPath`, owned by this phone from the
+     * start like an Ask Patch session. Answered with `plan-started` or
+     * `plan-start-failed`. `cols`/`rows` as on `ask`: both or neither.
+     */
+    | {
+          type: 'plan-start';
+          requestId: string;
+          projectPath: string;
+          plan: PhoneIssueRef;
+          start: PhonePlanStart;
+          cols?: number;
+          rows?: number;
+      };
 
 // ── Mac → Phone ──
 
@@ -392,6 +540,15 @@ export type ServerMessage =
           text?: string;
           error?: string;
       }
+    /** The answer to `plans-list`. `error` when nothing could be read at all; `sections` is empty then. */
+    | {type: 'plans'; sections: PhonePlanSection[]; error?: string}
+    /** The answer to `plan-get`. */
+    | {type: 'plan'; plan: PhonePlan}
+    | {type: 'plan-error'; repository: string; number: number; error: string}
+    /** A `plan-start` started its session; `warning` when not quite as asked (no blocker PR to stack on). */
+    | {type: 'plan-started'; requestId: string; sessionId: string; warning?: string}
+    /** A `plan-start` did not start. `existing` when the issue's branch exists: ask Replace, Continue or Open. */
+    | {type: 'plan-start-failed'; requestId: string; reason: string; existing?: PhoneExistingBranch}
     /** Sent before close(notPaired) when the device is revoked or the Mac's identity is reset. */
     | {type: 'revoked'};
 

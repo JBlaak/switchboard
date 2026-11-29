@@ -1,0 +1,9 @@
+{
+    "type": "plan-start",
+    "requestId": "r-1",
+    "projectPath": "/Users/joris/Development/switchboard",
+    "plan": {"repository": "jblaak/switchboard", "number": 540},
+    "start": {"kind": "level"},
+    "cols": 48,
+    "rows": 30
+}

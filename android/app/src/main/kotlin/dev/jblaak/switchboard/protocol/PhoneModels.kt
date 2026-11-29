@@ -311,4 +311,7 @@ object MacFeatures {
 
     /** [ClientMessage.Snooze], with [PhoneSession.snoozedUntil]. */
     const val SNOOZE = "snooze"
+
+    /** [ClientMessage.PlansList], [ClientMessage.PlanGet] and [ClientMessage.PlanStart], for the Plans tab. */
+    const val PLANS = "plans"
 }

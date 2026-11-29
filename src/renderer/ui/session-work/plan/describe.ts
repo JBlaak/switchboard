@@ -9,16 +9,11 @@ import {sameIssue} from '../../../../domain/plan/model';
 import {EMPTY_MERGE_MANAGER_STATE} from '../../../../domain/merge-manager/model';
 import type {LaneStageKind, MergeManagerState} from '../../../../domain/merge-manager/model';
 import {findLanded, landedWords, ordinal} from '../../../../domain/merge-manager/stage-words';
-import type {
-    IssueKey,
-    NodeState,
-    Plan,
-    PlanIssue,
-    PlanLayout,
-    PlanSummary,
-    PlanWarning,
-} from '../../../../domain/plan/model';
-import {sameRepository} from '../../../../domain/project/repo-url';
+import type {IssueKey, NodeState, Plan, PlanIssue, PlanLayout, PlanSummary} from '../../../../domain/plan/model';
+import {shortRef} from '../../../../domain/plan/warning-text';
+
+// Said on the phone's Plans tab too, so they live in the domain.
+export {shortRef, warningText} from '../../../../domain/plan/warning-text';
 
 /** P7, as the node and the detail say it. */
 export const STATE_LABEL: Readonly<Record<NodeState, string>> = {
@@ -148,30 +143,11 @@ export function planQueuePill(
     }
 }
 
-/** `#12`, or `owner/repo#12` for an issue in another repository. */
-export function shortRef(plan: IssueKey, issue: IssueKey): string {
-    return sameRepository(issue.repository, plan.repository)
-        ? '#' + issue.number
-        : issue.repository + '#' + issue.number;
-}
-
 /** A title cut to fit a pill. */
 export function shortTitle(title: string, max = 30): string {
     if (title.length <= max) return title;
     const cut = title.slice(0, max - 2).replace(/[\s,:]+\S*$/, '');
     return (cut || title.slice(0, max - 2)) + '…';
-}
-
-/** A warning above the diagram (D5): a bold lead and the rest. */
-export function warningText(plan: Plan, warning: PlanWarning): {title: string; text: string} {
-    if (warning.kind === 'no-links') {
-        return {
-            title: 'No dependency links.',
-            text: `None of these ${plan.issues.length} issues has a native “Blocked by” link, so they all sit on Level 1.`,
-        };
-    }
-    const ref = shortRef(plan, warning.issue);
-    return {title: `${ref} closed without a PR.`, text: `No PR says “Closes ${ref}”.`};
 }
 
 /** The issue's GitHub page. */

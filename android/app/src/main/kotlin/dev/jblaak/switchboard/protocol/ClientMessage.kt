@@ -186,4 +186,29 @@ sealed interface ClientMessage {
     @Serializable
     @SerialName("unland")
     data class Unland(val sessionId: String) : ClientMessage
+
+    /** The Plans tab: answered with [ServerMessage.Plans]. Only to a Mac that named [MacFeatures.PLANS]. */
+    @Serializable
+    @SerialName("plans-list")
+    data object PlansList : ClientMessage
+
+    /** One plan, laid out: answered with [ServerMessage.Plan] or [ServerMessage.PlanError]. Sent again to refresh. */
+    @Serializable
+    @SerialName("plan-get")
+    data class PlanGet(val repository: String, val number: Int, val projectPath: String) : ClientMessage
+
+    /**
+     * Start work from [plan] in [projectPath], active on this phone from the start like an Ask Patch session.
+     * Answered with [ServerMessage.PlanStarted] or [ServerMessage.PlanStartFailed]. [cols] and [rows] are as on [Ask].
+     */
+    @Serializable
+    @SerialName("plan-start")
+    data class PlanStart(
+        val requestId: String,
+        val projectPath: String,
+        val plan: PhoneIssueRef,
+        val start: PhonePlanStart,
+        val cols: Int? = null,
+        val rows: Int? = null,
+    ) : ClientMessage
 }

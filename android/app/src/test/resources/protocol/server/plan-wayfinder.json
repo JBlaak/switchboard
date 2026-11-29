@@ -1,0 +1,30 @@
+{
+    "type": "plan",
+    "plan": {
+        "repository": "jblaak/switchboard",
+        "number": 420,
+        "title": "Merge manager",
+        "wayfinder": true,
+        "projectPath": "/Users/joris/Development/switchboard",
+        "parent": null,
+        "current": null,
+        "levels": [{"level": 1, "issues": [{"repository": "jblaak/switchboard", "number": 421}]}],
+        "issues": [
+            {
+                "repository": "jblaak/switchboard",
+                "number": 421,
+                "title": "Two lanes or one?",
+                "state": "closed",
+                "summary": "Decide the lanes.",
+                "acceptance": [],
+                "pullRequests": [],
+                "blockedBy": [],
+                "unlocks": [],
+                "ticketType": "grilling",
+                "sessionId": null
+            }
+        ],
+        "warnings": [],
+        "levelStart": []
+    }
+}

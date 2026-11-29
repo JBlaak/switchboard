@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import {
     startIssueSessionWith,
     type StartIssueSessionSteps,
-} from '../src/renderer/ui/session-work/plan/start-issue-session';
+} from '../src/application/services/plan-start/start-issue-session';
 import type {IssueWorktreeResult} from '../src/domain/plan/issue-session';
 import type {Plan} from '../src/domain/plan/model';
 import type {SessionOptions} from '../src/domain/launch/session-options';

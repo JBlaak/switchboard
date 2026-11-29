@@ -158,3 +158,8 @@ export function layOutPlan(plan: Plan): PlanLayout {
         warnings,
     };
 }
+
+/** The issues Start level starts on `level`: its Ready ones, in row order. */
+export function readyOnLevel(layout: PlanLayout, level: number): IssueKey[] {
+    return (layout.levels[level - 1] ?? []).filter((issue) => layout.stateOf(issue) === 'ready');
+}

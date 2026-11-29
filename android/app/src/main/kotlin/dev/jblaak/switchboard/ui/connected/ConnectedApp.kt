@@ -20,6 +20,10 @@ import dev.jblaak.switchboard.R
 import dev.jblaak.switchboard.link.LinkState
 import dev.jblaak.switchboard.link.SendOutcome
 import dev.jblaak.switchboard.ui.ask.AskRoute
+import dev.jblaak.switchboard.ui.home.HomeScreen
+import dev.jblaak.switchboard.ui.plans.PlanRoute
+import dev.jblaak.switchboard.ui.plans.PlansModel
+import dev.jblaak.switchboard.ui.plans.PlansRoute
 import dev.jblaak.switchboard.ui.session.SessionRoute
 import dev.jblaak.switchboard.ui.sessions.LinkStatus
 import dev.jblaak.switchboard.ui.sessions.SessionStatus
@@ -37,8 +41,9 @@ import kotlinx.coroutines.launch
 private val BACK_AFTER_ARCHIVE = 260.milliseconds
 
 /**
- * Switchboard on the phone once it is connected: the session list, a session's terminal and its questions, and
- * Ask Patch. It owns its own navigation; the app shell shows it while the link is connected (or reconnecting).
+ * Switchboard on the phone once it is connected: the session list and the plans, a session's terminal and its
+ * questions, a plan with its levels, and Ask Patch. It owns its own navigation; the app shell shows it while the
+ * link is connected (or reconnecting).
  *
  * [board] and [voice] must have been created before the link started (see [SessionBoard]); the screens get [voice]
  * as [LocalVoiceControls]. [deviceId] is this phone's, from [LinkState.Connected], and [macName] the Mac's.
@@ -54,6 +59,7 @@ fun ConnectedApp(
     onMenuClick: () -> Unit,
 ) {
     val navigation = remember { ConnectedNavigation() }
+    val plans = rememberScopedModel(link) { scope -> PlansModel(link, scope) }
     val route by navigation.route.collectAsState()
     val confetti = remember { Confetti() }
     val scope = rememberCoroutineScope()
@@ -71,14 +77,30 @@ fun ConnectedApp(
         Box(Modifier.fillMaxSize()) {
             AnimatedContent(targetState = route, contentKey = { it::class }, label = "connected route") { current ->
                 when (current) {
-                    ConnectedRoute.Sessions -> SessionsRoute(
+                    is ConnectedRoute.Home -> HomeScreen(
+                        tab = current.tab,
+                        onTabSelected = navigation::tabSelected,
+                        sessions = {
+                            SessionsRoute(
+                                link = link,
+                                board = board,
+                                deviceId = deviceId,
+                                macName = macName,
+                                navigation = navigation,
+                                onArchived = { from -> confetti.burst(from, density) },
+                                onMenuClick = onMenuClick,
+                            )
+                        },
+                        plans = { PlansRoute(plans, onPlanClick = navigation::planOpened) },
+                    )
+                    is ConnectedRoute.Plan -> PlanRoute(
                         link = link,
                         board = board,
-                        deviceId = deviceId,
-                        macName = macName,
-                        navigation = navigation,
-                        onArchived = { from -> confetti.burst(from, density) },
-                        onMenuClick = onMenuClick,
+                        plans = plans,
+                        plan = current.plan,
+                        onSessionStarted = navigation::sessionStarted,
+                        onOpenSession = { sessionId -> navigation.sessionOpened(sessionId, questionsOpen = false) },
+                        onBack = navigation::back,
                     )
                     is ConnectedRoute.Session -> SessionRoute(
                         link = link,
@@ -95,13 +117,13 @@ fun ConnectedApp(
                             }
                         },
                         onSnoozed = { navigation.sessionSnoozed(current.sessionId) },
-                        onBack = navigation::backToSessions,
+                        onBack = navigation::back,
                     )
                     ConnectedRoute.Ask -> AskRoute(
                         link = link,
                         board = board,
                         onSessionStarted = navigation::sessionStarted,
-                        onClose = navigation::backToSessions,
+                        onClose = navigation::back,
                     )
                 }
             }

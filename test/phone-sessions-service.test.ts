@@ -5,6 +5,7 @@ import {ActiveSession} from '../src/application/model/active-session';
 import {SessionRegistry} from '../src/application/model/session-registry';
 import {ASK_PATCH_CALL, AskRouteService} from '../src/application/services/ask-route-service';
 import {PhoneSessionsService} from '../src/application/services/phone-sessions-service';
+import type {PlanRequestContext} from '../src/application/services/phone-plans-service';
 import {QuestionService} from '../src/application/services/question-service';
 import {ENTER_ALT_SCREEN, HIDE_CURSOR} from '../src/domain/terminal/ansi';
 import {fakeDeviceConnection, fakeRenderer, fakeTimers, resizingPty, silentLog} from './support/fakes';
@@ -100,6 +101,8 @@ function harness() {
     const voiceCalls: [string, string, string?][] = [];
     /** What the chat service was handed, as [call, ...what it was told]. */
     const chatCalls: string[][] = [];
+    /** What the plans service was handed: the request, and what it may answer and start with. */
+    const planCalls: {context: PlanRequestContext; message: ClientMessage}[] = [];
     /** What main holds of the errands: the Merge manager's state and the queue's errands. */
     let mergeManager: MergeManagerState = EMPTY_MERGE_MANAGER_STATE;
     let queueErrands: QueueErrandView[] = [];
@@ -230,6 +233,11 @@ function harness() {
                 chatCalls.push(['sessionForked', oldId, newId]);
             },
         },
+        plans: {
+            async message(context, message) {
+                planCalls.push({context, message});
+            },
+        },
         ids: {newId: () => `new-${++ids}`},
         clock: {now: () => 9_000},
         timers,
@@ -282,6 +290,7 @@ function harness() {
             grillViews = views;
         },
         chatCalls,
+        planCalls,
         setProjects: (next: Project[]) => {
             projects = next;
         },
@@ -1456,6 +1465,52 @@ test('chat subscriptions go to the chat service, which hears of re-keys and of t
         ['message', phone.id, 'chat-unsubscribe', 'new'],
         ['disconnected', phone.id],
     ]);
+});
+
+// ── Plans ──
+
+test('a plan start goes to the plans service, whose launch starts a session the phone owns at its size', async () => {
+    /* Given */
+    const h = harness();
+    const phone = h.connect();
+    h.send(phone, {
+        type: 'plan-start',
+        requestId: 'r1',
+        projectPath: APP,
+        plan: {repository: 'me/app', number: 7},
+        start: {kind: 'level'},
+        cols: 40,
+        rows: 20,
+    });
+    const {context} = h.planCalls[0]!;
+
+    /* When */
+    const started = await context.launch('/code/app/.claude/worktrees/12-fix', {initialPrompt: 'Work on #12'});
+
+    /* Then */
+    assert.deepEqual(started, {sessionId: 'new-1'});
+    assert.deepEqual(
+        h.launches.map((l) => [l.projectPath, l.options?.initialPrompt]),
+        [['/code/app/.claude/worktrees/12-fix', 'Work on #12']],
+    );
+    assert.equal(h.service.owners()['new-1'].kind, 'device');
+    assert.deepEqual(h.ptys.get('new-1')!.resizes.at(-1), [40, 20]);
+});
+
+test('a plans answer reaches the phone that asked, and not once it has gone', () => {
+    /* Given */
+    const h = harness();
+    const phone = h.connect();
+    h.send(phone, {type: 'plans-list'});
+    const {context} = h.planCalls[0]!;
+
+    /* When */
+    context.send({type: 'plans', sections: []});
+    h.service.disconnected(phone);
+    context.send({type: 'plans', sections: []});
+
+    /* Then */
+    assert.equal(phone.of('plans').length, 1);
 });
 
 // ── Land it ──

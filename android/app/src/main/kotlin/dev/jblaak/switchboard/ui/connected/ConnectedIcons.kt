@@ -71,6 +71,17 @@ val WrenchIcon: ImageVector by lazy {
 /** A nudge errand. */
 val PaperPlaneIcon: ImageVector by lazy { lineIcon("PaperPlane", "M21 3L10.5 13.5", "M21 3l-6.5 18-4-7.5-7.5-4z") }
 
+/** An epic: its issues stacked in levels. */
+val StackIcon: ImageVector by lazy { lineIcon("Stack", "M12 3l9 4.5-9 4.5-9-4.5z", "M3 12l9 4.5 9-4.5", "M3 16.5L12 21l9-4.5") }
+
+/** A wayfinder map: a compass. */
+val CompassIcon: ImageVector by lazy {
+    lineIcon("Compass", "M21 12a9 9 0 1 1-18 0a9 9 0 1 1 18 0z", "M15.5 8.5l-2 5-5 2 2-5z")
+}
+
+/** The session list's tab. */
+val SessionsIcon: ImageVector by lazy { lineIcon("Sessions", "M4 6h16", "M4 12h16", "M4 18h10") }
+
 private fun lineIcon(name: String, vararg paths: String): ImageVector {
     val builder = ImageVector.Builder(
         name = name,

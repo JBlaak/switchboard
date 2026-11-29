@@ -6,10 +6,11 @@
  * whether it gets one of its own.
  *
  * Kept free of the terminal and the DOM, so the sequence is tested in node
- * with fakes; `actions.ts` hands it the real steps.
+ * with fakes; the renderer's `actions.ts` and the phone's plans service hand
+ * it the real steps.
  */
-import type {IssueKey} from '../../../../domain/plan/model';
-import {mapLauncherPrompt, type MapLauncher} from '../../../../domain/plan/start';
+import type {IssueKey} from '../../../domain/plan/model';
+import {mapLauncherPrompt, type MapLauncher} from '../../../domain/plan/start';
 import type {StartIssueSessionSteps} from './start-issue-session';
 
 export type MapLauncherSteps = Pick<StartIssueSessionSteps, 'defaultOptions' | 'launch'>;

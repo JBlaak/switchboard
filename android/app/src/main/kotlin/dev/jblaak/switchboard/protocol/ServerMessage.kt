@@ -187,6 +187,34 @@ sealed interface ServerMessage {
     @SerialName("chat-append")
     data class ChatAppend(val sessionId: String, val messages: List<ChatMessage>) : ServerMessage
 
+    /** The answer to [ClientMessage.PlansList]. [error] when nothing could be read at all; [sections] is empty then. */
+    @Serializable
+    @SerialName("plans")
+    data class Plans(val sections: List<PhonePlanSection>, val error: String? = null) : ServerMessage
+
+    /** The answer to [ClientMessage.PlanGet]. */
+    @Serializable
+    @SerialName("plan")
+    data class Plan(val plan: PhonePlan) : ServerMessage
+
+    @Serializable
+    @SerialName("plan-error")
+    data class PlanError(val repository: String, val number: Int, val error: String) : ServerMessage
+
+    /** A [ClientMessage.PlanStart] started its session; [warning] when not quite as asked (no blocker PR to stack on). */
+    @Serializable
+    @SerialName("plan-started")
+    data class PlanStarted(val requestId: String, val sessionId: String, val warning: String? = null) : ServerMessage
+
+    /** A [ClientMessage.PlanStart] did not start. [existing] when the issue's branch exists: Replace, Continue or Open. */
+    @Serializable
+    @SerialName("plan-start-failed")
+    data class PlanStartFailed(
+        val requestId: String,
+        val reason: String,
+        val existing: PhoneExistingBranch? = null,
+    ) : ServerMessage
+
     /** Sent before [CloseReason.NotPaired] when the device is revoked or the Mac's identity is reset. */
     @Serializable
     @SerialName("revoked")
