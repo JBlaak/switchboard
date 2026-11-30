@@ -38,6 +38,7 @@ import {turnHolds} from '../../domain/session/background-tasks';
 import {getState, onEvent} from '../state/app-store';
 import {pendingSessions, sessionMap} from '../state/session-store';
 import {rekeyRegistries} from './rekey-registries';
+import {refreshAfterMerge} from '../features/merge-refresh/after-merge';
 import type {RendererState} from '../state/root';
 
 /**
@@ -52,6 +53,8 @@ let projectsChangedTimer: ReturnType<typeof setTimeout> | null = null;
 
 export function installIpcListeners(): void {
     onEvent('processExited', ({sessionId, exitCode}) => onProcessExited(sessionId, exitCode));
+    // A merge: every view showing that repository's PRs, issues or plans asks again now.
+    onEvent('pullRequestsMerged', ({repositories}, state) => refreshAfterMerge(repositories, state));
     onEvent('sessionForked', ({oldId, newId}, state) => onSessionForked(oldId, newId, state));
 
     // A working↔ready flip moves the row between sections, and a row's section

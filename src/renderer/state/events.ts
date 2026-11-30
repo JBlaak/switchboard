@@ -124,6 +124,8 @@ export type PushEvent =
     | {type: 'inboxChanged'; summary: InboxSummary}
     /** The Merge manager's lanes changed (#434): every lane, and how many PRs need you. */
     | {type: 'mergeManagerChanged'; state: MergeManagerState}
+    /** Landed PRs merged in these repositories (`owner/repo`): views showing their PRs, issues or plans ask again. */
+    | {type: 'pullRequestsMerged'; repositories: readonly string[]}
     /** The Schedule manager's overview changed: runs, schedules, the wake, the week. */
     | {type: 'scheduleManagerChanged'; facts: ScheduleManagerFacts}
     /** Expensive GitHub reads are held back until `until` for the GraphQL budget, or no longer (null). */

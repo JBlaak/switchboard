@@ -323,6 +323,7 @@ export const EVENT = {
     tasksChanged: 'tasks:changed',
     inboxChanged: 'inbox:changed',
     mergeManagerChanged: 'merge-manager:changed',
+    pullRequestsMerged: 'pull-requests:merged',
     scheduleManagerChanged: 'schedule-manager:changed',
     sessionTaskChanged: 'tasks:session-task-changed',
     agentInstallProgress: 'agent:install-progress',

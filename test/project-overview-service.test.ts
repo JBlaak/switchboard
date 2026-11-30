@@ -539,6 +539,37 @@ test('forgetting the plans within 30 s reads the issues and PRs afresh too', asy
     assert.equal(answered(answer.github).fetchedAt, 1_001_000);
 });
 
+test('a merge in the repository (forgetRepository, any case) reads its PRs and plans afresh on the next call', async () => {
+    /* Given */
+    const {service, calls, advance} = setUp({summaries: [summary(112)], plans: [plan(112, [planIssue(113)])]});
+    await service.overview(PROJECT);
+    calls.length = 0;
+
+    /* When */
+    // Past PlanService's own 30 s, which the merge forgets too, but well within the page's five minutes.
+    advance(60_000);
+    service.forgetRepository(REPO.toLowerCase());
+    await service.overview(PROJECT);
+
+    /* Then */
+    assert.deepEqual([...calls].sort(), ['issuesIn', 'plan #112', 'plansIn', 'pullRequestsIn']);
+});
+
+test("a merge in another repository leaves this one's reads kept", async () => {
+    /* Given */
+    const {service, calls, advance} = setUp({summaries: [], issues: [issue(150)]});
+    await service.overview(PROJECT);
+    calls.length = 0;
+
+    /* When */
+    advance(1_000);
+    service.forgetRepository('someone/else');
+    await service.overview(PROJECT);
+
+    /* Then */
+    assert.deepEqual(calls, []);
+});
+
 test('a failed plan read is not kept: the next poll asks for the plans again, and serves the last good answer meanwhile', async () => {
     /* Given */
     const {world, service, calls, advance} = setUp({summaries: [summary(112)], plans: [plan(112, [planIssue(113)])]});

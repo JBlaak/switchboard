@@ -114,6 +114,7 @@ import {ElectronWindowDrag} from '../infrastructure/electron/window-drag';
 import {ElectronDockAttention} from '../infrastructure/electron/dock-attention';
 import {ArchiveOnMergeService} from '../application/services/archive-on-merge-service';
 import {bouncesDock} from '../domain/merge-manager/transitions';
+import {refreshAfterMerge} from '../application/services/merge-refresh';
 import {mergePullRequests} from '../domain/session/pull-requests';
 import {E2eGlobalHotkey, ElectronGlobalHotkey} from '../infrastructure/electron/global-hotkey';
 import {QuickAskWindow} from '../infrastructure/electron/quick-ask-window';
@@ -1671,6 +1672,18 @@ export function buildContainer(): Container {
         clock,
         log,
     });
+
+    // A merge drops what main keeps of the repository's PRs, issues and plans,
+    // and every view showing them asks again now, not on its next poll.
+    mergingHost.onTransitions(
+        refreshAfterMerge({
+            overview: projectOverview,
+            plans,
+            links: sessionLinks,
+            pollNow: [() => prWatch.poll(), () => issueManager.follow(), () => bugFixService.follow()],
+            renderer,
+        }),
+    );
 
     // Every write the CLI makes to a transcript arrives here: re-index the folder,
     // check whether a session forked, and refresh the sidebar once per burst.

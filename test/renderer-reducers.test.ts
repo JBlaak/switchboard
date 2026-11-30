@@ -119,6 +119,7 @@ const SAMPLES: {[K in PushEvent['type']]: Extract<PushEvent, {type: K}>} = {
         },
     },
     mergeManagerChanged: {type: 'mergeManagerChanged', state: {lanes: [], needsYou: 1}},
+    pullRequestsMerged: {type: 'pullRequestsMerged', repositories: ['owner/repo']},
     scheduleManagerChanged: {
         type: 'scheduleManagerChanged',
         facts: {schedules: [], recentRuns: [], wakeAt: null, suggestedWakeAt: null, week: null},

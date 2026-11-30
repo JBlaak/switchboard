@@ -200,6 +200,10 @@ export class ElectronRendererGateway implements RendererGateway {
         this.send(EVENT.mergeManagerChanged, state);
     }
 
+    public pullRequestsMerged(repositories: readonly string[]): void {
+        this.send(EVENT.pullRequestsMerged, repositories);
+    }
+
     public scheduleManagerChanged(facts: ScheduleManagerFacts): void {
         this.send(EVENT.scheduleManagerChanged, facts);
     }

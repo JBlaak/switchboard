@@ -332,6 +332,7 @@ const api: SwitchboardApi = {
     onSessionTaskChanged: (cb) => subscribe(EVENT.sessionTaskChanged, (_e, sessionId, taskId) => cb(sessionId, taskId)),
     onInboxChanged: (cb) => subscribe(EVENT.inboxChanged, (_e, summary) => cb(summary)),
     onMergeManagerChanged: (cb) => subscribe(EVENT.mergeManagerChanged, (_e, state) => cb(state)),
+    onPullRequestsMerged: (cb) => subscribe(EVENT.pullRequestsMerged, (_e, repositories) => cb(repositories)),
     onScheduleManagerChanged: (cb) => subscribe(EVENT.scheduleManagerChanged, (_e, facts) => cb(facts)),
     onGithubBudgetHeld: (cb) => subscribe(EVENT.githubBudgetHeld, (_e, until) => cb(until)),
     onPowerChanged: (cb) => subscribe(EVENT.powerChanged, (_e, onBattery) => cb(onBattery)),

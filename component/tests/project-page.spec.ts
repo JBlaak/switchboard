@@ -40,6 +40,7 @@ import {acmeOverview, plansStub} from '../../e2e/fixtures/plans';
 import {acmeQueueOverview, mergeQueueStub} from '../../e2e/fixtures/merge-queue';
 import {nudgeMessage} from '../../src/domain/project/queue-errands';
 import type {Page} from '@playwright/test';
+import type {ProjectOverview} from '../../src/domain/project/overview';
 
 function projectPage(page: Page) {
     return page.getByRole('region', {name: 'Project ' + P.acmeApi});
@@ -563,6 +564,44 @@ test.describe('plans and issues', () => {
 
         /* Then */
         await expect.poll(() => api.callsTo('openExternal')).toContainEqual(['https://github.com/acme/api/pull/1331']);
+    });
+
+    test('a PR merging in the project’s repository drops it from Pull requests at once, without waiting for the next poll', async ({
+        page,
+        api,
+    }) => {
+        /* Given */
+        await rowProjectLink(page, S.loginFix).click();
+        const prs = projectPage(page).getByRole('region', {name: 'Pull requests'});
+        const titles = prs.locator('.pp-pr .pp-pr-title');
+        await expect(titles).toHaveText([
+            'Try a token-bucket rate limiter',
+            'Bump express to 5.1',
+            'Stop the login redirect loop',
+        ]);
+        const before = acmeOverview();
+        const github = before.github as Extract<NonNullable<ProjectOverview['github']>, {ok: true}>;
+        overviews.set({
+            [P.acmeApi]: {
+                ...before,
+                github: {
+                    ...github,
+                    pullRequests: github.pullRequests.map((row) =>
+                        row.pullRequest.number === 1331
+                            ? {...row, pullRequest: {...row.pullRequest, state: 'merged' as const}}
+                            : row,
+                    ),
+                },
+            },
+        });
+
+        /* When */
+        await api.emit('onPullRequestsMerged', ['acme/api']);
+
+        /* Then */
+        await expect(titles).toHaveText(['Try a token-bucket rate limiter', 'Stop the login redirect loop'], {
+            timeout: 5_000,
+        });
     });
 
     test('Clean by the Worktrees heading asks how many, then removes the merged worktree and lists it gone', async ({

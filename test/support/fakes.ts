@@ -233,6 +233,7 @@ export function fakeRenderer(): FakeRenderer {
         sessionTaskChanged: record('sessionTaskChanged'),
         inboxChanged: record('inboxChanged'),
         mergeManagerChanged: record('mergeManagerChanged'),
+        pullRequestsMerged: record('pullRequestsMerged'),
         scheduleManagerChanged: record('scheduleManagerChanged'),
         githubBudgetHeld: record('githubBudgetHeld'),
     };
