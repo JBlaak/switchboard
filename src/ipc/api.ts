@@ -793,6 +793,8 @@ export interface SwitchboardApi {
     onInboxChanged(cb: (summary: InboxSummary) => void): Unsubscribe;
     /** The Merge manager's lanes changed (#434): every lane, and how many PRs need you. */
     onMergeManagerChanged(cb: (state: MergeManagerState) => void): Unsubscribe;
+    /** Landed PRs merged in these repositories (`owner/repo`): views showing their PRs, issues or plans ask again. */
+    onPullRequestsMerged(cb: (repositories: readonly string[]) => void): Unsubscribe;
     /** The Schedule manager's overview changed: a run started or ended, a schedule was saved, seen, turned on or off. */
     onScheduleManagerChanged(cb: (facts: ScheduleManagerFacts) => void): Unsubscribe;
     /** Expensive GitHub reads are held back until this time for the GraphQL budget, or no longer (null). */

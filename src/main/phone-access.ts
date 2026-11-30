@@ -236,6 +236,10 @@ export class PhoneEventTee implements RendererGateway {
     }
 
     // The Schedule manager is the Mac's alone.
+    public pullRequestsMerged(repositories: readonly string[]): void {
+        this.inner.pullRequestsMerged(repositories);
+    }
+
     public scheduleManagerChanged(facts: ScheduleManagerFacts): void {
         this.inner.scheduleManagerChanged(facts);
     }

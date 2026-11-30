@@ -449,3 +449,35 @@ test('a PR without a status says nothing about freshness', async () => {
     assert.equal(links[0].status, null);
     assert.equal(prRead(links), undefined);
 });
+
+test('a merged PR marks the answer that had it stale: the next look asks gh at once and shows it merged', async () => {
+    /* Given */
+    const w = world();
+    w.prAnswer = async () => [openStatus];
+    const service = new SessionLinksService(w.deps);
+    await service.links(SESSION, 'everything');
+    w.prAnswer = async () => [{...openStatus, state: 'merged'}];
+
+    /* When */
+    service.pullRequestsMerged([PR.url]);
+    const links = await service.links(SESSION, 'everything');
+
+    /* Then */
+    assert.equal(w.ghCalls, 2);
+    assert.equal(links[0]?.kind === 'pr' ? links[0].status?.state : null, 'merged');
+});
+
+test("another PR merging leaves the session's answer fresh", async () => {
+    /* Given */
+    const w = world();
+    w.prAnswer = async () => [openStatus];
+    const service = new SessionLinksService(w.deps);
+    await service.links(SESSION, 'everything');
+
+    /* When */
+    service.pullRequestsMerged(['https://github.com/acme/web/pull/99']);
+    await service.links(SESSION, 'everything');
+
+    /* Then */
+    assert.equal(w.ghCalls, 1);
+});

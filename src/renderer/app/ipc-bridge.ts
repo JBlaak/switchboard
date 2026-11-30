@@ -66,6 +66,7 @@ export function installIpcBridge(
         api.onSessionTaskChanged((sessionId, taskId) => send({type: 'sessionTaskChanged', sessionId, taskId})),
         api.onInboxChanged((summary) => send({type: 'inboxChanged', summary})),
         api.onMergeManagerChanged((state) => send({type: 'mergeManagerChanged', state})),
+        api.onPullRequestsMerged((repositories) => send({type: 'pullRequestsMerged', repositories})),
         api.onScheduleManagerChanged((facts) => send({type: 'scheduleManagerChanged', facts})),
         api.onGithubBudgetHeld((until) => send({type: 'githubBudgetHeld', until})),
         api.onPowerChanged((onBattery) => send({type: 'powerChanged', onBattery})),

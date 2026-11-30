@@ -44,6 +44,12 @@ export function followPinnedPlan(issue: IssueKey): () => void {
     };
 }
 
+/** Ask again now for the followed plans in these repositories (`owner/repo`, any case): a PR in one merged. */
+export function reloadPinnedPlans(repositories: readonly string[]): void {
+    const merged = new Set(repositories.map((repository) => repository.toLowerCase()));
+    for (const {issue} of followed.values()) if (merged.has(issue.repository.toLowerCase())) void load(issue);
+}
+
 async function load(issue: IssueKey): Promise<void> {
     const planKey = issueKeyString(issue);
     if (asking.has(planKey)) return;

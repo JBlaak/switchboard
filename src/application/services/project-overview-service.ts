@@ -296,9 +296,18 @@ export class ProjectOverviewService {
         const root = await this.deps.git.worktreeRoot(projectPath);
         const origin = root ? await this.deps.remotes.originUrl(root) : null;
         const repository = (origin && gitHubRepository(origin)) || null;
-        if (!repository) return;
+        if (repository) this.forgetRepository(repository);
+    }
+
+    /**
+     * Read `repository`'s (`owner/repo`, any case) issues, PRs and plans
+     * afresh on its next answer: after one of its PRs merged, so the page
+     * shows it merged at once rather than up to OVERVIEW_PLANS_MS later.
+     */
+    public forgetRepository(repository: string): void {
+        const prefix = repository.toLowerCase() + ':';
         for (const kept of [this.plans, this.fresh]) {
-            for (const key of [...kept.keys()]) if (key.startsWith(repository + ':')) kept.delete(key);
+            for (const key of [...kept.keys()]) if (key.toLowerCase().startsWith(prefix)) kept.delete(key);
         }
     }
 

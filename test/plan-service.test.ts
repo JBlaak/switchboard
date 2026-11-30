@@ -305,6 +305,45 @@ test('after 30 s gh is asked again', async () => {
     assert.equal(calls.filter((call) => call.startsWith('plansIn')).length, 2);
 });
 
+test("forgetRepository drops the repository's plans and every session's, so the next ask runs gh again", async () => {
+    /* Given */
+    const {service, calls} = setUp({
+        branches: ['114-zoom-pan-stage'],
+        parents: {[REPO + '#114']: {repository: REPO, number: 112}},
+        plans: [imageCompare],
+        repoPlans: [summary(121)],
+    });
+    await service.sessionPlans('session-1');
+    await service.plan(REPO, 112);
+    await service.projectPlans(PROJECT, {closed: false});
+    const asked = calls.length;
+
+    /* When */
+    service.forgetRepository(REPO.toLowerCase());
+    await service.sessionPlans('session-1');
+    await service.plan(REPO, 112);
+    await service.projectPlans(PROJECT, {closed: false});
+
+    /* Then */
+    assert.ok(calls.slice(asked).includes(`plan ${REPO}#112`));
+    assert.ok(calls.slice(asked).includes(`plansIn ${REPO} false`));
+    assert.ok(calls.slice(asked).some((call) => call.startsWith('plansOf')));
+});
+
+test("forgetRepository leaves another repository's plans kept", async () => {
+    /* Given */
+    const {service, calls} = setUp({plans: [imageCompare]});
+    await service.plan(REPO, 112);
+    const asked = calls.length;
+
+    /* When */
+    service.forgetRepository('someone/else');
+    await service.plan(REPO, 112);
+
+    /* Then */
+    assert.equal(calls.length, asked);
+});
+
 test('two asks at once share one gh request', async () => {
     /* Given */
     const {service, calls} = setUp({plans: [imageCompare]});

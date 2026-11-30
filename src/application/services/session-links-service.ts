@@ -163,6 +163,20 @@ export class SessionLinksService {
         return entry.refreshing;
     }
 
+    /**
+     * These PRs (by URL) merged: every session whose kept `gh` answer has one
+     * of them asks again on its next look, rather than showing it open for
+     * up to LINKS_GITHUB_TTL_MS more.
+     */
+    public pullRequestsMerged(urls: readonly string[]): void {
+        const merged = new Set(urls);
+        for (const entry of this.entries.values()) {
+            const github = entry.github;
+            if (github?.pullRequests?.some((status) => merged.has(status.url)))
+                entry.github = {...github, at: Number.NEGATIVE_INFINITY};
+        }
+    }
+
     // ── What is kept ──
 
     private entry(sessionId: string): Entry {

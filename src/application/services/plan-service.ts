@@ -92,6 +92,21 @@ export class PlanService {
         return repository ? this.plansIn(repository, options.closed === true) : null;
     }
 
+    /**
+     * Drop what is kept for `repository` (`owner/repo`, any case): its plans,
+     * their picker list, and every session's plans, since which repository a
+     * session's answer is for is not kept with it. After a PR in it merged,
+     * so the issues it closed show closed on the next ask, not 30 s later.
+     */
+    public forgetRepository(repository: string): void {
+        const repo = repository.toLowerCase();
+        for (const key of [...this.cache.keys()]) {
+            const lower = key.toLowerCase();
+            if (lower.startsWith('session:') || lower.startsWith(`plan:${repo}#`) || lower.startsWith(`plans:${repo}:`))
+                this.cache.delete(key);
+        }
+    }
+
     private async fetchSessionPlans(sessionId: string): Promise<SessionPlans | null> {
         const target = this.deps.locate(sessionId);
         if (!target) return null;

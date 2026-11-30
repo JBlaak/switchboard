@@ -120,6 +120,12 @@ export interface RendererGateway {
     // ── The Merge manager (#434) ──
     /** The landed PRs' lanes changed after a poll or an action: every lane, and how many PRs need you. */
     mergeManagerChanged(state: MergeManagerState): void;
+    /**
+     * Landed PRs merged in these repositories (`owner/repo`): main has dropped
+     * what it kept of their PRs, issues and plans, so every view showing them
+     * asks again now instead of on its next poll.
+     */
+    pullRequestsMerged(repositories: readonly string[]): void;
 
     // ── The Schedule manager ──
     /** A run started or ended, a schedule was saved, seen, turned on or off, or the wake changed: the whole overview. */
