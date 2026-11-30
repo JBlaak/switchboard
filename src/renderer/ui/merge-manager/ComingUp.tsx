@@ -7,13 +7,18 @@
  * the PRs that move, each with a pin under its end for when it merges ("≈"
  * when rough); flags standing on it for the parked ones (held, fixing, needs
  * you), where they keep their place; and under it the repository's not
- * landed PRs counted by group. A footer sums it up, with View all for the
+ * landed PRs counted by status. A footer sums it up, with View all for the
  * Not landed page.
  *
- * A block or a flag selects its PR; a count scrolls to its group.
+ * A block or a flag selects its PR; a count scrolls to its status's section.
  */
 import type {JSX} from 'react';
-import {notLandedCounts, type StatusGroup, type StatusGroupId} from '../../../domain/merge-manager/status';
+import {
+    groupOfStatus,
+    notLandedCounts,
+    type StatusGroup,
+    type StatusGroupId,
+} from '../../../domain/merge-manager/status';
 import type {PageLane} from '../../../domain/merge-manager/page';
 import type {LaneTimes, Timeline} from '../../../domain/merge-manager/times';
 import {openNotLandedPage} from './not-landed-actions';
@@ -138,7 +143,7 @@ export function ComingUp({
                                         {counts.map((count, index) => (
                                             <span key={count.id}>
                                                 {index > 0 && ' · '}
-                                                <button type="button" onClick={() => onGo(count.id)}>
+                                                <button type="button" onClick={() => onGo(groupOfStatus(count.id))}>
                                                     {countText(count)}
                                                 </button>
                                             </span>

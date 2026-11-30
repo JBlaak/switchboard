@@ -1,10 +1,12 @@
 /* ========== THE MERGE MANAGER PAGE, BY STATUS ==========
-   Every PR in a status group (StatusGroups.tsx): the chips under the header,
-   each group's heading (tone dot, name, count, blurb), the prominent groups'
-   cards with the PR's whole timeline and what is happening now, the other
-   groups' compact rows in one panel, and the PR timeline itself
-   (PrTimelineView.tsx). A group's tone is `--tone` / `--tone-rgb`, set by
-   `.is-tone-*` and inherited by its cards, rows and timelines. */
+   Every PR in a section (StatusGroups.tsx): each section one panel with its
+   band on top (a tile in its tone with its glyph, name, count and blurb) and
+   its rows under it, every row on the same four columns (repository, text,
+   when or pill, actions); a Moving row's thin bar for the stretch that runs
+   now; the red conflict flag on a compact row; and the PR timeline itself
+   (PrTimelineView.tsx), drawn in the side views. A section's or a row's tone
+   is `--tone` / `--tone-rgb`, set by `.is-tone-*`: the section's for its
+   band, the row's status's for its reason and bar. */
 
 @use 'sass:list';
 
@@ -12,10 +14,6 @@ $tones: (
     'orange': (
         var(--sb-orange),
         var(--sb-orange-rgb),
-    ),
-    'red': (
-        var(--sb-red),
-        var(--sb-red-rgb),
     ),
     'blue': (
         var(--sb-blue),
@@ -40,169 +38,107 @@ $tones: (
 );
 
 @each $name, $pair in $tones {
-    .mm-chip.is-tone-#{$name},
-    .mm-group.is-tone-#{$name},
+    .mm-sec.is-tone-#{$name},
+    .mm-sr.is-tone-#{$name},
     .mm-prt.is-tone-#{$name} {
         --tone: #{list.nth($pair, 1)};
         --tone-rgb: #{list.nth($pair, 2)};
     }
 }
 
-/* ---- The chips: one per group, to scroll to it ---- */
-.mm-chips {
+/* ---- A section: one panel, its band, then its rows ---- */
+.mm-sec {
     flex-shrink: 0;
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    gap: 8px;
-    padding: 14px 32px 0;
-}
-
-.mm-chip {
-    appearance: none;
-    display: inline-flex;
-    align-items: center;
-    gap: 6px;
-    height: 26px;
-    padding: 0 10px;
-    border: 0;
-    border-radius: 999px;
-    background: var(--sb-bg-raised);
+    overflow: hidden;
+    border-radius: var(--sb-r-card);
+    background: var(--sb-bg-panel);
     box-shadow: inset 0 0 0 1px var(--sb-line);
-    font: 700 12px var(--sb-font-head);
-    color: var(--sb-text-muted);
-    white-space: nowrap;
-    cursor: pointer;
-
-    i {
-        width: 7px;
-        height: 7px;
-        border-radius: 50%;
-        background: var(--tone);
-    }
-    b {
-        color: var(--sb-text-strong);
-        font-variant-numeric: tabular-nums;
-    }
-    &:hover {
-        color: var(--sb-text-strong);
-        box-shadow: inset 0 0 0 1px var(--sb-border-strong);
-    }
-    &.is-prominent {
-        height: 30px;
-        padding: 0 13px;
-        background: rgba(var(--tone-rgb), 0.12);
-        box-shadow: inset 0 0 0 1px rgba(var(--tone-rgb), 0.3);
-        font-size: 13px;
-        color: var(--tone);
-
-        b {
-            color: var(--tone);
-        }
-        &:hover {
-            background: rgba(var(--tone-rgb), 0.2);
-        }
-    }
-}
-
-/* ---- A group: its heading, then its cards or rows ---- */
-.mm-group {
-    flex-shrink: 0;
-    display: flex;
-    flex-direction: column;
-    gap: 10px;
     scroll-margin-top: 16px;
 }
 
-.mm-group-head {
+.mm-band {
     display: flex;
     flex-wrap: wrap;
-    align-items: baseline;
+    align-items: center;
     gap: 4px 10px;
-    padding: 0 4px;
+    padding: 11px 16px;
 
-    i {
-        align-self: center;
-        width: 9px;
-        height: 9px;
-        border-radius: 50%;
-        background: var(--tone);
+    .is-needsYou > & {
+        background: rgba(var(--tone-rgb), 0.13);
+    }
+    .is-moving > & {
+        background: rgba(var(--tone-rgb), 0.1);
     }
     h2 {
         margin: 0;
-        font: 800 14px var(--sb-font-head);
-        color: var(--sb-text-strong);
-    }
-    .is-prominent > & {
-        i {
-            width: 11px;
-            height: 11px;
-        }
-        h2,
-        .mm-group-count {
-            font-size: 17px;
-        }
+        font: 800 13.5px var(--sb-font-head);
+        color: var(--tone);
     }
 }
 
-.mm-group-count {
-    font: 800 14px var(--sb-font-head);
-    color: var(--tone);
+.mm-band-tile {
+    flex: none;
+    display: grid;
+    place-items: center;
+    width: 24px;
+    height: 24px;
+    border-radius: 7px;
+    background: var(--tone);
+    color: var(--sb-bg-base);
+}
+
+.mm-band-count {
+    font: 800 13.5px var(--sb-font-head);
+    color: var(--sb-text-strong);
     font-variant-numeric: tabular-nums;
 }
 
-.mm-group-blurb {
+.mm-band-blurb {
+    min-width: 0;
     font-size: 12.5px;
-    color: var(--sb-text-faint);
+    color: var(--sb-text-muted);
 }
 
-.mm-group-fold {
-    align-self: center;
+.mm-band-fold {
     margin-left: auto;
 }
 
-/* ---- A card: a prominent group's PR, with its whole timeline ---- */
-.mm-group-cards {
-    display: flex;
-    flex-direction: column;
-    gap: 12px;
-}
-
-.mm-sc {
-    display: flex;
-    flex-direction: column;
-    gap: 14px;
-    padding: 16px 20px 14px;
-    border-radius: var(--sb-r-card);
-    background: rgba(var(--tone-rgb), 0.06);
-    box-shadow: inset 0 0 0 1px rgba(var(--tone-rgb), 0.28);
-    cursor: pointer;
-
-    &:hover {
-        background: rgba(var(--tone-rgb), 0.09);
-    }
-    &.is-selected {
-        box-shadow:
-            inset 0 0 0 1.5px var(--sb-accent),
-            inset 4px 0 0 var(--sb-accent);
-    }
-}
-
-/* Every card has the same columns, so repositories, pills and times line up down the page. */
-.mm-sc-top {
+/* ---- A row: every one on the same columns, so they line up down the page ---- */
+.mm-sr {
     display: grid;
-    grid-template-columns: 150px minmax(0, 1fr) 150px 120px;
+    grid-template-columns: 132px minmax(0, 1fr) 92px 190px;
     column-gap: 14px;
     align-items: center;
+    padding: 10px 16px;
+    border-top: 1px solid var(--sb-line);
+    cursor: pointer;
+
+    &.is-compact {
+        padding-top: 7px;
+        padding-bottom: 7px;
+        font-size: 13px;
+    }
+    &:hover {
+        background: rgba(var(--sb-overlay-rgb), 0.03);
+    }
+    &.is-selected,
+    &.is-selected:hover {
+        background: rgba(var(--sb-accent-rgb), 0.07);
+        box-shadow: inset 3px 0 0 var(--sb-accent);
+    }
+    &.is-draft .mm-sr-words,
+    &.is-draft .mm-row-number {
+        color: var(--sb-text-faint);
+    }
 }
 
-.mm-sc-repo {
+.mm-sr-repo {
     min-width: 0;
     display: flex;
     align-items: center;
-    gap: 8px;
-    font: 700 13px var(--sb-font-head);
-    color: var(--sb-text-strong);
+    gap: 7px;
+    font: 700 12.5px var(--sb-font-head);
+    color: var(--sb-text-dim);
 
     > span {
         overflow: hidden;
@@ -211,66 +147,100 @@ $tones: (
     }
 }
 
-.mm-sc-pill {
-    justify-self: start;
+.mm-sr-text {
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
 }
 
-.mm-sc-foot {
+.mm-sr-title {
+    min-width: 0;
     display: flex;
     align-items: center;
-    gap: 8px 14px;
-    flex-wrap: wrap;
+    gap: 5px;
+    font: 700 13.5px/1.35 var(--sb-font-head);
+    color: var(--sb-text-strong);
+    white-space: nowrap;
 
-    .mm-sc-now {
-        flex: 1 1 320px;
-        min-width: 0;
+    .is-compact & {
+        font-size: 13px;
+    }
+    .mm-row-number {
+        flex: none;
     }
 }
 
-.mm-sc-title {
+.mm-sr-words {
     min-width: 0;
-    max-width: 100%;
     overflow: hidden;
-    font: 700 15px/1.35 var(--sb-font-head);
-    color: var(--sb-text-strong);
-    white-space: nowrap;
     text-overflow: ellipsis;
 }
 
-.mm-sc-kind {
-    font-size: 12px;
-    color: var(--sb-text-faint);
-}
-
-.mm-sc-eta {
-    justify-self: end;
-    font-size: 12px;
-    color: var(--sb-text-muted);
-    font-variant-numeric: tabular-nums;
+/* Why, under the title: in the status's tone for Needs you, muted with the status named for Moving. */
+.mm-sr-reason {
+    overflow: hidden;
+    font-size: 12.5px;
+    line-height: 1.4;
+    color: var(--tone);
     white-space: nowrap;
+    text-overflow: ellipsis;
 
-    b {
-        font: 800 13.5px var(--sb-font-head);
-        color: var(--sb-text-strong);
-    }
-    &.is-rough b {
-        font-weight: 600;
+    .mm-sec.is-moving & {
         color: var(--sb-text-muted);
     }
+    b {
+        font-weight: 700;
+        color: var(--tone);
+    }
 }
 
-.mm-sc-now {
-    margin: 0;
-    font-size: 13px;
-    line-height: 1.45;
-    color: var(--sb-text-dim);
+/* The stretch that runs now, a TimedBar in the status's tone. */
+.mm-sr-bar {
+    display: block;
+    overflow: hidden;
+    height: 4px;
+    margin-top: 5px;
+    border-radius: 4px;
+    background: rgba(var(--tone-rgb), 0.22);
 
-    b {
-        margin-right: 6px;
-        font: 800 11px var(--sb-font-head);
-        letter-spacing: 0.05em;
-        text-transform: uppercase;
-        color: var(--tone);
+    > span {
+        display: block;
+        height: 100%;
+        border-radius: 4px;
+        background: var(--tone);
+    }
+}
+
+/* It conflicts with its base, or a test rebase found it will. */
+.mm-conflict {
+    flex: none;
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    height: 18px;
+    padding: 0 7px;
+    border-radius: 999px;
+    background: rgba(var(--sb-red-rgb), 0.14);
+    box-shadow: inset 0 0 0 1px rgba(var(--sb-red-rgb), 0.35);
+    font: 700 11px var(--sb-font-head);
+    color: var(--sb-red);
+}
+
+.mm-sr-pill {
+    min-width: 0;
+    justify-self: start;
+}
+
+.mm-sr-eta {
+    justify-self: start;
+    font: 800 12.5px var(--sb-font-head);
+    color: var(--sb-text-strong);
+    font-variant-numeric: tabular-nums;
+
+    &.is-rough {
+        font-weight: 600;
+        color: var(--sb-text-muted);
     }
 }
 
@@ -287,76 +257,8 @@ $tones: (
     }
 }
 
-/* ---- Compact rows: under a header per repository, every row on the same columns ---- */
-.mm-group-rows {
-    overflow: hidden;
-}
-
-.mm-repo + .mm-repo .mm-repo-head {
-    border-top: 1px solid var(--sb-line);
-}
-
-.mm-repo-head {
-    display: flex;
-    align-items: center;
-    gap: 8px;
-    padding: 9px 18px 7px;
-    background: rgba(var(--sb-overlay-rgb), 0.025);
-    font: 800 12.5px var(--sb-font-head);
-    color: var(--sb-text-dim);
-}
-
-.mm-repo-lane {
-    font-weight: 600;
-    color: var(--sb-text-faint);
-
-    &::before {
-        content: '· ';
-    }
-}
-
-.mm-sr {
-    display: grid;
-    grid-template-columns: minmax(0, 1fr) 190px 64px 172px;
-    column-gap: 16px;
-    align-items: center;
-    min-height: 54px;
-    padding: 8px 18px 8px 44px;
-    border-top: 1px solid var(--sb-line);
-    box-sizing: border-box;
-    cursor: pointer;
-
-    &:hover {
-        background: rgba(var(--sb-overlay-rgb), 0.03);
-    }
-    &.is-selected,
-    &.is-selected:hover {
-        background: rgba(var(--sb-accent-rgb), 0.07);
-        box-shadow: inset 3px 0 0 var(--sb-accent);
-    }
-    &.is-draft .mm-row-title,
-    &.is-draft .mm-row-number {
-        color: var(--sb-text-faint);
-    }
-}
-
-.mm-sr-pill {
-    justify-self: start;
-}
-
-.mm-sr-eta {
-    justify-self: end;
-    font: 800 12.5px var(--sb-font-head);
-    color: var(--sb-text-strong);
-    font-variant-numeric: tabular-nums;
-
-    &.is-rough {
-        font-weight: 600;
-        color: var(--sb-text-muted);
-    }
-}
-
 .mm-sr-acts {
+    justify-self: end;
     flex-wrap: nowrap;
 }
 
@@ -366,6 +268,18 @@ $tones: (
     display: inline-flex;
     align-items: center;
     justify-content: center;
+}
+
+/* Narrow beside a side view: the mark alone for the repository, and no actions (the side view has them all). */
+@container (max-width: 620px) {
+    .mm-sr {
+        grid-template-columns: 16px minmax(0, 1fr) auto;
+        column-gap: 10px;
+    }
+    .mm-sr-repo > span,
+    .mm-sr-acts {
+        display: none;
+    }
 }
 
 /* ---- A PR's timeline: seven stations, the head's three steps, the live stretch ---- */
@@ -577,5 +491,54 @@ $tones: (
     }
     to {
         box-shadow: 0 0 0 9px rgba(var(--tone-rgb), 0);
+    }
+}
+
+/* ---- In a side view: narrower, so smaller marks and words, no durations
+   over the lines, and only the running head step named over its part ---- */
+.mm-detail .mm-prt {
+    --dot: 12px;
+    --rail: 3px;
+    padding-top: 14px;
+
+    .mm-prt-st {
+        gap: 4px;
+
+        &.is-split {
+            flex-grow: 1.6;
+        }
+    }
+    .mm-prt-line > .mm-prt-over {
+        display: none;
+    }
+    .mm-prt-over {
+        bottom: calc(100% + 3px);
+        font-size: 10px;
+    }
+    .mm-prt-part:is(.is-now, .is-stopped, .is-fixing) > .mm-prt-over {
+        left: 50%;
+        right: auto;
+        overflow: visible;
+        transform: translateX(-50%);
+    }
+    .mm-prt-part:not(.is-now, .is-stopped, .is-fixing) > .mm-prt-over {
+        visibility: hidden;
+    }
+    .mm-prt-dot {
+        font-size: 8px;
+    }
+    .mm-prt-line,
+    .mm-prt-parts {
+        margin: 0 2px;
+    }
+    .mm-prt-text {
+        padding-right: 2px;
+    }
+    .mm-prt-label {
+        font-size: 10px;
+        letter-spacing: -0.01em;
+    }
+    .mm-prt-sub {
+        font-size: 10px;
     }
 }

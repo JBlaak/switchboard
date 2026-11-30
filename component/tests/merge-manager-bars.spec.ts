@@ -1,6 +1,6 @@
 /**
  * The Merge manager's progress bars move between reads: the live stretch of
- * the head's timeline (its card on the page) and the Landing shelf's head
+ * the head's timeline (the thin bar on its Moving row) and the Landing shelf's head
  * row fill toward the step's expected time, and slide once it runs past it.
  *
  * Where a bar is at a moment is unit tested (test/merge-manager-progress.test.ts).
@@ -61,12 +61,12 @@ async function landHead(page: Page, api: Parameters<typeof openSession>[1], step
     await page.keyboard.press('Meta+Shift+KeyL');
 }
 
-/** The live stretch on the head's card: its timeline's one timed bar. */
+/** The live stretch on the head's Moving row: its one timed bar. */
 function liveBar(page: Page) {
     return page
         .getByRole('region', {name: 'Merge manager'})
         .getByRole('option', {name: /#1300 Stop the login redirect loop/})
-        .locator('.mm-prt-bar');
+        .locator('.mm-sr-bar');
 }
 
 test.use({answers: {mergeManagerPage: FACTS}, fakeTimers: true});

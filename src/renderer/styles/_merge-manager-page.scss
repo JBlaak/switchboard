@@ -518,24 +518,6 @@
             max-width: 120px;
         }
     }
-    /* Its side view is open beside it, with all its actions. */
-    .mm-sr {
-        grid-template-columns: minmax(0, 1fr) auto auto;
-        padding-left: 18px;
-
-        .mm-sr-acts {
-            display: none;
-        }
-    }
-    .mm-sc-top {
-        grid-template-columns: minmax(0, 1fr) auto;
-        row-gap: 6px;
-
-        .mm-sc-repo,
-        .mm-sc-title {
-            grid-column: 1 / -1;
-        }
-    }
 }
 
 /* ---- The side view ---- */

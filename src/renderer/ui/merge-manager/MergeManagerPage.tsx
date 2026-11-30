@@ -2,22 +2,22 @@
  * The Merge manager's page (#439, ⌘⇧L): what the main area shows while its
  * route is `mergeManager`. Its figure and where merging runs ("Merging on
  * this Mac" or on a VM, with the hand-off and bring-back, #442) in the
- * header, and what happened while merging was on a VM under it; a chip per
- * status group; Coming up, the next hour's turns on a timeline with one
- * track per lane, its parked PRs as flags and its not landed ones counted;
- * then every one of the user's PRs, landed or not, by status
- * (`domain/merge-manager/status`): the groups that ask for attention as
- * cards with the PR's whole timeline, the rest as compact rows, Drafts
- * folded; Merged today at the bottom, with how long each took; and, once a
- * row is chosen, its side view beside them, per stage, with its actions and
- * its expected time.
+ * header, and what happened while merging was on a VM under it; Coming up,
+ * the next hour's turns on a timeline with one track per lane, its parked
+ * PRs as flags and its not landed ones counted; then every one of the
+ * user's PRs, landed or not, in four sections by status
+ * (`domain/merge-manager/status`, `StatusGroups`): Needs you and Moving
+ * with why under each title, Waiting and Drafts compact, Drafts folded;
+ * Merged today at the bottom, with how long each took; and, once a row is
+ * chosen, its side view beside them, with the PR's whole timeline, per
+ * stage, with its actions and its expected time.
  *
  * View all (under Coming up) shows the Not landed page in the same panel
  * (`NotLandedPage`).
  *
  * What it shows is `domain/merge-manager/page`, `times`, `status` and
  * `pr-timeline`; its keys, while it has the focus and never in a field, are
- * `page-keys` (J/K go through the groups top to bottom); Esc closes the side
+ * `page-keys` (J/K go through the sections top to bottom); Esc closes the side
  * view, and then the page.
  *
  * Rendered into `#merge-manager-page`, which `ui/main-area/install-main-area`
@@ -57,7 +57,13 @@ import {
     type RowTime,
 } from '../../../domain/merge-manager/times';
 import {landedTimeline, notLandedTimeline} from '../../../domain/merge-manager/pr-timeline';
-import {statusGroups, type StatusGroupId, type StatusItem} from '../../../domain/merge-manager/status';
+import {
+    landedStatus,
+    statusGroups,
+    statusInfo,
+    type StatusGroupId,
+    type StatusItem,
+} from '../../../domain/merge-manager/status';
 import {notLanded} from '../../../domain/merge-manager/not-landed';
 import {QUEUE_STEP_MS} from '../../../domain/project/merge-queue';
 import type {LandedView} from '../../../domain/merge-manager/model';
@@ -70,7 +76,8 @@ import {carryOutNotLandedKey} from './not-landed-actions';
 import {notLandedSubline, pageSelection, visibleRows, type PageSelection, type VisibleRows} from './not-landed-rows';
 import {ComingUp} from './ComingUp';
 import {StagePill} from './StagePill';
-import {StatusChips, StatusGroupSection, type ItemContext} from './StatusGroups';
+import {StatusGroupSection, type ItemContext} from './StatusGroups';
+import {PrTimelineView} from './PrTimelineView';
 import {clock, foldedGroupOf, repositoryName} from './status-view';
 import {AwaySummaryBox, MergingHostPill} from './MergingHost';
 import {
@@ -243,7 +250,7 @@ function MergeManagerView(): JSX.Element {
         toggleMergeRow(key);
         focusRows();
     };
-    /** A chip or a count: to its group, unfolded. */
+    /** A count on Coming up: to its section, unfolded. */
     const goToGroup = (id: StatusGroupId): void => {
         fold(id, true);
         requestAnimationFrame(() =>
@@ -260,7 +267,6 @@ function MergeManagerView(): JSX.Element {
               )
             : notLandedTimeline(item.pr, now);
     const context: ItemContext = {
-        lanes,
         timelineOf,
         timeOf: (item) => (item.kind === 'lane' ? times.get(item.row.repository)?.rows.get(item.key) : undefined),
         selected: selectedKey,
@@ -314,8 +320,6 @@ function MergeManagerView(): JSX.Element {
                 </div>
             )}
 
-            <StatusChips groups={groups} onGo={goToGroup} />
-
             <div className={'mm-body' + (selection ? ' has-detail' : '')}>
                 <div className="mm-list" role="listbox" aria-label="Pull requests">
                     {lanes.length === 0 &&
@@ -353,7 +357,7 @@ function MergeManagerView(): JSX.Element {
                     />
                 )}
                 {selection?.kind === 'notLanded' && (
-                    <NotLandedDetail pr={selection.pr} busy={busy[selection.key] === 'land'} />
+                    <NotLandedDetail pr={selection.pr} busy={busy[selection.key] === 'land'} now={now} />
                 )}
             </div>
 
@@ -508,6 +512,11 @@ function Detail({
             <h2 className="mm-title">
                 #{row.number} {row.title}
             </h2>
+            <PrTimelineView
+                timeline={landedTimeline(row, time ?? undefined, times.runMs, now)}
+                tone={statusInfo(landedStatus(row)).tone}
+                seenKey={row.key}
+            />
             <button type="button" className="im-out mm-out" onClick={() => openRowOnGitHub(row)}>
                 Open PR #{row.number} on GitHub ↗
             </button>
