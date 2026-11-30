@@ -180,6 +180,10 @@ export class ElectronRendererGateway implements RendererGateway {
         this.send(EVENT.sessionArchived, sessionId);
     }
 
+    public sessionLanded(sessionId: string): void {
+        this.send(EVENT.sessionLanded, sessionId);
+    }
+
     public tasksChanged(update: TasksUpdate): void {
         this.send(EVENT.tasksChanged, update);
     }

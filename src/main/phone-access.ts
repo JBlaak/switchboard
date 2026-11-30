@@ -210,6 +210,11 @@ export class PhoneEventTee implements RendererGateway {
         this.phones()?.sessionArchived(sessionId);
     }
 
+    /** The window only: the rocket takes off from the Mac's sidebar row. */
+    public sessionLanded(sessionId: string): void {
+        this.inner.sessionLanded(sessionId);
+    }
+
     // Tasks are not on the phones (#244): the window's alone.
     public tasksChanged(update: TasksUpdate): void {
         this.inner.tasksChanged(update);

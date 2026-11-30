@@ -228,6 +228,7 @@ export function fakeRenderer(): FakeRenderer {
         terminalOwnerChanged: record('terminalOwnerChanged'),
         sessionStarted: record('sessionStarted'),
         sessionArchived: record('sessionArchived'),
+        sessionLanded: record('sessionLanded'),
         tasksChanged: record('tasksChanged'),
         sessionTaskChanged: record('sessionTaskChanged'),
         inboxChanged: record('inboxChanged'),

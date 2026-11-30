@@ -9,6 +9,8 @@
  *
  * A land from a Land it button launches the rocket once main took it: from the
  * button, or, for a session's PR, only from the session's row in the sidebar.
+ * A session landing its own PR through the `land` tool launches it from its row
+ * too.
  */
 import {dispatch, getState} from '../../state/app-store';
 import {sessionMap} from '../../state/session-store';
@@ -51,6 +53,12 @@ export function sessionRowInSight(sessionId: string): Element | null {
     const list = sidebarContent.getBoundingClientRect();
     const middle = r.top + r.height / 2;
     return r.width > 0 && r.height > 0 && middle > list.top && middle < list.bottom ? row : null;
+}
+
+/** Launch the rocket from the session's row, when the row is in sight; otherwise none. */
+export function launchRocketFromRow(sessionId: string): void {
+    const r = sessionRowInSight(sessionId)?.getBoundingClientRect();
+    if (r) launchRocket(r.left + r.width / 2, r.top + r.height / 2);
 }
 
 /** Take a landed PR back out of its lane. Running CI and errands are left alone. */

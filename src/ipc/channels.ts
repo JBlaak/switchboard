@@ -319,6 +319,7 @@ export const EVENT = {
     terminalOwnerChanged: 'terminal-owner:changed',
     sessionStarted: 'session:started',
     sessionArchived: 'session:archived',
+    sessionLanded: 'session:landed',
     tasksChanged: 'tasks:changed',
     inboxChanged: 'inbox:changed',
     mergeManagerChanged: 'merge-manager:changed',
