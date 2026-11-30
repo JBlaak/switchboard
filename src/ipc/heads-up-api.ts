@@ -1,25 +1,31 @@
 /**
- * The contract between main and the 1Password heads-up pop-up.
+ * The contract between main and the Touch ID panel
+ * (`domain/onepassword/touch-id.ts`).
  *
  * A window of its own with its own preload, like Quick Ask's, so it gets its
  * own global, `window.headsUp`, and can reach nothing else.
  */
 import type {Unsubscribe} from './api';
-import type {HeadsUpAnswer, OnePasswordHeadsUp} from '../domain/onepassword/heads-up';
+import type {TouchIdRow} from '../domain/onepassword/touch-id';
 
-export type {HeadsUpAnswer, OnePasswordHeadsUp};
+export type {TouchIdRow};
 
-/** What the pop-up is told each time it shows a heads-up. */
+/** What the panel is told each time its rows change. */
 export interface HeadsUpShown {
-    headsUp: OnePasswordHeadsUp;
+    /** Newest first; never empty (an empty list hides the window instead). */
+    rows: TouchIdRow[];
     /** The system's Reduce motion setting, read as it shows. */
     reduceMotion: boolean;
 }
 
 export interface HeadsUpApi {
-    /** Enter (`go`) or Escape (`stop`) on the heads-up with this id. */
-    answer(id: string, answer: HeadsUpAnswer): void;
     /** The page has loaded and listens; main re-sends what is on screen. */
     ready(): void;
+    /** The panel's content measured this tall, in points, for main to size and place the window. */
+    size(height: number): void;
+    /** The pointer is over the close button (true) or left it: only then does the window take clicks. */
+    clickable(clickable: boolean): void;
+    /** The close button: hide the panel; the requests keep waiting. */
+    close(): void;
     onShown(listener: (shown: HeadsUpShown) => void): Unsubscribe;
 }
