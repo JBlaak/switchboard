@@ -1,7 +1,8 @@
 /**
- * The Merge manager's page by status: which group each landed and not landed
- * PR goes in, the groups' order and the order within one, J/K's keys through
- * them, and a repository's not landed PRs counted by group.
+ * The Merge manager's page by status: the status each landed and not landed
+ * PR is at, its conflict flag and the section it is in, the sections' order
+ * and the order within one, J/K's keys through them, and a repository's not
+ * landed PRs counted by status.
  */
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
@@ -10,9 +11,13 @@ import {landedKey, type LandedPullRequest, type LaneStage} from '../src/domain/m
 import type {OpenPullRequest} from '../src/domain/merge-manager/not-landed';
 import {pageLanes, type PageRow} from '../src/domain/merge-manager/page';
 import {
-    landedGroup,
+    groupOfStatus,
+    landedConflict,
+    landedStatus,
+    notLandedConflict,
     notLandedCounts,
-    notLandedGroup,
+    notLandedStatusBesideConflict,
+    notLandedStatusId,
     statusGroups,
     statusKeys,
 } from '../src/domain/merge-manager/status';
@@ -48,14 +53,14 @@ function other(number: number, minutesAgo: number, stage: LaneStage): LandedPull
     return landedPr(number, minutesAgo, 'switchboard', stage, {key: landedKey(OTHER, number), repository: OTHER});
 }
 
-test('a landed PR goes in the group its stage says', () => {
+test('a landed PR is at the status its stage says, and one that will conflict is flagged where it waits', () => {
     /* Given */
     const stages: LaneStage[] = [
         {kind: 'needsYou', reason: {kind: 'changes-requested'}},
         {kind: 'needsYou', reason: {kind: 'merge-refused', reason: 'Base branch was modified'}},
         {kind: 'waiting', willConflict: true, position: null},
         {kind: 'head', step: 'checks'},
-        {kind: 'fixing', cause: 'checks'},
+        {kind: 'fixing', cause: 'conflict'},
         {kind: 'head', step: 'updating'},
         {kind: 'head', step: 'merging'},
         {kind: 'waiting', willConflict: false, position: null},
@@ -63,13 +68,15 @@ test('a landed PR goes in the group its stage says', () => {
     ];
 
     /* When */
-    const groups = stages.map((stage) => landedGroup(rowAt(stage)));
+    const rows = stages.map((stage) => rowAt(stage));
+    const statuses = rows.map(landedStatus);
+    const conflicts = rows.map(landedConflict);
 
     /* Then */
-    assert.deepEqual(groups, [
+    assert.deepEqual(statuses, [
         'needsYou',
         'needsYou',
-        'conflicts',
+        'line',
         'checks',
         'fixing',
         'merging',
@@ -77,9 +84,10 @@ test('a landed PR goes in the group its stage says', () => {
         'line',
         'line',
     ]);
+    assert.deepEqual(conflicts, [null, null, 'will', null, null, null, null, null, null]);
 });
 
-test('a not landed PR goes in the group its status says', () => {
+test('a not landed PR is at the status its review and checks say, its conflict a flag beside it', () => {
     /* Given */
     const prs = [
         open(1, 1, {reviewDecision: 'CHANGES_REQUESTED'}),
@@ -90,16 +98,45 @@ test('a not landed PR goes in the group its status says', () => {
         open(6, 1, {reviewRequested: ['ana']}),
         open(7, 1),
         open(8, 1, {isDraft: true}),
+        open(9, 1, {reviewDecision: 'APPROVED', mergeable: 'CONFLICTING'}),
+        open(10, 1, {checks: 'failure', mergeable: 'CONFLICTING'}),
     ];
 
     /* When */
-    const groups = prs.map(notLandedGroup);
+    const statuses = prs.map(notLandedStatusId);
+    const beside = prs.map(notLandedStatusBesideConflict);
+    const conflicts = prs.map(notLandedConflict);
 
     /* Then */
-    assert.deepEqual(groups, ['needsYou', 'needsYou', 'conflicts', 'checks', 'ready', 'review', 'review', 'drafts']);
+    assert.deepEqual(statuses, [
+        'needsYou',
+        'needsYou',
+        'review',
+        'checks',
+        'ready',
+        'review',
+        'review',
+        'drafts',
+        'ready',
+        'needsYou',
+    ]);
+    assert.equal(beside[2], 'noReview');
+    assert.equal(beside[8], 'ready');
+    assert.deepEqual(conflicts, [null, null, 'now', null, null, null, null, null, 'now', 'now']);
 });
 
-test('the groups come in the page order, empty ones left out, landed before not landed and newest first', () => {
+test('each status sits in its section: Needs you, Moving, Waiting, Drafts', () => {
+    /* Given */
+    const ids = ['needsYou', 'merging', 'checks', 'fixing', 'ready', 'line', 'review', 'drafts'] as const;
+
+    /* When */
+    const groups = ids.map(groupOfStatus);
+
+    /* Then */
+    assert.deepEqual(groups, ['needsYou', 'moving', 'moving', 'moving', 'waiting', 'waiting', 'waiting', 'drafts']);
+});
+
+test('the sections come in the page order, empty ones left out, by status, landed before not landed and newest first', () => {
     /* Given */
     const lanes = pageLanes(
         mergeManagerState(
@@ -108,6 +145,7 @@ test('the groups come in the page order, empty ones left out, landed before not 
                 landedPr(2, 40),
                 landedPr(3, 30, 'switchboard', {kind: 'held', reason: {kind: 'approval'}}),
                 other(4, 60, {kind: 'needsYou', reason: {kind: 'unresolved-thread'}}),
+                other(5, 20, {kind: 'fixing', cause: 'checks'}),
             ],
             new Map(),
         ),
@@ -117,6 +155,7 @@ test('the groups come in the page order, empty ones left out, landed before not 
         open(11, 1, {reviewDecision: 'APPROVED', checks: 'pending'}),
         open(12, 2, {isDraft: true}),
         open(13, 3, {reviewDecision: 'CHANGES_REQUESTED'}),
+        open(14, 4, {reviewDecision: 'APPROVED', mergeable: 'CONFLICTING'}),
     ];
 
     /* When */
@@ -127,12 +166,16 @@ test('the groups come in the page order, empty ones left out, landed before not 
         groups.map((group) => [group.id, group.items.map((item) => item.key)]),
         [
             ['needsYou', [landedKey(OTHER, 4), landedKey(REPO, 13), landedKey(REPO, 10)]],
-            ['checks', [landedKey(REPO, 1), landedKey(REPO, 11)]],
-            ['line', [landedKey(REPO, 2), landedKey(REPO, 3)]],
+            ['moving', [landedKey(REPO, 1), landedKey(REPO, 11), landedKey(OTHER, 5)]],
+            ['waiting', [landedKey(REPO, 14), landedKey(REPO, 2), landedKey(REPO, 3)]],
             ['drafts', [landedKey(REPO, 12)]],
         ],
     );
-    assert.equal(groups[0]!.prominent, true);
+    assert.deepEqual(
+        groups[1]!.items.map((item) => item.status),
+        ['checks', 'checks', 'fixing'],
+    );
+    assert.equal(groups[2]!.items[0]!.conflict, 'now');
     assert.equal(groups[3]!.folded, true);
     assert.deepEqual(
         groups[0]!.items.map((item) => item.kind),
@@ -165,7 +208,7 @@ test('nothing at all makes no groups', () => {
     assert.deepEqual(groups, []);
 });
 
-test("a repository's not landed PRs are counted by group, in the page order, whatever its case", () => {
+test("a repository's not landed PRs are counted by status, in the page order, whatever its case", () => {
     /* Given */
     const lanes = pageLanes(mergeManagerState([landedPr(1, 50)], new Map()));
     const groups = statusGroups(lanes, [

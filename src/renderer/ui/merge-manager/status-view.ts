@@ -2,16 +2,14 @@
  * What the Merge manager's page by status says in words: the clock and the
  * repository's short name, a parked flag's cloth on Coming up, a lane's facts
  * beside its track, its not landed counts, the timeline's footer, the time
- * pins under the blocks, the kind line on a status card and the repository
- * headers a compact group's rows sit under.
+ * pins under the blocks, a Moving row's reason, a row's conflict flag and
+ * the folded section the selection unfolds.
  *
  * Pure, so it is tested in node; the page draws it.
  */
-import {laneKindLabel, type PageLane, type PageRow} from '../../../domain/merge-manager/page';
-import {ordinal} from '../../../domain/merge-manager/stage-words';
+import {laneKindLabel, type PageLane} from '../../../domain/merge-manager/page';
 import {durationText, type LaneTimes, type Timeline, type TimelineFlag} from '../../../domain/merge-manager/times';
-import type {GroupCount, StatusGroup, StatusGroupId, StatusItem} from '../../../domain/merge-manager/status';
-import {sameRepository} from '../../../domain/project/repo-url';
+import type {ConflictFlag, StatusCount, StatusGroup, StatusGroupId} from '../../../domain/merge-manager/status';
 
 /** "14:02", in the local time. */
 export function clock(at: number): string {
@@ -66,9 +64,9 @@ export function laneFacts(lane: PageLane | undefined, times: LaneTimes | undefin
 }
 
 /** "1 ready to land", "2 waiting on review": a lane's not landed counts, lower-case. */
-export function countText(count: GroupCount): string {
+export function countText(count: StatusCount): string {
     const name = count.name.toLowerCase();
-    if (count.count === 1 && (count.id === 'drafts' || count.id === 'conflicts')) return `1 ${name.slice(0, -1)}`;
+    if (count.count === 1 && count.id === 'drafts') return `1 ${name.slice(0, -1)}`;
     return `${count.count} ${name}`;
 }
 
@@ -132,55 +130,63 @@ export function comingUpFooter(
     };
 }
 
-// ── The groups ──
+// ── The sections ──
 
-/** A card's kind line: "Landed · queue lane · head", "Landed · Switchboard lane · 2nd", "Not landed". */
-export function itemKind(item: StatusItem, lanes: readonly PageLane[]): string {
-    if (item.kind === 'notLanded') return 'Not landed';
-    const row: PageRow = item.row;
-    const lane = lanes.find((candidate) => sameRepository(candidate.repository, row.repository));
-    const kind = laneKindLabel(lane?.kind ?? row.lane);
-    const lower = kind === 'Queue lane' ? 'queue lane' : kind;
-    const where = row.stage.kind === 'head' ? 'head' : row.order !== null ? ordinal(row.order) : null;
-    return ['Landed', lower, where].filter((part): part is string => part !== null).join(' · ');
+/** A row's conflict flag: its words and the tooltip that says what comes of it. */
+export interface ConflictText {
+    /** "conflicts", "will conflict". */
+    readonly text: string;
+    readonly title: string;
 }
 
-/** The folded group the selection is in, which unfolds to show it; null when it is in none. */
+/** The flag after a waiting or draft row's title; null for a PR without a conflict. */
+export function conflictText(flag: ConflictFlag): ConflictText | null {
+    switch (flag) {
+        case 'now':
+            return {
+                text: 'conflicts',
+                title: 'Conflicts with its base. Once landed, a fix errand solves it at the head of its lane.',
+            };
+        case 'will':
+            return {
+                text: 'will conflict',
+                title: 'A test rebase found it will conflict with the trunk. A fix errand solves it when it reaches the head.',
+            };
+        case null:
+            return null;
+    }
+}
+
+/** A Moving row's reason: its status named in bold (`lead`), then the now sentence (`rest`). */
+export interface ReasonParts {
+    readonly lead: string;
+    readonly rest: string;
+}
+
+/**
+ * "Checks running" + "approved by ann" → lead "Checks running", rest " · approved
+ * by ann"; a now sentence that already starts with the status's name gives that
+ * start as the lead, so it is not said twice.
+ */
+export function reasonParts(statusName: string, now: string): ReasonParts {
+    if (now.toLowerCase().startsWith(statusName.toLowerCase())) {
+        return {lead: now.slice(0, statusName.length), rest: now.slice(statusName.length)};
+    }
+    return {lead: statusName, rest: ' · ' + now};
+}
+
+/**
+ * A Needs you row's reason: its now sentence without a leading "Needs you: ",
+ * which the section's name already says ("Needs you: the fix errand asked …"
+ * → "The fix errand asked …").
+ */
+export function needsYouReason(now: string): string {
+    const rest = now.replace(/^needs you:\s*/i, '');
+    return rest === now ? now : rest.charAt(0).toUpperCase() + rest.slice(1);
+}
+
+/** The folded section the selection is in, which unfolds to show it; null when it is in none. */
 export function foldedGroupOf(groups: readonly StatusGroup[], key: string | null): StatusGroupId | null {
     if (!key) return null;
     return groups.find((group) => group.folded && group.items.some((item) => item.key === key))?.id ?? null;
-}
-
-/** A repository's rows within a compact group, under its header: "switchboard · Queue lane". */
-export interface RepoRows {
-    readonly repository: string;
-    /** "switchboard". */
-    readonly name: string;
-    /** "Queue lane", "Switchboard lane"; null for a repository without a lane. */
-    readonly lane: string | null;
-    readonly items: readonly StatusItem[];
-}
-
-/** A group's items by repository, each repository where its first item stands, its items in their order. */
-export function byRepository(items: readonly StatusItem[], lanes: readonly PageLane[]): RepoRows[] {
-    const order: string[] = [];
-    const rows = new Map<string, StatusItem[]>();
-    for (const item of items) {
-        const repository = item.kind === 'lane' ? item.row.repository : item.pr.repository;
-        const list = rows.get(repository);
-        if (list) list.push(item);
-        else {
-            order.push(repository);
-            rows.set(repository, [item]);
-        }
-    }
-    return order.map((repository) => {
-        const lane = lanes.find((candidate) => sameRepository(candidate.repository, repository));
-        return {
-            repository,
-            name: repositoryName(repository),
-            lane: lane ? laneKindLabel(lane.kind) : null,
-            items: rows.get(repository) ?? [],
-        };
-    });
 }

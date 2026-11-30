@@ -341,8 +341,22 @@ test('failing checks stop at Checks whatever the review; conflicts mark Landed',
     assert.equal(station(lines[0]!, 'checks').sub, 'failing');
     assert.equal(lines[0]!.now, 'Its checks are failing');
     assert.deepEqual(marks(lines[1]!), ['done', 'done', 'done', 'conflict', 'todo', 'todo', 'todo']);
-    assert.equal(lines[1]!.now, 'Conflicts with its base');
+    assert.equal(lines[1]!.now, 'Approved and green · land it to join its lane · conflicts with its base');
     assert.equal(lines[1]!.live, null);
+});
+
+test('a conflicting PR says what else it waits on first, its checks still running live', () => {
+    /* Given */
+    const pr = open({mergeable: 'CONFLICTING', reviewDecision: 'APPROVED', checks: 'pending', approvedBy: ['ana']});
+
+    /* When */
+    const line = notLandedTimeline(pr, NOW);
+
+    /* Then */
+    assert.equal(line.now, 'Checks running · approved by @ana · conflicts with its base');
+    assert.equal(station(line, 'checks').mark, 'now');
+    assert.equal(station(line, 'landed').mark, 'conflict');
+    assert.deepEqual(line.live, {after: 'checks', timing: {actual: null, startedAt: null, expectedMs: null}});
 });
 
 test('a not landed PR never has more than one station now', () => {

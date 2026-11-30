@@ -43,7 +43,7 @@
  */
 import {MIN_ESTIMATE_MS, QUEUE_STEP_MS} from '../project/merge-queue';
 import type {BarTiming} from './progress';
-import {notLandedStatus, type OpenPullRequest} from './not-landed';
+import {notLandedStatus, notLandedStatusBesideConflict, type OpenPullRequest} from './not-landed';
 import type {PageRow} from './page';
 import {ordinal} from './stage-words';
 import {checksSince, durationText, untilText, type RowTime} from './times';
@@ -140,15 +140,18 @@ export function landedTimeline(row: PageRow, time: RowTime | undefined, runMs: n
 export function notLandedTimeline(pr: OpenPullRequest, now: number): PrTimeline {
     void now;
     const status = notLandedStatus(pr);
+    // A conflict is said after what else stands in its way, which decides its section (`status.ts`).
+    const beside = notLandedStatusBesideConflict(pr);
     const {marks, subs} = notLandedStations(pr, status);
+    if (status === 'conflicts' && beside === 'checksRunning') marks.checks = 'now';
     return {
         stations: stationsOf(marks, subs, {}),
         headParts: null,
         live:
-            status === 'checksRunning'
+            beside === 'checksRunning'
                 ? {after: 'checks', timing: {actual: null, startedAt: null, expectedMs: null}}
                 : null,
-        now: notLandedNow(pr, status),
+        now: join(notLandedNow(pr, beside), status === 'conflicts' ? 'conflicts with its base' : null),
         label: labelOf(marks),
     };
 }
