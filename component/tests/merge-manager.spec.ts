@@ -1,14 +1,14 @@
 /**
  * The Merge manager's page (#439): ⌘⇧L opens it from anywhere, the
- * terminal included, on every PR by status: a chip per group, Coming up with
- * the next hour on a timeline (parked PRs as flags on their track, the
- * repository's not landed ones counted), the groups that ask for attention
- * as cards with the PR's timeline and what is happening now, the rest as
- * compact rows, Drafts folded. J opens the side view and moves through the
- * groups top to bottom, Esc closes the side view and then goes back to the
- * session, and ⌘⇧L opens it again.
+ * terminal included, on every PR by status: Coming up with the next hour on
+ * a timeline (parked PRs as flags on their track, the repository's not
+ * landed ones counted), then four sections: Needs you and Moving with why
+ * under each title, Waiting and Drafts compact with a conflict flag, Drafts
+ * folded. J opens the side view (with the PR's timeline) and moves through
+ * the sections top to bottom, Esc closes the side view and then goes back to
+ * the session, and ⌘⇧L opens it again.
  *
- * Which group a PR is in, its timeline, the times and the flags are unit
+ * Which section a PR is in, its timeline, the times and the flags are unit
  * tested (test/merge-manager-status.test.ts, test/merge-manager-times.test.ts
  * and the like).
  */
@@ -77,7 +77,7 @@ function mergePage(page: Page) {
 
 test.use({answers: {mergeManagerPage: NO_FACTS}});
 
-test('⌘⇧L opens the Merge manager by status, J goes through the groups top to bottom, and Esc closes the side view, then the page', async ({
+test('⌘⇧L opens the Merge manager by status, J goes through the sections top to bottom, and Esc closes the side view, then the page', async ({
     page,
     api,
 }) => {
@@ -115,20 +115,15 @@ test('⌘⇧L opens the Merge manager by status, J goes through the groups top t
     /* When */
     await page.keyboard.press('Meta+Shift+KeyL');
 
-    /* Then: the header, a chip per group, Coming up and the groups */
+    /* Then: the header, Coming up and the sections */
     const manager = mergePage(page);
     await expect(manager.getByRole('heading', {name: 'Merge manager'})).toBeVisible();
     await expect(manager).toContainText('Merging on this Mac');
     await expect(manager).toContainText('3 CI runs saved this week');
-    const chips = manager.getByRole('navigation', {name: 'Groups'});
-    await expect(chips.getByRole('button')).toHaveText([
-        'Conflicts1',
-        'Checks running1',
-        'Ready to land1',
-        'In line1',
-        'Waiting on review1',
-        'Drafts1',
-    ]);
+    await expect(manager.locator('[data-group]')).toHaveCount(3);
+    expect(
+        await manager.locator('[data-group]').evaluateAll((els) => els.map((el) => el.getAttribute('data-group'))),
+    ).toEqual(['moving', 'waiting', 'drafts']);
     const comingUp = manager.getByRole('region', {name: 'Coming up'});
     await expect(comingUp).toContainText('#1320');
     await expect(comingUp).toContainText('Switchboard lane');
@@ -140,31 +135,25 @@ test('⌘⇧L opens the Merge manager by status, J goes through the groups top t
     await expect(comingUp).toContainText('1 parked');
     await expect(comingUp).toContainText('+ 3 not landed');
 
-    /* Then: a card with its pill, its kind, when it merges, its timeline and what happens now */
-    const conflicts = manager.getByRole('group', {name: 'Conflicts'});
-    const willConflict = conflicts.getByRole('option', {name: /#1320 Paginate the export/});
-    await expect(willConflict).toContainText('Landed · Switchboard lane · 2nd');
-    await expect(willConflict).toContainText(/in \d+ min/);
-    await expect(willConflict.getByRole('img')).toHaveAttribute('aria-label', /In line/);
-    await expect(willConflict).toContainText('Now');
-    await expect(manager.getByRole('group', {name: 'Checks running'}).getByRole('option')).toContainText(
-        '#1300 Stop the login redirect loop',
-    );
+    /* Then: a Moving row names its repository and says why under its title, with no timeline on the page */
+    const moving = manager.locator('[data-group="moving"]');
+    const head = moving.getByRole('option', {name: /#1300 Stop the login redirect loop/});
+    await expect(head).toContainText('api');
+    await expect(head.locator('.mm-sr-reason')).toContainText('Checks running');
+    await expect(manager.locator('.mm-list .mm-prt')).toHaveCount(0);
 
-    /* Then: a card names its repository */
-    await expect(willConflict).toContainText('api');
+    /* Then: a waiting row that will conflict carries the flag, with what comes of it */
+    const waiting = manager.locator('[data-group="waiting"]');
+    const willConflict = waiting.getByRole('option', {name: /#1320 Paginate the export/});
+    await expect(willConflict.locator('.mm-conflict')).toHaveText('will conflict');
+    await expect(willConflict.locator('.mm-conflict')).toHaveAttribute('title', /test rebase found it will conflict/);
 
-    /* Then: compact rows under their repository, each with one button and GitHub; Nudge waits in the side view */
-    const ready = manager
-        .getByRole('group', {name: 'Ready to land'})
-        .getByRole('group', {name: 'api'})
-        .getByRole('option', {name: /#1400/});
+    /* Then: compact rows, each with one button and GitHub; Nudge waits in the side view */
+    const ready = waiting.getByRole('option', {name: /#1400/});
     await expect(ready.getByRole('button', {name: 'Land it'})).toBeVisible();
     await expect(ready.getByRole('button', {name: 'Open on GitHub'})).toBeVisible();
-    const held = manager
-        .getByRole('group', {name: 'In line'})
-        .getByRole('group', {name: 'api'})
-        .getByRole('option', {name: /#1330 Rate-limit webhooks/});
+    await expect(ready.locator('.mm-conflict')).toHaveCount(0);
+    const held = waiting.getByRole('option', {name: /#1330 Rate-limit webhooks/});
     await expect(held.getByRole('button', {name: 'Open session'})).toBeVisible();
     await expect(held.getByRole('button', {name: /Nudge ana/})).toHaveCount(0);
 
@@ -177,37 +166,40 @@ test('⌘⇧L opens the Merge manager by status, J goes through the groups top t
     /* When */
     await page.keyboard.press('j');
 
-    /* Then: the side view opens on the top group's PR */
-    await expect(manager.getByRole('complementary')).toContainText('#1320 Paginate the export');
-    await expect(manager.getByRole('complementary')).toContainText('Expected to merge');
+    /* Then: the side view opens on the top section's PR, with its timeline */
+    const side = manager.getByRole('complementary');
+    await expect(side).toContainText('#1300 Stop the login redirect loop');
+    await expect(side.getByRole('button', {name: /Open session/})).toBeVisible();
+    await expect(side.locator('.mm-prt')).toHaveAttribute('aria-label', /Head now/);
 
     /* When */
     await page.keyboard.press('j');
 
-    /* Then: the head */
-    await expect(manager.getByRole('complementary')).toContainText('#1300 Stop the login redirect loop');
-    await expect(manager.getByRole('complementary').getByRole('button', {name: /Open session/})).toBeVisible();
+    /* Then: the ready one, not landed, with its timeline */
+    await expect(side).toContainText('#1400 Cache the avatars');
+    await expect(side).toContainText('If you land it now');
+    await expect(side.locator('.mm-prt')).toHaveCount(1);
 
     /* When */
     await page.keyboard.press('j');
 
-    /* Then: the ready one, not landed */
-    await expect(manager.getByRole('complementary')).toContainText('#1400 Cache the avatars');
-    await expect(manager.getByRole('complementary')).toContainText('If you land it now');
+    /* Then: the one that will conflict */
+    await expect(side).toContainText('#1320 Paginate the export');
+    await expect(side).toContainText('Expected to merge');
 
     /* When */
     await page.keyboard.press('j');
 
     /* Then: the held one, with Nudge */
-    await expect(manager.getByRole('complementary')).toContainText('#1330 Rate-limit webhooks');
-    await expect(manager.getByRole('complementary').getByRole('button', {name: /Nudge ana/})).toBeVisible();
+    await expect(side).toContainText('#1330 Rate-limit webhooks');
+    await expect(side.getByRole('button', {name: /Nudge ana/})).toBeVisible();
 
     /* When */
     await page.keyboard.press('j');
     await page.keyboard.press('j');
 
-    /* Then: on the draft, its folded group shows it */
-    await expect(manager.getByRole('complementary')).toContainText('#1410 Try a new header');
+    /* Then: on the draft, its folded section shows it */
+    await expect(side).toContainText('#1410 Try a new header');
     await expect(drafts.getByRole('option', {name: /#1410 Try a new header/})).toBeVisible();
 
     /* When */
@@ -232,7 +224,7 @@ test('⌘⇧L opens the Merge manager by status, J goes through the groups top t
     await expect(mergePage(page).getByRole('complementary')).toContainText('#1410 Try a new header');
 });
 
-test('parked PRs stand as one flag on their track, which selects the first of them, and a card offers its actions', async ({
+test('parked PRs stand as one flag on their track, which selects the first of them, and the rows say why', async ({
     page,
     api,
 }) => {
@@ -259,17 +251,19 @@ test('parked PRs stand as one flag on their track, which selects the first of th
     const flag = manager.getByRole('region', {name: 'Coming up'}).getByRole('button', {name: '! 2'});
     await expect(flag).toHaveAttribute('title', /#1340.*#1350/);
     const needsYou = manager.getByRole('group', {name: 'Needs you'}).getByRole('option', {name: /#1340/});
-    await expect(needsYou.getByRole('button', {name: /Try again/})).toBeVisible();
-    await expect(needsYou.getByRole('button', {name: /Unland/})).toBeVisible();
-    await expect(needsYou.getByRole('button', {name: /GitHub/})).toBeVisible();
-    await expect(manager.getByRole('group', {name: 'Fixing'})).toContainText('#1350 Trim the logs');
-    await expect(manager.getByRole('group', {name: 'Merging'})).toContainText('#1300 Stop the login redirect loop');
+    await expect(needsYou.locator('.mm-sr-reason')).not.toBeEmpty();
+    await expect(needsYou.getByRole('button', {name: 'Open on GitHub'})).toBeVisible();
+    await expect(needsYou.getByRole('button', {name: /Try again/})).toHaveCount(0);
+    const moving = manager.getByRole('group', {name: 'Moving'});
+    await expect(moving.getByRole('option')).toHaveText([/#1300 Stop the login redirect loop/, /#1350 Trim the logs/]);
+    await expect(moving.getByRole('option', {name: /#1350/}).locator('.mm-sr-reason b')).toHaveText('Fixing');
 
     /* When */
     await flag.click();
 
-    /* Then */
+    /* Then: its side view has the rest of its actions */
     await expect(manager.getByRole('complementary')).toContainText('#1340 Retry the upload');
+    await expect(manager.getByRole('complementary').getByRole('button', {name: /Try again/})).toBeVisible();
     await expect(needsYou).toHaveAttribute('aria-selected', 'true');
 });
 
@@ -317,8 +311,12 @@ test('Coming up lines its blocks and flags up with now, and keeps a time pin nea
     expect(pin.x).toBeGreaterThanOrEqual(now.x - 0.5);
 });
 
-test('a chip scrolls to its group, and Show unfolds Drafts and Hide folds it again', async ({page, api}) => {
-    /* Given: nothing landed, two open PRs: one in review and a draft */
+test('a count on Coming up scrolls to its section, and Show unfolds Drafts and Hide folds it again', async ({
+    page,
+    api,
+}) => {
+    /* Given: a head running its checks, and two open PRs: one in review and a draft */
+    api.answer('mergeManagerPage', {...NO_FACTS, runMs: {[REPO]: 11 * 60_000}});
     api.answer('mergeManagerNotLanded', {
         pullRequests: [
             openPr(1420, 'Log slow queries', 3, {reviewDecision: 'REVIEW_REQUIRED', reviewRequested: ['bo']}),
@@ -327,18 +325,22 @@ test('a chip scrolls to its group, and Show unfolds Drafts and Hide folds it aga
         fetchedAt: FIXTURE_NOW,
         failed: false,
     });
+    await api.emit(
+        'onMergeManagerChanged',
+        mergeManagerState(
+            [landedPr(1300, 'Stop the login redirect loop', 50, {kind: 'head', step: 'checks'})],
+            new Map(),
+        ),
+    );
     await openSession(page, api, LABEL.loginFix, S.loginFix);
     await page.keyboard.press('Meta+Shift+KeyL');
     const manager = mergePage(page);
     const drafts = manager.getByRole('group', {name: 'Drafts'});
 
     /* When */
-    await manager
-        .getByRole('navigation', {name: 'Groups'})
-        .getByRole('button', {name: /Drafts/})
-        .click();
+    await manager.getByRole('region', {name: 'Coming up'}).getByRole('button', {name: '1 draft'}).click();
 
-    /* Then: the chip unfolds the group it goes to */
+    /* Then: the count unfolds the section it goes to */
     await expect(drafts.getByRole('option', {name: /#1410 Try a new header/})).toBeInViewport();
 
     /* When */
@@ -352,7 +354,7 @@ test('a chip scrolls to its group, and Show unfolds Drafts and Hide folds it aga
 
     /* Then */
     await expect(drafts.getByRole('option', {name: /#1410/})).toBeVisible();
-    await expect(manager.getByRole('group', {name: 'Waiting on review'})).toContainText('#1420 Log slow queries');
+    await expect(manager.locator('[data-group="waiting"]')).toContainText('#1420 Log slow queries');
 });
 
 test('with nothing landed the page shows the Merge manager large and how to land a pull request', async ({

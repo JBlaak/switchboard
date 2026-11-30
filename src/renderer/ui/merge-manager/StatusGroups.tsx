@@ -1,37 +1,44 @@
 /**
- * The Merge manager's page by status (`statusGroups`): a chip per group with
- * anything in it, and each group under its tone dot, name, count and blurb.
+ * The Merge manager's page by status (`statusGroups`): each section with
+ * anything in it as one panel, its band on top (a tile in the section's tone
+ * with its glyph, its name, count and blurb, and Show N / Hide for Drafts),
+ * its PRs as rows under it.
  *
- * A prominent group draws each PR as a card: its repository's mark and name,
- * its number and title, its pill and when it merges on one line; its whole
- * timeline; then what is happening now, what kind it is ("Landed · queue lane
- * · head", "Not landed") and its actions. The others draw compact rows in one
- * panel, under a header per repository (its mark, name and lane): the title
- * with the now sentence under it, the pill, when it merges, and one button
- * with GitHub beside it; the rest of a row's actions are in its side view.
- * Cards share their columns, and so do rows, so they line up down the page.
- * Drafts starts folded.
+ * Every row stands on the same four columns, so they line up down the page:
+ * the repository's mark and name, the text, when it merges or its pill, and
+ * its actions (one main button and GitHub; the rest are in its side view).
+ * A Needs you or Moving row says why under its title (the timeline's now
+ * sentence: in its status's tone for Needs you, muted with its status named
+ * for Moving), a Moving one with a thin bar for the stretch that runs now.
+ * A Waiting or Drafts row is one compact line: its title, a red flag when it
+ * conflicts or will, and its pill. The PR's whole timeline is in its side
+ * view.
  *
- * A click on a card or row selects it and opens its side view (`onSelect`);
- * its buttons do their own thing and leave the selection be.
+ * A click on a row selects it and opens its side view (`onSelect`); its
+ * buttons do their own thing and leave the selection be.
  */
 import type {JSX, MouseEvent} from 'react';
-import {rowActions, type PageLane, type PageRow} from '../../../domain/merge-manager/page';
+import {rowActions} from '../../../domain/merge-manager/page';
 import {canLand, notLandedStatus} from '../../../domain/merge-manager/not-landed';
 import {untilText, type RowTime} from '../../../domain/merge-manager/times';
 import type {PrTimeline} from '../../../domain/merge-manager/pr-timeline';
-import type {StatusGroup, StatusGroupId, StatusItem} from '../../../domain/merge-manager/status';
+import {
+    notLandedStatusBesideConflict,
+    statusInfo,
+    type StatusGroup,
+    type StatusGroupId,
+    type StatusItem,
+} from '../../../domain/merge-manager/status';
 import type {LandAction} from '../../state/merge-manager-slice';
 import {NotLandedLandIt, NotLandedPill} from './NotLandedRow';
-import {PrTimelineView} from './PrTimelineView';
 import {StagePill} from './StagePill';
+import {TimedBar} from './TimedBar';
 import {RepoMark} from '../shared/RepoMark';
-import {byRepository, expectedClock, itemKind, repositoryName} from './status-view';
-import {nudgeFromPage, openRowOnGitHub, openRowSession, tryAgainFromPage, unlandFromPage} from './page-actions';
+import {conflictText, expectedClock, reasonParts, repositoryName} from './status-view';
+import {openRowOnGitHub, openRowSession} from './page-actions';
 
-/** What a group's items need besides themselves: their timelines and expected merges, the selection and the lands under way. */
+/** What a section's rows need besides themselves: their timelines and expected merges, the selection and the lands under way. */
 export interface ItemContext {
-    readonly lanes: readonly PageLane[];
     readonly timelineOf: (item: StatusItem) => PrTimeline;
     readonly timeOf: (item: StatusItem) => RowTime | undefined;
     readonly selected: string | null;
@@ -39,31 +46,8 @@ export interface ItemContext {
     readonly onSelect: (key: string) => void;
 }
 
-/** A chip per group: its name and count, the prominent ones larger and in their tone. */
-export function StatusChips({
-    groups,
-    onGo,
-}: {
-    groups: readonly StatusGroup[];
-    onGo: (id: StatusGroupId) => void;
-}): JSX.Element | null {
-    if (groups.length === 0) return null;
-    return (
-        <nav className="mm-chips" aria-label="Groups">
-            {groups.map((group) => (
-                <button
-                    key={group.id}
-                    type="button"
-                    className={'mm-chip is-tone-' + group.tone + (group.prominent ? ' is-prominent' : '')}
-                    onClick={() => onGo(group.id)}>
-                    <i aria-hidden="true" />
-                    {group.name}
-                    <b>{group.items.length}</b>
-                </button>
-            ))}
-        </nav>
-    );
-}
+/** The sections whose rows say why under their title; the others are compact. */
+const REASONED: ReadonlySet<StatusGroupId> = new Set(['needsYou', 'moving']);
 
 export function StatusGroupSection({
     group,
@@ -72,179 +56,205 @@ export function StatusGroupSection({
     context,
 }: {
     group: StatusGroup;
-    /** Its items show: always, but for a folded group once unfolded. */
+    /** Its rows show: always, but for a folded section once unfolded. */
     open: boolean;
-    /** Show or Hide, for a group that starts folded. */
+    /** Show or Hide, for a section that starts folded. */
     onFold: () => void;
     context: ItemContext;
 }): JSX.Element {
     const count = group.items.length;
     return (
         <section
-            className={'mm-group is-tone-' + group.tone + (group.prominent ? ' is-prominent' : '')}
+            className={'mm-sec is-tone-' + group.tone + ' is-' + group.id}
             role="group"
             aria-label={group.name}
             data-group={group.id}>
-            <div className="mm-group-head">
-                <i aria-hidden="true" />
+            <div className="mm-band">
+                <span className="mm-band-tile" aria-hidden="true">
+                    <BandGlyph id={group.id} />
+                </span>
                 <h2>{group.name}</h2>
-                <span className="mm-group-count">{count}</span>
-                <span className="mm-group-blurb">{group.blurb}</span>
+                <span className="mm-band-count">{count}</span>
+                <span className="mm-band-blurb">{group.blurb}</span>
                 {group.folded && (
-                    <button type="button" className="sw-btn sw-btn-small mm-group-fold" onClick={onFold}>
+                    <button type="button" className="sw-btn sw-btn-small mm-band-fold" onClick={onFold}>
                         {open ? 'Hide' : `Show ${count}`}
                     </button>
                 )}
             </div>
             {open &&
-                (group.prominent ? (
-                    <div className="mm-group-cards">
-                        {group.items.map((item) => (
-                            <StatusCard key={item.key} item={item} group={group} context={context} />
-                        ))}
-                    </div>
-                ) : (
-                    <div className="mm-card mm-group-rows">
-                        {byRepository(group.items, context.lanes).map((repo) => (
-                            <div key={repo.repository} role="group" aria-label={repo.name} className="mm-repo">
-                                <div className="mm-repo-head" title={repo.repository}>
-                                    <RepoMark name={repo.repository} />
-                                    <span className="mm-repo-name">{repo.name}</span>
-                                    {repo.lane && <span className="mm-repo-lane">{repo.lane}</span>}
-                                </div>
-                                {repo.items.map((item) => (
-                                    <StatusRow key={item.key} item={item} group={group} context={context} />
-                                ))}
-                            </div>
-                        ))}
-                    </div>
+                group.items.map((item) => (
+                    <StatusRow
+                        key={item.key}
+                        item={item}
+                        reasoned={REASONED.has(group.id)}
+                        moving={group.id === 'moving'}
+                        context={context}
+                    />
                 ))}
         </section>
     );
 }
 
-function StatusCard({item, group, context}: {item: StatusItem; group: StatusGroup; context: ItemContext}): JSX.Element {
-    const timeline = context.timelineOf(item);
-    const time = context.timeOf(item);
-    const selected = context.selected === item.key;
-    const {number, title, repository} = item.kind === 'lane' ? item.row : item.pr;
+/** The band's glyph: "!" for Needs you, a spinning arc for Moving, three lines for the rest. */
+function BandGlyph({id}: {id: StatusGroupId}): JSX.Element {
     return (
-        <div
-            role="option"
-            aria-selected={selected}
-            data-merge-key={item.key}
-            className={'mm-sc' + (selected ? ' is-selected' : '')}
-            onClick={() => context.onSelect(item.key)}>
-            <div className="mm-sc-top">
-                <span className="mm-sc-repo" title={repository}>
-                    <RepoMark name={repository} />
-                    <span>{repositoryName(repository)}</span>
-                </span>
-                <span className="mm-sc-title">
-                    <span className="mm-row-number">#{number}</span> {title}
-                </span>
-                <span className="mm-sc-pill">
-                    <Pill item={item} />
-                </span>
-                <span className={'mm-sc-eta' + (time?.rough ? ' is-rough' : '')}>
-                    {time && (
-                        <>
-                            <b>{expectedClock(time)}</b> {untilText(time)}
-                        </>
-                    )}
-                </span>
-            </div>
-            <PrTimelineView timeline={timeline} tone={group.tone} seenKey={item.key} />
-            <div className="mm-sc-foot">
-                <p className="mm-sc-now">
-                    <b>Now</b> {timeline.now}
-                </p>
-                <span className="mm-sc-kind">{itemKind(item, context.lanes)}</span>
-                <Actions item={item} busy={context.busy[item.key] === 'land'} />
-            </div>
-        </div>
+        <svg
+            width="14"
+            height="14"
+            viewBox="0 0 24 24"
+            fill="none"
+            stroke="currentColor"
+            strokeWidth="3"
+            strokeLinecap="round">
+            {id === 'needsYou' ? (
+                <path d="M12 5v9M12 19h.01" />
+            ) : id === 'moving' ? (
+                <path d="M12 4a8 8 0 1 1-8 8" />
+            ) : (
+                <path d="M5 7h14M5 12h14M5 17h9" />
+            )}
+        </svg>
     );
 }
 
-function StatusRow({item, group, context}: {item: StatusItem; group: StatusGroup; context: ItemContext}): JSX.Element {
-    const timeline = context.timelineOf(item);
-    const time = context.timeOf(item);
+function StatusRow({
+    item,
+    reasoned,
+    moving,
+    context,
+}: {
+    item: StatusItem;
+    /** Says why under its title (Needs you, Moving); compact otherwise. */
+    reasoned: boolean;
+    /** Its reason muted with its status named, and the live stretch's bar (Moving). */
+    moving: boolean;
+    context: ItemContext;
+}): JSX.Element {
     const selected = context.selected === item.key;
-    const {number, title} = item.kind === 'lane' ? item.row : item.pr;
+    const status = statusInfo(item.status);
+    const {number, title, repository} = item.kind === 'lane' ? item.row : item.pr;
     const draft = item.kind === 'notLanded' && item.pr.isDraft;
     return (
         <div
             role="option"
             aria-selected={selected}
             data-merge-key={item.key}
-            data-tone={group.tone}
-            className={'mm-sr' + (selected ? ' is-selected' : '') + (draft ? ' is-draft' : '')}
+            className={
+                'mm-sr is-tone-' +
+                status.tone +
+                (reasoned ? ' is-reasoned' : ' is-compact') +
+                (selected ? ' is-selected' : '') +
+                (draft ? ' is-draft' : '')
+            }
             onClick={() => context.onSelect(item.key)}>
-            <span className="mm-row-text">
-                <span className="mm-row-title">
-                    <span className="mm-row-number">#{number}</span> {title}
+            <span className="mm-sr-repo" title={repository}>
+                <RepoMark name={repository} size="small" />
+                <span>{repositoryName(repository)}</span>
+            </span>
+            {reasoned ? (
+                <ReasonedText item={item} moving={moving} context={context} statusName={status.name} />
+            ) : (
+                <span className="mm-sr-text">
+                    <span className="mm-sr-title">
+                        <span className="mm-row-number">#{number}</span> <span className="mm-sr-words">{title}</span>
+                        <ConflictChip item={item} />
+                    </span>
                 </span>
-                <span className="mm-row-meta">{timeline.now}</span>
-            </span>
-            <span className="mm-sr-pill">
-                <Pill item={item} />
-            </span>
-            <span className={'mm-sr-eta' + (time?.rough ? ' is-rough' : '')} title={time ? untilText(time) : undefined}>
-                {time ? expectedClock(time) : ''}
-            </span>
+            )}
+            {reasoned ? (
+                <Eta time={context.timeOf(item)} />
+            ) : (
+                <span className="mm-sr-pill">
+                    <Pill item={item} />
+                </span>
+            )}
             <RowActions item={item} busy={context.busy[item.key] === 'land'} />
         </div>
     );
 }
 
-function Pill({item}: {item: StatusItem}): JSX.Element {
-    return item.kind === 'lane' ? <StagePill row={item.row} /> : <NotLandedPill status={notLandedStatus(item.pr)} />;
-}
-
-/** A button on a card or row: does its thing without selecting it. */
-function Act({
-    label,
-    letter,
-    compact = false,
-    ghost,
-    onClick,
+/** A Needs you or Moving row's text: its title, why under it, and (Moving) the live stretch's bar. */
+function ReasonedText({
+    item,
+    moving,
+    context,
+    statusName,
 }: {
-    label: string;
-    letter: string;
-    /** A row's: the key in its tooltip, not beside it. */
-    compact?: boolean;
-    ghost?: boolean;
-    onClick: () => void;
+    item: StatusItem;
+    moving: boolean;
+    context: ItemContext;
+    statusName: string;
 }): JSX.Element {
+    const timeline = context.timelineOf(item);
+    const {number, title} = item.kind === 'lane' ? item.row : item.pr;
+    const reason = reasonParts(statusName, timeline.now);
     return (
-        <button
-            type="button"
-            className={'sw-btn sw-btn-small' + (ghost ? ' is-ghost' : '')}
-            title={compact ? `${label} (${letter})` : undefined}
-            onClick={(e: MouseEvent) => {
-                e.stopPropagation();
-                onClick();
-            }}>
-            {label}
-            {!compact && <kbd className="sw-kbd">{letter}</kbd>}
-        </button>
+        <span className="mm-sr-text">
+            <span className="mm-sr-title">
+                <span className="mm-row-number">#{number}</span> <span className="mm-sr-words">{title}</span>
+            </span>
+            {moving ? (
+                <span className="mm-sr-reason">
+                    <b>{reason.lead}</b>
+                    {reason.rest}
+                </span>
+            ) : (
+                <span className="mm-sr-reason">{timeline.now}</span>
+            )}
+            {moving && timeline.live && (
+                <TimedBar
+                    className="mm-sr-bar"
+                    timing={timeline.live.timing}
+                    seenKey={`${item.key}|${timeline.live.after}`}
+                />
+            )}
+        </span>
     );
 }
 
-function Actions({item, busy}: {item: StatusItem; busy: boolean}): JSX.Element {
-    if (item.kind === 'notLanded') {
-        const {pr} = item;
-        return (
-            <span className="mm-acts">
-                {canLand(pr) && <NotLandedLandIt pr={pr} primary={notLandedStatus(pr) === 'ready'} busy={busy} />}
-                <Act label="GitHub" letter="O" ghost onClick={() => openRowOnGitHub(pr)} />
-            </span>
-        );
-    }
-    return <LandedActions row={item.row} />;
+/** When it merges, "~14:52", with how long until in its tooltip; empty when it has no time. */
+function Eta({time}: {time: RowTime | undefined}): JSX.Element {
+    return (
+        <span className={'mm-sr-eta' + (time?.rough ? ' is-rough' : '')} title={time ? untilText(time) : undefined}>
+            {time ? expectedClock(time) : ''}
+        </span>
+    );
 }
 
-/** A compact row's actions: its one main button, and GitHub as an icon; the rest are in its side view. */
+/** The red flag after a compact row's title: it conflicts with its base now, or will with the trunk. */
+function ConflictChip({item}: {item: StatusItem}): JSX.Element | null {
+    const flag = conflictText(item.conflict);
+    if (!flag) return null;
+    return (
+        <span className="mm-conflict" title={flag.title}>
+            <svg
+                width="11"
+                height="11"
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="2.5"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+                aria-hidden="true">
+                <path d="M3 12h6M15 12h6M7 8l4 4-4 4M17 8l-4 4 4 4" />
+            </svg>
+            {flag.text}
+        </span>
+    );
+}
+
+/** A compact row's pill: a landed PR's stage, a not landed PR's status beside its conflict (the flag says that). */
+function Pill({item}: {item: StatusItem}): JSX.Element {
+    return item.kind === 'lane' ? (
+        <StagePill row={item.row} />
+    ) : (
+        <NotLandedPill status={notLandedStatusBesideConflict(item.pr)} />
+    );
+}
+
+/** A row's actions: its one main button, and GitHub as an icon; the rest are in its side view. */
 function RowActions({item, busy}: {item: StatusItem; busy: boolean}): JSX.Element {
     const github = item.kind === 'lane' ? item.row : item.pr;
     let main: JSX.Element | null = null;
@@ -253,8 +263,19 @@ function RowActions({item, busy}: {item: StatusItem; busy: boolean}): JSX.Elemen
             main = <NotLandedLandIt pr={item.pr} primary={notLandedStatus(item.pr) === 'ready'} busy={busy} />;
     } else {
         const {row} = item;
-        const open = rowActions(row).open.kind === 'errand' ? 'Open errand' : 'Open session';
-        main = <Act label={open} letter="↵" compact onClick={() => void openRowSession(row)} />;
+        const label = rowActions(row).open.kind === 'errand' ? 'Open errand' : 'Open session';
+        main = (
+            <button
+                type="button"
+                className="sw-btn sw-btn-small"
+                title={`${label} (↵)`}
+                onClick={(e: MouseEvent) => {
+                    e.stopPropagation();
+                    void openRowSession(row);
+                }}>
+                {label}
+            </button>
+        );
     }
     return (
         <span className="mm-acts mm-sr-acts">
@@ -279,31 +300,6 @@ function RowActions({item, busy}: {item: StatusItem; busy: boolean}): JSX.Elemen
                     <path d="M14 3h7v7M10 14 21 3M19 14v5a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2h5" />
                 </svg>
             </button>
-        </span>
-    );
-}
-
-function LandedActions({row}: {row: PageRow}): JSX.Element {
-    const offers = rowActions(row);
-    return (
-        <span className="mm-acts">
-            <Act
-                label={offers.open.kind === 'errand' ? 'Open errand' : 'Open session'}
-                letter="↵"
-
-                onClick={() => void openRowSession(row)}
-            />
-            {offers.tryAgain && <Act label="Try again" letter="T" onClick={() => void tryAgainFromPage(row)} />}
-            {offers.nudge && (
-                <Act
-                    label={`Nudge ${offers.nudge}`}
-                    letter="N"
-
-                    onClick={() => void nudgeFromPage(row)}
-                />
-            )}
-            {offers.unland && <Act label="Unland" letter="U" ghost onClick={() => void unlandFromPage(row)} />}
-            <Act label="GitHub" letter="O" ghost onClick={() => openRowOnGitHub(row)} />
         </span>
     );
 }

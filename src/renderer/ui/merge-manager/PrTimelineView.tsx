@@ -1,12 +1,12 @@
 /**
- * A PR's own timeline on the Merge manager's page (`PrTimeline`): the seven
+ * A PR's own timeline in its Merge manager side view (`PrTimeline`): the seven
  * stations in a row, each a dot with the line to the next, its label and
  * sub under it and how long the stretch took over the line. While it is at
  * the head the line to Merged splits into the head's three steps, their
  * labels over them. The stretch that runs now is a `TimedBar`: it fills
  * toward its expected time and slides once it runs past it.
  *
- * Marks: done grey and filled, now in the group's tone with a soft ring,
+ * Marks: done grey and filled, now in its status's tone with a soft ring,
  * stopped orange "!", conflict red "!", fixing yellow "↻", held hollow "‖",
  * todo hollow, its line dashed.
  */
@@ -29,7 +29,7 @@ export function PrTimelineView({
     seenKey,
 }: {
     timeline: PrTimeline;
-    /** The group's tone, which the now mark is drawn in. */
+    /** Its status's tone, which the now mark is drawn in. */
     tone: StatusTone;
     /** The PR's key: what the live bar times from when the read gives no start. */
     seenKey: string;

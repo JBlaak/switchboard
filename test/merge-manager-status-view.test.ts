@@ -1,9 +1,8 @@
 /**
  * What the Merge manager's page by status says in words (`status-view`): a
  * parked flag's cloth, a lane's facts beside its track, the counts, the time
- * pins under the blocks, Coming up's footer, a card's kind line and the
- * folded group the selection unfolds, and the repository headers a compact
- * group's rows sit under.
+ * pins under the blocks, Coming up's footer, a Moving row's reason, a row's
+ * conflict flag and the folded section the selection unfolds.
  */
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
@@ -15,13 +14,13 @@ import type {OpenPullRequest} from '../src/domain/merge-manager/not-landed';
 import {
     clock,
     comingUpFooter,
+    conflictText,
     countText,
     expectedClock,
     flagText,
     foldedGroupOf,
-    itemKind,
     laneFacts,
-    byRepository,
+    reasonParts,
     timePins,
 } from '../src/renderer/ui/merge-manager/status-view';
 import {HEAD, MIN, NOW, REPO, landedPr} from './support/merge-manager-fixtures';
@@ -97,16 +96,16 @@ test('a count reads lower-case', () => {
     assert.equal(text, '2 ready to land');
 });
 
-test('one draft or one conflict reads singular', () => {
+test('one draft reads singular', () => {
     /* Given */
     const drafts = {id: 'drafts' as const, name: 'Drafts', count: 1};
-    const conflicts = {id: 'conflicts' as const, name: 'Conflicts', count: 1};
+    const line = {id: 'line' as const, name: 'In line', count: 1};
 
     /* When */
-    const texts = [countText(drafts), countText(conflicts), countText({...drafts, count: 2})];
+    const texts = [countText(drafts), countText({...drafts, count: 2}), countText(line)];
 
     /* Then */
-    assert.deepEqual(texts, ['1 draft', '1 conflict', '2 drafts']);
+    assert.deepEqual(texts, ['1 draft', '2 drafts', '1 in line']);
 });
 
 test('pins stand at their blocks’ ends, rough ones with ≈, and one too close to the last is left out', () => {
@@ -163,20 +162,34 @@ test("Coming up's footer: how many landed with the next and the last merge, how 
     });
 });
 
-test("a card's kind says landed, its lane's kind and where it is, or not landed", () => {
+test("a Moving row's reason names its status first, and does not say it twice", () => {
     /* Given */
-    const state = mergeManagerState([landedPr(1, 30, 'switchboard', HEAD), landedPr(2, 20, 'switchboard')], new Map());
-    const lanes = pageLanes(state);
-    const groups = statusGroups(lanes, [draft(9)]);
-    const items = groups.flatMap((group) => group.items);
+    const apart = ['Merging', 'Being updated on the trunk at the head'] as const;
+    const leading = ['Checks running', 'Checks running · approved by ann'] as const;
 
     /* When */
-    const kinds = Object.fromEntries(items.map((item) => [item.key, itemKind(item, lanes)]));
+    const parts = [reasonParts(...apart), reasonParts(...leading)];
 
     /* Then */
-    assert.equal(kinds[lanes[0]!.rows[0]!.key], 'Landed · Switchboard lane · head');
-    assert.equal(kinds[lanes[0]!.rows[1]!.key], 'Landed · Switchboard lane · 2nd');
-    assert.equal(kinds[`${REPO}#9`], 'Not landed');
+    assert.deepEqual(parts, [
+        {lead: 'Merging', rest: ' · Being updated on the trunk at the head'},
+        {lead: 'Checks running', rest: ' · approved by ann'},
+    ]);
+});
+
+test('a conflict flag says it conflicts now or will, with what comes of it; none says nothing', () => {
+    /* Given */
+    const flags = ['now', 'will', null] as const;
+
+    /* When */
+    const texts = flags.map(conflictText);
+
+    /* Then */
+    assert.equal(texts[0]!.text, 'conflicts');
+    assert.match(texts[0]!.title, /^Conflicts with its base\. Once landed, a fix errand solves it/);
+    assert.equal(texts[1]!.text, 'will conflict');
+    assert.match(texts[1]!.title, /^A test rebase found it will conflict with the trunk\./);
+    assert.equal(texts[2], null);
 });
 
 test('the selection on a draft unfolds Drafts; elsewhere or none unfolds nothing', () => {
@@ -191,24 +204,4 @@ test('the selection on a draft unfolds Drafts; elsewhere or none unfolds nothing
     assert.equal(onDraft, 'drafts');
     assert.equal(foldedGroupOf(groups, lanes[0]!.rows[0]!.key), null);
     assert.equal(foldedGroupOf(groups, null), null);
-});
-
-test("a compact group's rows sit under their repository, in the order the group has them", () => {
-    /* Given: two drafts in the lane's repository around one elsewhere */
-    const lanes = pageLanes(mergeManagerState([landedPr(1, 30, 'queue', HEAD)], new Map()));
-    const items = statusGroups(lanes, [draft(9), {...draft(4), repository: 'movelab/patch'}, draft(7)]).find(
-        (group) => group.id === 'drafts',
-    )!.items;
-
-    /* When */
-    const repos = byRepository(items, lanes);
-
-    /* Then */
-    assert.deepEqual(
-        repos.map((repo) => [repo.name, repo.lane, repo.items.map((item) => item.key)]),
-        [
-            ['connect', 'Queue lane', [`${REPO}#9`, `${REPO}#7`]],
-            ['patch', null, ['movelab/patch#4']],
-        ],
-    );
 });

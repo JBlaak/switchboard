@@ -205,7 +205,9 @@ export function NotLandedPage(): JSX.Element {
                         </p>
                     )}
                 </div>
-                {selectedPr && <NotLandedDetail pr={selectedPr} busy={busy[notLandedKey(selectedPr)] === 'land'} />}
+                {selectedPr && (
+                    <NotLandedDetail pr={selectedPr} busy={busy[notLandedKey(selectedPr)] === 'land'} now={now} />
+                )}
             </div>
 
             <footer className="tk-keys" aria-label="Keys">
