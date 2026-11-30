@@ -318,11 +318,13 @@ test("settings and tools point at the agent's own server, as a local launch's do
     const tools = h.forwarder.toolsFor('launch/1');
 
     /* Then */
-    // The same hooks, but without the 1Password heads-up: only the Mac has its pop-up.
+    // The same hooks, but without the Bash ones: only the Mac has the Touch ID panel.
     const localSettings = JSON.parse(questions.settingsFor('launch/1')!);
     localSettings.hooks.PreToolUse = localSettings.hooks.PreToolUse.filter(
         (entry: {matcher: string}) => entry.matcher !== 'Bash',
     );
+    delete localSettings.hooks.PostToolUse;
+    delete localSettings.hooks.PostToolUseFailure;
     assert.deepEqual(JSON.parse(settings!), localSettings);
     // The same server, but without `show_page` or `land`: the agent does not forward their calls to the Mac yet.
     const local = archive.launchFor('launch/1');

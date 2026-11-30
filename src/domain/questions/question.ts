@@ -15,7 +15,6 @@
  * in; and SubagentStart and SubagentStop, which say a research agent began or
  * finished. None is held: the server answers them at once.
  */
-import {ONEPASSWORD_HOOK_STATUS, ONEPASSWORD_HOOK_TIMEOUT_SECONDS} from '../onepassword/heads-up';
 
 /** One choice on a question. */
 export interface QuestionOption {
@@ -237,11 +236,11 @@ export interface QuestionHookUrls {
     /** A subagent starting or stopping, for the grilling card's "agents running". */
     subagent: string;
     /**
-     * Bash calls, held for the 1Password heads-up when they will reach it
-     * (`domain/onepassword/heads-up.ts`). Only the Mac has the pop-up, so a
-     * VM's agent leaves it out.
+     * Each Bash call as it starts and ends, for the Touch ID panel's "why"
+     * (`domain/onepassword/touch-id.ts`), answered at once. Only the Mac has
+     * the panel, so a VM's agent leaves it out.
      */
-    onePassword?: string;
+    bash?: string;
 }
 
 /**
@@ -251,14 +250,17 @@ export interface QuestionHookUrls {
  * `urls.ask` with the token header, a `statusMessage` of QUESTION_HOOK_STATUS
  * and a `timeout` of QUESTION_HOOK_TIMEOUT_SECONDS; Stop and UserPromptSubmit
  * hooks posting to `urls.stop` and `urls.prompt`, and SubagentStart and
- * SubagentStop hooks both posting to `urls.subagent`, all quietly and briefly. With `urls.onePassword`, a second PreToolUse hook matched to Bash
- * posts there, with ONEPASSWORD_HOOK_STATUS and ONEPASSWORD_HOOK_TIMEOUT_SECONDS;
- * the server answers a call that will not reach 1Password at once. Hooks merge
+ * SubagentStop hooks both posting to `urls.subagent`, all quietly and briefly. With `urls.bash`, PreToolUse, PostToolUse and
+ * PostToolUseFailure hooks matched to Bash post there, quietly and briefly too:
+ * the server answers them at once. Hooks merge
  * with the user's own settings rather than replacing them.
  */
 export function questionHookSettings(urls: QuestionHookUrls, token: string): string {
     const headers = {[QUESTION_HOOK_TOKEN_HEADER]: token};
     const notice = (url: string) => [{hooks: [{type: 'http', url, headers, timeout: NOTICE_HOOK_TIMEOUT_SECONDS}]}];
+    const bashNotice = (url: string) => [
+        {matcher: 'Bash', hooks: [{type: 'http', url, headers, timeout: NOTICE_HOOK_TIMEOUT_SECONDS}]},
+    ];
     return JSON.stringify({
         hooks: {
             PreToolUse: [
@@ -274,23 +276,9 @@ export function questionHookSettings(urls: QuestionHookUrls, token: string): str
                         },
                     ],
                 },
-                ...(urls.onePassword
-                    ? [
-                          {
-                              matcher: 'Bash',
-                              hooks: [
-                                  {
-                                      type: 'http',
-                                      url: urls.onePassword,
-                                      headers,
-                                      statusMessage: ONEPASSWORD_HOOK_STATUS,
-                                      timeout: ONEPASSWORD_HOOK_TIMEOUT_SECONDS,
-                                  },
-                              ],
-                          },
-                      ]
-                    : []),
+                ...(urls.bash ? bashNotice(urls.bash) : []),
             ],
+            ...(urls.bash ? {PostToolUse: bashNotice(urls.bash), PostToolUseFailure: bashNotice(urls.bash)} : {}),
             Stop: notice(urls.stop),
             UserPromptSubmit: notice(urls.prompt),
             SubagentStart: notice(urls.subagent),
