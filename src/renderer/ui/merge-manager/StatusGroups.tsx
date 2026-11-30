@@ -34,7 +34,7 @@ import {NotLandedLandIt, NotLandedPill} from './NotLandedRow';
 import {StagePill} from './StagePill';
 import {TimedBar} from './TimedBar';
 import {RepoMark} from '../shared/RepoMark';
-import {conflictText, expectedClock, reasonParts, repositoryName} from './status-view';
+import {conflictText, expectedClock, needsYouReason, reasonParts, repositoryName} from './status-view';
 import {openRowOnGitHub, openRowSession} from './page-actions';
 
 /** What a section's rows need besides themselves: their timelines and expected merges, the selection and the lands under way. */
@@ -200,7 +200,7 @@ function ReasonedText({
                     {reason.rest}
                 </span>
             ) : (
-                <span className="mm-sr-reason">{timeline.now}</span>
+                <span className="mm-sr-reason">{needsYouReason(timeline.now)}</span>
             )}
             {moving && timeline.live && (
                 <TimedBar

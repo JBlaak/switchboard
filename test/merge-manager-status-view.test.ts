@@ -20,6 +20,7 @@ import {
     flagText,
     foldedGroupOf,
     laneFacts,
+    needsYouReason,
     reasonParts,
     timePins,
 } from '../src/renderer/ui/merge-manager/status-view';
@@ -204,4 +205,16 @@ test('the selection on a draft unfolds Drafts; elsewhere or none unfolds nothing
     assert.equal(onDraft, 'drafts');
     assert.equal(foldedGroupOf(groups, lanes[0]!.rows[0]!.key), null);
     assert.equal(foldedGroupOf(groups, null), null);
+});
+
+test('a Needs you reason leaves out the "Needs you:" the section already says', () => {
+    /* Given */
+    const said = 'Needs you: the fix errand asked "Keep it?"';
+    const plain = 'Changes asked by @bo';
+
+    /* When */
+    const reasons = [needsYouReason(said), needsYouReason(plain)];
+
+    /* Then */
+    assert.deepEqual(reasons, ['The fix errand asked "Keep it?"', 'Changes asked by @bo']);
 });

@@ -175,6 +175,16 @@ export function reasonParts(statusName: string, now: string): ReasonParts {
     return {lead: statusName, rest: ' · ' + now};
 }
 
+/**
+ * A Needs you row's reason: its now sentence without a leading "Needs you: ",
+ * which the section's name already says ("Needs you: the fix errand asked …"
+ * → "The fix errand asked …").
+ */
+export function needsYouReason(now: string): string {
+    const rest = now.replace(/^needs you:\s*/i, '');
+    return rest === now ? now : rest.charAt(0).toUpperCase() + rest.slice(1);
+}
+
 /** The folded section the selection is in, which unfolds to show it; null when it is in none. */
 export function foldedGroupOf(groups: readonly StatusGroup[], key: string | null): StatusGroupId | null {
     if (!key) return null;
