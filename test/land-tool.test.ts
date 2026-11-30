@@ -6,7 +6,9 @@ import {QUESTION_HOOK_TOKEN_HEADER} from '../src/domain/questions/question';
 import {archiveToolReply} from '../src/domain/session/archive-tool';
 import {LAND_TOOL_QUALIFIED_NAME, landOutcome, parseLandInput} from '../src/domain/merge-manager/land-tool';
 import {QuestionHookServer} from '../src/infrastructure/http/question-hook-server';
-import {silentLog} from './support/fakes';
+import {SessionRegistry} from '../src/application/model/session-registry';
+import {ActiveSession} from '../src/application/model/active-session';
+import {fakePty, fakeRenderer, silentLog} from './support/fakes';
 import type {LandedView} from '../src/domain/merge-manager/model';
 import type {LandResult} from '../src/application/services/merge-manager-service';
 
@@ -103,6 +105,8 @@ test('the service lands through the Merge manager', async () => {
                 return {ok: true, landed: landedView(1)};
             },
         },
+        registry: new SessionRegistry(),
+        renderer: fakeRenderer(),
         log: silentLog,
     });
 
@@ -114,13 +118,63 @@ test('the service lands through the Merge manager', async () => {
     assert.equal(outcome.ok, true);
 });
 
+function runningSession(realSessionId: string): ActiveSession {
+    const session = new ActiveSession({
+        pty: fakePty(),
+        projectPath: '/repo',
+        projectFolder: '-repo',
+        knownTranscriptIds: new Set(),
+        sessionSlug: null,
+        isPlainTerminal: false,
+        remote: null,
+        openedAt: 0,
+    });
+    session.realSessionId = realSessionId;
+    return session;
+}
+
+function rocketService(result: LandResult) {
+    const registry = new SessionRegistry();
+    registry.add('launch-1', runningSession('real-1'));
+    const renderer = fakeRenderer();
+    const service = new LandToolService({mergeManager: {land: async () => result}, registry, renderer, log: silentLog});
+    return {renderer, service};
+}
+
+test('a land that takes tells the window, under the session’s current id, for the rocket', async () => {
+    /* Given */
+    const {renderer, service} = rocketService({ok: true, landed: landedView(1)});
+
+    /* When */
+    await service.land('launch-1', {repository: 'JBlaak/switchboard', number: 432});
+
+    /* Then */
+    assert.deepEqual(renderer.only('sessionLanded'), [['sessionLanded', 'real-1']]);
+});
+
+test('a refused land launches no rocket', async () => {
+    /* Given */
+    const {renderer, service} = rocketService({ok: false, reason: 'Mark it ready for review first.'});
+
+    /* When */
+    await service.land('launch-1', {repository: 'JBlaak/switchboard', number: 432});
+
+    /* Then */
+    assert.deepEqual(renderer.only('sessionLanded'), []);
+});
+
 // ── Over the hook server ──
 
 async function landServer(land: (repository: string, number: number) => Promise<LandResult>) {
     const server = new QuestionHookServer({
         receiver: {receive: () => ({withdraw() {}}), turnEnded() {}, promptSubmitted() {}, subagentChanged() {}},
         archiveTool: {request: () => assert.fail('not the archive'), turnEnded() {}},
-        landTool: new LandToolService({mergeManager: {land}, log: silentLog}),
+        landTool: new LandToolService({
+            mergeManager: {land},
+            registry: new SessionRegistry(),
+            renderer: fakeRenderer(),
+            log: silentLog,
+        }),
         log: silentLog,
     });
     await server.start();

@@ -96,6 +96,7 @@ const SAMPLES: {[K in PushEvent['type']]: Extract<PushEvent, {type: K}>} = {
     },
     sessionStarted: {type: 'sessionStarted', sessionId: 's9', projectPath: '/code/app'},
     sessionArchived: {type: 'sessionArchived', sessionId: 's9'},
+    sessionLanded: {type: 'sessionLanded', sessionId: 's9'},
     agentInstallProgress: {type: 'agentInstallProgress', hostKey: 'me@vm:22', line: 'Checking systemd'},
     vmHostsChanged: {type: 'vmHostsChanged'},
     handoffProgress: {type: 'handoffProgress', localPath: '/code/app', line: 'Cloning'},
@@ -153,6 +154,7 @@ test('pushes that are only prompts to act leave the state as it was', () => {
         'pickerRequested',
         'sessionStarted',
         'sessionArchived',
+        'sessionLanded',
     ] as const;
 
     for (const type of types) {

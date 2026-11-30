@@ -511,6 +511,8 @@ export function buildContainer(): Container {
                         ? mergingHost.land(repository, number)
                         : Promise.resolve({ok: false, reason: 'the Merge manager is not running yet'}),
             },
+            registry,
+            renderer,
             log,
         }),
         // A fix errand finishing itself (`finish_errand`, #437), offered to errands only.

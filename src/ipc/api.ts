@@ -783,6 +783,8 @@ export interface SwitchboardApi {
     onSessionStarted(cb: (sessionId: string, projectPath: string) => void): Unsubscribe;
     /** A phone archived a session: close it as archiving it here would. */
     onSessionArchived(cb: (sessionId: string) => void): Unsubscribe;
+    /** A session landed a pull request through the `land` tool: launch the rocket from its row. */
+    onSessionLanded(cb: (sessionId: string) => void): Unsubscribe;
     /** A watched task list after a poll, or after a change: its rows, or that BlaakTasks is down, off or not set up. */
     onTasksChanged(cb: (update: TasksUpdate) => void): Unsubscribe;
     /** A session's task changed: a task id when it was linked, null when unlinked. */

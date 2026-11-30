@@ -16,6 +16,7 @@
 import {loadProjects} from '../features/sessions/session-list';
 import {relayoutSessionList} from '../ui/session-list/relayout';
 import {celebrateArchivedRow} from '../ui/session-list/leave';
+import {launchRocketFromRow} from '../ui/merge-manager/land-actions';
 import {closeArchivedSession, dropPendingSession, writeExitBanner} from '../features/sessions/session-actions';
 import {pollActiveSessions} from '../features/sessions/session-poller';
 import {
@@ -121,6 +122,9 @@ export function installIpcListeners(): void {
     });
     // A phone archived a session, or the session archived itself: it leaves the
     // window as ⌘E would take it, confetti and all, then the list refetches.
+    // A session landed its own PR (`land` tool): the rocket takes off from its row, as Land it's does.
+    onEvent('sessionLanded', ({sessionId}) => launchRocketFromRow(sessionId));
+
     onEvent('sessionArchived', ({sessionId}) => {
         celebrateArchivedRow(sessionId);
         closeArchivedSession(sessionId);

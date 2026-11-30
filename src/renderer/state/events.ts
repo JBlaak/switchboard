@@ -114,6 +114,8 @@ export type PushEvent =
     | {type: 'sessionStarted'; sessionId: string; projectPath: string}
     /** A phone archived a session; main has stopped it and archived its row. */
     | {type: 'sessionArchived'; sessionId: string}
+    /** A session landed a pull request through the `land` tool. */
+    | {type: 'sessionLanded'; sessionId: string}
     /** A watched task list after a poll or a change (#248): its rows, or that BlaakTasks is down, off or not set up. */
     | {type: 'tasksChanged'; update: TasksUpdate}
     /** A session's task changed: a task id when linked, null when unlinked. */

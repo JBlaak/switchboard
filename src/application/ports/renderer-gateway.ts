@@ -104,6 +104,8 @@ export interface RendererGateway {
     sessionStarted(sessionId: string, projectPath: string): void;
     /** A phone archived a session: it was stopped and its row archived, so its view closes as ⌘E closes it. */
     sessionArchived(sessionId: string): void;
+    /** A session landed a pull request itself (the `land` tool): its row launches the rocket. */
+    sessionLanded(sessionId: string): void;
 
     // ── Tasks (#248) ──
     /** A watched task list after a poll, or after a change made from here. */
