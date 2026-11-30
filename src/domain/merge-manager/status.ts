@@ -27,7 +27,9 @@
  *
  * Pure, so the tests hold it still.
  */
-import {notLandedKey, notLandedStatus, type NotLandedStatus, type OpenPullRequest} from './not-landed';
+import {notLandedKey, notLandedStatusBesideConflict, type OpenPullRequest} from './not-landed';
+
+export {notLandedStatusBesideConflict};
 import type {PageLane, PageRow} from './page';
 
 export type StatusGroupId = 'needsYou' | 'moving' | 'waiting' | 'drafts';
@@ -142,12 +144,6 @@ export function landedConflict(row: PageRow): ConflictFlag {
     return row.stage.kind === 'waiting' && row.stage.willConflict ? 'will' : null;
 }
 
-/** What stands between a not landed PR and landing, its conflict aside: `notLandedStatus` as if it merged cleanly. */
-export function notLandedStatusBesideConflict(pr: OpenPullRequest): Exclude<NotLandedStatus, 'conflicts'> {
-    const status = notLandedStatus(pr.mergeable === 'CONFLICTING' ? {...pr, mergeable: 'MERGEABLE'} : pr);
-    return status as Exclude<NotLandedStatus, 'conflicts'>;
-}
-
 /** The status a not landed PR is at, by `notLandedStatusBesideConflict`. */
 export function notLandedStatusId(pr: OpenPullRequest): StatusId {
     switch (notLandedStatusBesideConflict(pr)) {
@@ -188,7 +184,9 @@ export function statusGroups(lanes: readonly PageLane[], notLanded: readonly Ope
     const newestFirst = [...notLanded].sort((a, b) => b.createdAt - a.createdAt || b.number - a.number);
     for (const pr of newestFirst) {
         const status = notLandedStatusId(pr);
-        byStatus.get(status)!.push({kind: 'notLanded', key: notLandedKey(pr), pr, status, conflict: notLandedConflict(pr)});
+        byStatus
+            .get(status)!
+            .push({kind: 'notLanded', key: notLandedKey(pr), pr, status, conflict: notLandedConflict(pr)});
     }
     return STATUS_GROUPS.map((group) => ({
         ...group,
@@ -216,8 +214,7 @@ export function notLandedCounts(groups: readonly StatusGroup[], repository: stri
         id: status.id,
         name: status.name,
         count: items.filter(
-            (item) =>
-                item.status === status.id && item.kind === 'notLanded' && item.pr.repository.toLowerCase() === id,
+            (item) => item.status === status.id && item.kind === 'notLanded' && item.pr.repository.toLowerCase() === id,
         ).length,
     })).filter((count) => count.count > 0);
 }

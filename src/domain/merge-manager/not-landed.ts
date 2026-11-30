@@ -60,6 +60,16 @@ export function notLandedStatus(pr: OpenPullRequest): NotLandedStatus {
     return 'noReview';
 }
 
+/**
+ * What stands between a PR and landing, its conflict aside: `notLandedStatus`
+ * as if it merged cleanly. A conflict is a flag on top of it on the Merge
+ * manager's page, where a fix errand solves it once the PR is landed.
+ */
+export function notLandedStatusBesideConflict(pr: OpenPullRequest): Exclude<NotLandedStatus, 'conflicts'> {
+    const status = notLandedStatus(pr.mergeable === 'CONFLICTING' ? {...pr, mergeable: 'MERGEABLE'} : pr);
+    return status as Exclude<NotLandedStatus, 'conflicts'>;
+}
+
 const LABELS: Record<NotLandedStatus, string> = {
     ready: 'Approved · checks green',
     checksRunning: 'Checks running',
