@@ -78,6 +78,12 @@ export interface IssueSessionServiceDeps {
      * Without it, every remote is turned away, as before #276 stage 4.
      */
     agentlessRemote?: (path: string) => boolean;
+    /**
+     * The projects Switchboard knows: where a plan's issue of another
+     * repository starts, when one of them is that repository. Without it, such
+     * an issue is refused.
+     */
+    projects?: () => string[];
 }
 
 export class IssueSessionService {
@@ -199,7 +205,7 @@ export class IssueSessionService {
         const {git} = this.deps;
         const checkout = await this.checkoutFor(projectPath, issue);
         if (!checkout.ok) return checkout;
-        const {root, repository} = checkout;
+        const {root, repository, elsewhere} = checkout;
         const planIssue = plan.issues.find((candidate) => sameIssue(candidate, issue));
         if (!planIssue) return fail(`#${issue.number} is not part of plan #${plan.number}`);
 
@@ -237,20 +243,23 @@ export class IssueSessionService {
         const made = await this.worktrees.prepare({root, branch: issueBranchName(planIssue), existing, base});
         if (!made.ok) return made;
         const {worktreePath, branch} = made;
+        const project = elsewhere ? {projectPath: elsewhere} : {};
         if (plan.wayfinder) {
             return {
                 ok: true,
                 worktreePath,
                 branch,
+                ...project,
                 prompt: wayfinderTicketPrompt(issue, plan),
                 ...(made.warnings.length ? {warning: made.warnings.join(' ')} : {}),
             };
         }
-        if (made.reused) return {ok: true, worktreePath, branch, prompt: issueContinuePrompt(issue, plan)};
+        if (made.reused) return {ok: true, worktreePath, branch, ...project, prompt: issueContinuePrompt(issue, plan)};
         return {
             ok: true,
             worktreePath,
             branch,
+            ...project,
             prompt: issueSessionPrompt(issue, plan, stackedOn),
             ...(stackedOn !== undefined ? {stackedOn} : {}),
             ...(made.warnings.length ? {warning: made.warnings.join(' ')} : {}),
@@ -281,11 +290,15 @@ export class IssueSessionService {
         return {ok: true, worktreePath, branch, prompt: looseIssueSessionPrompt(issue, ticket, made.reused)};
     }
 
-    /** The main checkout of the project an issue's session starts in, when the issue is its repository's. */
+    /**
+     * The main checkout of the project an issue's session starts in: this
+     * project's when the issue is its repository's, else that of a project
+     * Switchboard knows of the issue's repository (`elsewhere`, its path).
+     */
     private async checkoutFor(
         projectPath: string,
         issue: IssueKey,
-    ): Promise<{ok: true; root: string; repository: string} | {ok: false; reason: string}> {
+    ): Promise<{ok: true; root: string; repository: string; elsewhere?: string} | {ok: false; reason: string}> {
         if (this.agentless(projectPath)) {
             return fail('A session on an issue can only start in a local project or on a VM');
         }
@@ -296,9 +309,26 @@ export class IssueSessionService {
         if (!repository) return fail('Not a GitHub repository: its origin is not on github.com');
         // GitHub names are case-insensitive: an origin of Owner/Repo is GitHub's OWNER/repo.
         if (!sameRepository(issue.repository, repository)) {
+            const elsewhere = await this.knownCheckoutOf(issue.repository, projectPath);
+            if (elsewhere) return {ok: true, ...elsewhere, repository: issue.repository};
             return fail(`#${issue.number} is in ${issue.repository}, not in this project's ${repository}`);
         }
         return {ok: true, root, repository: issue.repository};
+    }
+
+    /** The first known project of `repository` an issue's session can start in, with its main checkout. */
+    private async knownCheckoutOf(
+        repository: string,
+        except: string,
+    ): Promise<{root: string; elsewhere: string} | null> {
+        for (const projectPath of this.deps.projects?.() ?? []) {
+            if (projectPath === except || this.agentless(projectPath)) continue;
+            const own = await this.repositoryOf(projectPath);
+            if (!own || !sameRepository(own, repository)) continue;
+            const root = await this.deps.git.mainCheckout(projectPath);
+            if (root) return {root, elsewhere: projectPath};
+        }
+        return null;
     }
 }
 

@@ -58,10 +58,12 @@ export async function startIssueSessionWith(
         return {ok: false, reason: (err as Error).message || 'Could not prepare the worktree'};
     }
     if (!prepared.ok) return prepared;
+    // An issue of another repository starts in that repository's project.
+    const project = prepared.projectPath ?? projectPath;
 
     let launched: Awaited<ReturnType<StartIssueSessionSteps['launch']>>;
     if (vm) {
-        const copy = await handOffWorktree(steps.vm, vm, projectPath, prepared.worktreePath, onStep);
+        const copy = await handOffWorktree(steps.vm, vm, project, prepared.worktreePath, onStep);
         if (!copy.ok) return copy;
         onStep(START_STEP.launch(vm));
         // The copy's own defaults, as a session started on its project page would get.
@@ -73,7 +75,7 @@ export async function startIssueSessionWith(
         launched = await steps.vm!.launch(copy.copyPath, {...defaults, initialPrompt: prepared.prompt}, {show});
     } else {
         // The session is in its worktree already; `--worktree` would make another.
-        const {worktree: _worktree, worktreeName: _worktreeName, ...defaults} = await steps.defaultOptions(projectPath);
+        const {worktree: _worktree, worktreeName: _worktreeName, ...defaults} = await steps.defaultOptions(project);
         launched = await steps.launch(prepared.worktreePath, {...defaults, initialPrompt: prepared.prompt}, {show});
     }
     if (!launched.ok) return launched;

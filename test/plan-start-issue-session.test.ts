@@ -56,6 +56,25 @@ test("a prepared worktree gets a session with the project's options and the prom
     ]);
 });
 
+test("an issue of another repository's project starts with that project's options", async () => {
+    /* Given */
+    const {fake, launches, asked} = steps({
+        ok: true,
+        worktreePath: '/dev/james/.claude/worktrees/22-share-list',
+        branch: '22-share-list',
+        prompt: 'Work on JBlaak/James#22',
+        projectPath: '/dev/james',
+    });
+
+    /* When */
+    const result = await startIssueSessionWith(fake, REQUEST);
+
+    /* Then */
+    assert.deepEqual(result, {ok: true, sessionId: 'new-session'});
+    assert.deepEqual(asked, ['/dev/james']);
+    assert.equal(launches[0]!.projectPath, '/dev/james/.claude/worktrees/22-share-list');
+});
+
 test('a warning from main is passed on with the new session', async () => {
     /* Given */
     const {fake} = steps({...PREPARED, warning: 'No open PR to stack on'});

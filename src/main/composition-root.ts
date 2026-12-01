@@ -1162,6 +1162,7 @@ export function buildContainer(): Container {
     };
     const issueSessions = new IssueSessionService({
         sessions: sessionCandidates,
+        projects: () => projects.list(false).map((project) => project.projectPath),
         transcripts: routedTranscripts,
         agentlessRemote,
         git: workspace,
