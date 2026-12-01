@@ -46,6 +46,12 @@ export type IssueWorktreeResult =
           worktreePath: string;
           branch: string;
           prompt: string;
+          /**
+           * The project the session starts in, when it is not the one asked
+           * for: the issue is another repository's, and this is a known
+           * project of that repository.
+           */
+          projectPath?: string;
           /** The blocker PR the branch is stacked on (A3). */
           stackedOn?: number;
           /** Something the renderer shows: it started, but not as asked (no blocker PR, a fetch that failed). */

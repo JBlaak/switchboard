@@ -70,11 +70,14 @@ function harness({
     origin = ORIGIN,
     statuses = [],
     locations = {},
+    projects,
 }: {
     sessions?: IssueSessionCandidate[];
     origin?: string | null;
     statuses?: PullRequestCloses[];
     locations?: Record<string, TranscriptLocation[]>;
+    /** Known projects besides ROOT, each its own main checkout, by their origin. */
+    projects?: Record<string, string>;
 } = {}): Harness {
     const git = new FakeStartGit(ROOT);
     const ghCalls: string[] = [];
@@ -84,8 +87,11 @@ function harness({
         transcripts: {
             locations: (_folder, sessionId) => locations[sessionId] ?? [],
         },
-        git: git.port,
-        remotes: {originUrl: async () => origin},
+        git: projects
+            ? {...git.port, mainCheckout: async (path) => (path in projects ? path : git.checkout)}
+            : git.port,
+        remotes: {originUrl: async (path) => (projects && path in projects ? projects[path]! : origin)},
+        ...(projects ? {projects: () => [ROOT, ...Object.keys(projects)]} : {}),
         github: {
             available: async () => 'ok',
             closingIssues: async (repo, numbers) => {
@@ -422,6 +428,57 @@ test('an issue from another repository is refused', async () => {
     /* Then */
     assert.equal(result.ok, false);
     assert.match(result.ok ? '' : result.reason, /#22 is in JBlaak\/James, not in this project's JBlaak\/switchboard/);
+});
+
+test('an issue from another repository starts in the known project of that repository', async () => {
+    /* Given */
+    const james = '/dev/james';
+    const {service, git} = harness({projects: {[james]: 'git@github.com:JBlaak/James.git'}});
+    const other = {repository: 'JBlaak/James', number: 22};
+    const crossRepo = plan([issue(114, 'Stage'), {...issue(22, 'Share list'), repository: 'JBlaak/James'}]);
+
+    /* When */
+    const result = await service.prepareIssueWorktree({projectPath: ROOT, issue: other, plan: crossRepo});
+
+    /* Then */
+    assert.equal(result.ok, true);
+    assert.equal(result.ok && result.projectPath, james);
+    assert.equal(result.ok && result.worktreePath, james + '/.claude/worktrees/22-share-list');
+    assert.deepEqual(git.writes, [
+        'fetch main',
+        `worktree add -b 22-share-list ${james}/.claude/worktrees/22-share-list origin/main`,
+    ]);
+});
+
+test('an issue from another repository no known project is of is still refused', async () => {
+    /* Given */
+    const {service} = harness({projects: {'/dev/tern': 'git@github.com:JBlaak/Tern.git'}});
+
+    /* When */
+    const result = await service.prepareIssueWorktree({
+        projectPath: ROOT,
+        issue: {repository: 'JBlaak/James', number: 22},
+        plan: plan([issue(114, 'Stage')]),
+    });
+
+    /* Then */
+    assert.deepEqual(result, {ok: false, reason: "#22 is in JBlaak/James, not in this project's JBlaak/switchboard"});
+});
+
+test("an issue of the project's own repository starts there without naming another project", async () => {
+    /* Given */
+    const {service} = harness({projects: {'/dev/switchboard-copy': ORIGIN}});
+
+    /* When */
+    const result = await service.prepareIssueWorktree({
+        projectPath: ROOT,
+        issue: key(114),
+        plan: plan([issue(114, 'Stage')]),
+    });
+
+    /* Then */
+    assert.equal(result.ok && result.worktreePath, ROOT + '/.claude/worktrees/114-stage');
+    assert.equal(result.ok && 'projectPath' in result, false);
 });
 
 test('an issue whose repository differs from the origin only in case starts', async () => {
