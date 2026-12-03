@@ -94,3 +94,22 @@ export function defaultSessionOptions(effective: EffectiveSettings): SessionOpti
 
     return options;
 }
+
+/**
+ * A Claude launch's options with the user's session prompt (Settings →
+ * Sessions) appended to its system prompt, after any the launch already
+ * carries, separated by a blank line. A blank session prompt changes nothing.
+ *
+ * Applied to every Claude session Switchboard opens, new or resumed:
+ * `--append-system-prompt` lasts one run of the CLI, so a resumed session
+ * would lose it otherwise.
+ */
+export function withSessionPrompt(
+    options: SessionOptions | undefined,
+    sessionPrompt: string,
+): SessionOptions | undefined {
+    const prompt = sessionPrompt.trim();
+    if (!prompt) return options;
+    const own = typeof options?.appendSystemPrompt === 'string' ? options.appendSystemPrompt.trim() : '';
+    return {...options, appendSystemPrompt: own ? `${own}\n\n${prompt}` : prompt};
+}

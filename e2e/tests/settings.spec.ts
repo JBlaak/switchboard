@@ -1,7 +1,8 @@
 /**
  * The global settings viewer, and a project's settings on its page (#176), in
  * the app: what a project's change does to the next real launch,
- * and the ⌥Space switch letting go of the global shortcut.
+ * the ⌥Space switch letting go of the global shortcut, and the session prompt
+ * reaching the next real launch.
  *
  * The weather city lookup's cases are unit tested
  * (test/settings-weather-city.test.ts), the panel's open/save/close state and
@@ -196,5 +197,37 @@ test.describe('project settings on the project page', () => {
         /* Then */
         await expect(reset).toBeDisabled();
         await expect.poll(() => readSetting(page, 'project:' + home.projectPath(P.acmeApi))).toEqual({});
+    });
+});
+
+test.describe('session prompt', () => {
+    test('a prompt saved in the global settings is appended to the system prompt of the next session started', async ({
+        page,
+        home,
+    }) => {
+        /* Given */
+        const prompt = 'Answer in British English.\nRun the tests before you say you are done.';
+        await openGlobalSettings(page);
+
+        /* When */
+        await page.getByRole('textbox', {name: 'Session Prompt', exact: true}).fill(prompt);
+        await button(page, 'Save Settings').click();
+
+        /* Then */
+        await expect(globalTitle(page)).toBeHidden();
+        expect((await readSetting(page, 'global'))?.sessionPrompt).toBe(prompt);
+
+        /* When */
+        await openProjectSettings(page, P.acmeApi);
+        await page.keyboard.press('Meta+BracketLeft');
+        const overview = page.getByRole('region', {name: 'Project ' + P.acmeApi});
+        const before = launchedKeys(home);
+        await overview.getByRole('button', {name: 'New session', exact: true}).click();
+
+        /* Then */
+        const launch = await (await waitForNewLaunch(home, 'claude', before)).launched();
+        const at = launch.argv.indexOf('--append-system-prompt');
+        expect(at).toBeGreaterThanOrEqual(0);
+        expect(launch.argv[at + 1]).toBe(prompt);
     });
 });

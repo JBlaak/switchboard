@@ -21,6 +21,7 @@ import {encodeProjectPath} from '../../domain/project/project-path';
 import {ActiveSession} from '../model/active-session';
 import type {RemoteConnectionState} from '../model/active-session';
 import type {RemoteConfig} from '../../domain/project/remote-target';
+import {withSessionPrompt} from '../../domain/launch/session-options';
 import type {SessionOptions} from '../../domain/launch/session-options';
 import type {ShellProfile} from '../../domain/shell/shell-profile';
 import type {SessionRegistry} from '../model/session-registry';
@@ -94,6 +95,8 @@ export interface SessionLauncherDeps {
     liveSessions?: {started(sessionId: string, projectPath: string): void};
     /** Where a session's archive flag is kept: an archived session that opens comes out of the archive. */
     archive?: Pick<SessionRepository, 'getMeta' | 'setArchived'>;
+    /** The user's session prompt (Settings → Sessions), appended to every Claude session's system prompt; '' for none. */
+    sessionPrompt?: () => string;
 }
 
 /**
@@ -158,7 +161,13 @@ export class SessionLauncher {
     }
 
     private async spawn(request: OpenSessionRequest): Promise<OpenSessionResult> {
-        const {projectPath, sessionId, isNew, options} = request;
+        const {projectPath, sessionId, isNew} = request;
+        // Every Claude launch, local or on a VM, carries the session prompt; a
+        // plain terminal or a remote shell runs no `claude` to give it to.
+        const runsClaude = request.options?.type !== 'terminal' && request.options?.remoteKind !== 'shell';
+        const options = runsClaude
+            ? withSessionPrompt(request.options, this.deps.sessionPrompt?.() ?? '')
+            : request.options;
         const {registry, lifecycle, remote, log} = this.deps;
 
         const isRemote = isRemoteProjectPath(projectPath);
@@ -166,7 +175,7 @@ export class SessionLauncher {
             return {ok: false, error: `project directory no longer exists: ${projectPath}`};
         }
         if (isRemote && this.deps.agents && this.agentProject(projectPath, this.deps.agents)) {
-            return this.spawnOnAgent(request, this.deps.agents);
+            return this.spawnOnAgent({...request, options}, this.deps.agents);
         }
 
         const isPlainTerminal = !isRemote && options?.type === 'terminal';

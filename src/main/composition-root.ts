@@ -652,6 +652,7 @@ export function buildContainer(): Container {
         agents,
         liveSessions: {started: (sessionId, projectPath) => sessionRestore.started(sessionId, projectPath)},
         archive: repository,
+        sessionPrompt: () => settings.sessionPrompt(),
     });
     // The local sessions a restart or a reboot brings back.
     const sessionRestore = new SessionRestoreService({

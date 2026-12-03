@@ -15,6 +15,7 @@ import {
     resolveQuickAskEnabled,
     resolveRemoveWorktreeOnArchive,
     resolveRestoreSessions,
+    resolveSessionPrompt,
     resolveWeatherEnabled,
     resolveWeatherLocation,
 } from '../../../domain/settings/settings';
@@ -81,6 +82,7 @@ export function SettingsForm({panel}: {panel: SettingsPanel}): JSX.Element {
     const chrome = useRef<HTMLInputElement>(null);
     const addDirs = useRef<HTMLInputElement>(null);
     const preLaunch = useRef<HTMLInputElement>(null);
+    const sessionPrompt = useRef<HTMLTextAreaElement>(null);
     const quickSessionPath = useRef<HTMLInputElement>(null);
     const terminalTheme = useRef<HTMLSelectElement>(null);
     const fontFamily = useRef<HTMLInputElement>(null);
@@ -106,6 +108,7 @@ export function SettingsForm({panel}: {panel: SettingsPanel}): JSX.Element {
     async function save(): Promise<void> {
         const settings: Record<string, unknown> = {};
         for (const field of LAUNCH_FIELDS) settings[field] = readers[field]();
+        settings.sessionPrompt = sessionPrompt.current!.value.trim();
         settings.quickSessionPath = quickSessionPath.current!.value.trim();
         settings.quickAsk = quickAsk.current!.checked;
         settings.removeWorktreeOnArchive = removeWorktree.current!.checked;
@@ -246,6 +249,31 @@ export function SettingsForm({panel}: {panel: SettingsPanel}): JSX.Element {
                                 defaultValue={fieldValue('preLaunchCmd', '') ?? ''}
                             />
                         </LaunchField>
+                    </div>
+
+                    <div className="settings-section">
+                        <div className="settings-section-title">Session prompt</div>
+
+                        <AppField
+                            wide
+                            label="Session Prompt"
+                            description={
+                                <>
+                                    Added to the system prompt of every Claude session Switchboard starts or resumes (
+                                    <code>--append-system-prompt</code>)
+                                </>
+                            }>
+                            <textarea
+                                className="settings-input settings-textarea"
+                                id="sv-session-prompt"
+                                aria-label="Session Prompt"
+                                ref={sessionPrompt}
+                                rows={4}
+                                spellCheck={false}
+                                placeholder="e.g. Answer in British English. Run the tests before you say you are done."
+                                defaultValue={resolveSessionPrompt(current)}
+                            />
+                        </AppField>
                     </div>
 
                     <div className="settings-section">
