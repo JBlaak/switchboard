@@ -4,6 +4,7 @@ import assert from 'node:assert/strict';
 import {PlanService} from '../src/application/services/plan-service';
 import {
     OVERVIEW_PLANS_MS,
+    OVERVIEW_READS_MS,
     ProjectOverviewService,
     type RunningSession,
 } from '../src/application/services/project-overview-service';
@@ -351,14 +352,14 @@ test('an issue with a running session that owns it says so, and so does its work
     assert.deepEqual([...answer.running].sort(), ['session-1', 'session-2']);
 });
 
-test('a second call within 30 s does not touch gh', async () => {
+test('a second call within three minutes does not touch gh', async () => {
     /* Given */
     const {service, calls, advance} = setUp({summaries: [summary(112)], plans: [plan(112, [planIssue(113)])]});
     await service.overview(PROJECT);
     const first = calls.length;
 
     /* When */
-    advance(29_000);
+    advance(OVERVIEW_READS_MS - 1);
     const answer = await service.overview(PROJECT);
 
     /* Then */
@@ -366,20 +367,20 @@ test('a second call within 30 s does not touch gh', async () => {
     assert.equal(answered(answer.github).stale, false);
 });
 
-test('a call after 30 s reads the issues and PRs again, but not the plans', async () => {
+test('a call after three minutes reads the issues and PRs again, but not the plans', async () => {
     /* Given */
     const {service, calls, advance} = setUp({summaries: [summary(112)], plans: [plan(112, [planIssue(113)])]});
     await service.overview(PROJECT);
     calls.length = 0;
 
     /* When */
-    advance(30_000);
+    advance(OVERVIEW_READS_MS);
     const answer = await service.overview(PROJECT);
 
     /* Then */
     assert.deepEqual([...calls].sort(), ['issuesIn', 'pullRequestsIn']);
     const github = answered(answer.github);
-    assert.equal(github.fetchedAt, 1_030_000);
+    assert.equal(github.fetchedAt, 1_000_000 + OVERVIEW_READS_MS);
     assert.deepEqual(
         github.plans.map((row) => row.plan.number),
         [112],
@@ -437,23 +438,23 @@ test('after five minutes the plans are asked of GitHub again', async () => {
     );
 });
 
-test('the plans keep the time they were read while the minute polls move fetchedAt on', async () => {
+test('the plans keep the time they were read while the issue and PR reads move fetchedAt on', async () => {
     /* Given */
     const {service, advance} = setUp({summaries: [summary(112)], plans: [plan(112, [planIssue(113)])]});
     const first = answered((await service.overview(PROJECT)).github);
 
     /* When */
+    advance(OVERVIEW_READS_MS);
+    const reread = answered((await service.overview(PROJECT)).github);
     advance(60_000);
     const minuteLater = answered((await service.overview(PROJECT)).github);
-    advance(3 * 60_000);
-    const fourMinutesLater = answered((await service.overview(PROJECT)).github);
 
     /* Then */
     assert.equal(first.plansFetchedAt, 1_000_000);
-    assert.equal(minuteLater.fetchedAt, 1_060_000);
+    assert.equal(reread.fetchedAt, 1_000_000 + OVERVIEW_READS_MS);
+    assert.equal(reread.plansFetchedAt, 1_000_000);
+    assert.equal(minuteLater.fetchedAt, 1_000_000 + OVERVIEW_READS_MS);
     assert.equal(minuteLater.plansFetchedAt, 1_000_000);
-    assert.equal(fourMinutesLater.fetchedAt, 1_240_000);
-    assert.equal(fourMinutesLater.plansFetchedAt, 1_000_000);
 });
 
 test('after five minutes the plans carry the time of their new read', async () => {
@@ -621,7 +622,7 @@ test('a failed refresh serves the previous answer as stale, with when it was fet
     world.gh = false;
 
     /* When */
-    advance(45_000);
+    advance(OVERVIEW_READS_MS);
     const answer = await service.overview(PROJECT);
 
     /* Then */
@@ -639,7 +640,7 @@ test('a refresh after a failed one is fresh again', async () => {
     const {world, service, advance} = setUp({issues: [issue(150)]});
     await service.overview(PROJECT);
     world.gh = false;
-    advance(45_000);
+    advance(OVERVIEW_READS_MS);
     await service.overview(PROJECT);
     world.gh = true;
 
@@ -650,7 +651,7 @@ test('a refresh after a failed one is fresh again', async () => {
     /* Then */
     const github = answered(answer.github);
     assert.equal(github.stale, false);
-    assert.equal(github.fetchedAt, 1_046_000);
+    assert.equal(github.fetchedAt, 1_000_000 + OVERVIEW_READS_MS + 1_000);
 });
 
 test('asked without plans, it reads no plan, answers the issues and PRs with the plans pending, and the worktrees', async () => {
@@ -1108,7 +1109,7 @@ test('a merged PR that carried a queue label does not make the repository a queu
     assert.ok(!calls.includes('ciRunDurations'));
 });
 
-test('the merge queue is cached with the rest: a second call within 30 s reads nothing, and its estimates count down', async () => {
+test('the merge queue is cached with the rest: a second call within three minutes reads nothing, and its estimates count down', async () => {
     /* Given */
     const head = queued(201, 'First in the merge queue; merges once CI passes');
     head.queue.checks = [{name: 'test', state: 'running', startedAt: 1_000_000}];
@@ -1138,7 +1139,7 @@ test('after a failed refresh the merge queue is served stale with the rest', asy
     world.gh = false;
 
     /* When */
-    advance(45_000);
+    advance(OVERVIEW_READS_MS);
     const github = answered((await service.overview(PROJECT)).github);
 
     /* Then */
@@ -1247,7 +1248,7 @@ test('the reads for Ship status are served stale after a failed refresh', async 
     world.gh = false;
 
     /* When */
-    advance(31_000);
+    advance(OVERVIEW_READS_MS);
     const reads = await service.repositoryReads(PROJECT);
 
     /* Then */

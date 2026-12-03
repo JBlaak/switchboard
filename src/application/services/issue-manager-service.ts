@@ -40,8 +40,11 @@ import type {InboxService} from './inbox-service';
 import type {IssueSessionService} from './issue-session-service';
 import {sameRepository} from '../../domain/project/repo-url';
 
-/** How often the started issues' PRs are read. */
-export const ISSUE_WORK_POLL_MS = 2 * 60_000;
+/**
+ * How often the started issues' PRs are read: one merged-PR read (about 19
+ * GraphQL points) per repository with an issue started, so kept slow.
+ */
+export const ISSUE_WORK_POLL_MS = 10 * 60_000;
 
 /** A comment polished from your notes, with the line posting adds after it; or why there is none. */
 export type PolishResult = {ok: true; body: string; footer: string} | {ok: false; reason: string};

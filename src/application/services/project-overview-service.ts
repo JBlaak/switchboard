@@ -4,12 +4,14 @@
  * requests grouped by `groupOverview` (#170), its worktrees, and which issues
  * and worktrees have a session running.
  *
- * The issues and PRs are kept for 30 s (PLAN_CACHE_MS), so a second ask
- * within 30 s does not run `gh` at all. The plans, read through PlanService,
- * are kept apart and longer, for OVERVIEW_PLANS_MS: the page polls every
- * minute and the plans are by far its dearest GitHub read, so its PRs and
- * issues refresh on every poll and its plans every five minutes.
- * `forgetPlans` drops them sooner, for an explicit reload. Which sessions run
+ * The issues and PRs are kept for OVERVIEW_READS_MS (three minutes), so the
+ * page's minute polls, and the merge queue watch's, run `gh` for them every
+ * third minute. The plans, read through PlanService, are kept apart and
+ * longer, for OVERVIEW_PLANS_MS: they are by far its dearest GitHub read, so
+ * they refresh every five minutes. `forgetPlans` drops both sooner, for an
+ * explicit reload, and `forgetRepository` after a merge. A session's own PRs
+ * are not read here (`PrWatchService` reads them by number), so they stay
+ * as quick as before. Which sessions run
  * and own which issue is asked fresh every time, because that is local and
  * changes by the second.
  *
@@ -69,7 +71,7 @@ import type {GitWorkspace, GitWorktrees} from '../ports/git-workspace';
 import type {GitHubCli, ProjectReads} from '../ports/github-cli';
 import type {GitRemotes} from '../ports/git-remotes';
 import type {IssueSessionService} from './issue-session-service';
-import {PLAN_CACHE_MS, type PlanService} from './plan-service';
+import type {PlanService} from './plan-service';
 
 /**
  * How long the project page reuses its plans: the plan summaries and each
@@ -80,6 +82,13 @@ import {PLAN_CACHE_MS, type PlanService} from './plan-service';
  * slowly next to PRs, which still refresh on every poll.
  */
 export const OVERVIEW_PLANS_MS = 5 * 60_000;
+
+/**
+ * How long the project page reuses its issues and PRs. The PR read is about
+ * 19 GraphQL points; read on every minute poll of the page and of the merge
+ * queue watch, it alone spent most of the 5,000 points an hour allows.
+ */
+export const OVERVIEW_READS_MS = 3 * 60_000;
 
 /** A Claude session running now, and the directory it runs in. */
 export interface RunningSession {
@@ -499,7 +508,7 @@ export class ProjectOverviewService {
     private reads(key: string, read: () => Promise<GitHubReads | null>): Promise<GitHubReads | null> {
         const now = this.deps.clock.now();
         const hit = this.fresh.get(key);
-        if (hit && now - hit.at < PLAN_CACHE_MS) return hit.reads;
+        if (hit && now - hit.at < OVERVIEW_READS_MS) return hit.reads;
 
         const entry = {at: now, reads: read().catch(() => null)};
         this.fresh.set(key, entry);
@@ -507,7 +516,7 @@ export class ProjectOverviewService {
             if (reads === null && this.fresh.get(key) === entry) this.fresh.delete(key);
         });
         for (const [other, cached] of this.fresh) {
-            if (now - cached.at >= PLAN_CACHE_MS) this.fresh.delete(other);
+            if (now - cached.at >= OVERVIEW_READS_MS) this.fresh.delete(other);
         }
         return entry.reads;
     }
