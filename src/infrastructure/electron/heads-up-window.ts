@@ -1,35 +1,36 @@
 /**
- * The 1Password heads-up pop-up's window.
+ * The Touch ID panel's window (`domain/onepassword/touch-id.ts`).
  *
- * Spotlight-like, as Quick Ask's: a non-activating panel over every Space and
- * full-screen app, centred on the display the pointer is on, a quarter of the
- * way down. It takes the keyboard without bringing Switchboard forward, so
- * Enter and Escape reach it from whatever app the user is in, and 1Password's
- * own prompt comes up over that app as it always does.
- *
- * Unlike Quick Ask it does not close when it loses focus: the command waits on
- * an answer, so the pop-up stays until it gets one (a click on it takes the
- * keyboard back).
+ * A non-activating panel over every Space and full-screen app that never
+ * takes focus: it is shown inactive, cannot become key, and lets every click
+ * through to what is under it (1Password's dialog first of all), except while
+ * the pointer is over its close button. It sits just under 1Password's
+ * dialog, or at the top of the screen when the dialog was not found, and is as
+ * tall as the page measures its rows.
  */
 import {BrowserWindow, screen, systemPreferences} from 'electron';
 import path from 'node:path';
 import {HEADS_UP_EVENT} from '../../ipc/channels';
+import {panelFrame, type Rect, type TouchIdRow} from '../../domain/onepassword/touch-id';
 import {containNavigation, hiddenForE2e} from './main-window';
-import type {HeadsUpPanel} from '../../application/ports/heads-up-panel';
-import type {OnePasswordHeadsUp} from '../../domain/onepassword/heads-up';
+import type {TouchIdPanel} from '../../application/ports/touch-id';
 import type {HeadsUpShown} from '../../ipc/heads-up-api';
 
-export const HEADS_UP_SIZE = {width: 640, height: 290} as const;
+/** The panel's width; its text wraps within it. */
+export const HEADS_UP_WIDTH = 480;
 
-export class HeadsUpWindow implements HeadsUpPanel {
+export class HeadsUpWindow implements TouchIdPanel {
     private readonly window: BrowserWindow;
-    private showing: OnePasswordHeadsUp | null = null;
-    private readonly shownListeners: ((headsUp: OnePasswordHeadsUp) => void)[] = [];
+    private rows: TouchIdRow[] = [];
+    private dialog: Rect | null = null;
+    /** The page's last measured height; null until it measured the rows on show. */
+    private height: number | null = null;
 
     constructor(appDir: string) {
         this.window = new BrowserWindow({
             type: 'panel',
-            ...HEADS_UP_SIZE,
+            width: HEADS_UP_WIDTH,
+            height: 200,
             frame: false,
             transparent: true,
             backgroundColor: '#00000000',
@@ -39,9 +40,11 @@ export class HeadsUpWindow implements HeadsUpPanel {
             minimizable: false,
             maximizable: false,
             fullscreenable: false,
+            focusable: false,
+            acceptFirstMouse: true,
             skipTaskbar: true,
             show: false,
-            title: '1Password heads-up',
+            title: 'Touch ID panel',
             webPreferences: {
                 preload: path.join(appDir, 'heads-up-preload.js'),
                 nodeIntegration: false,
@@ -51,55 +54,63 @@ export class HeadsUpWindow implements HeadsUpPanel {
         });
         this.window.setAlwaysOnTop(true, 'pop-up-menu');
         this.window.setVisibleOnAllWorkspaces(true, {visibleOnFullScreen: true});
+        this.window.setIgnoreMouseEvents(true, {forward: true});
         containNavigation(this.window);
         void this.window.loadFile(path.join(appDir, 'heads-up', 'index.html'));
     }
 
-    /** What is on screen; for the e2e suite and a pop-up that has just loaded. */
-    public get current(): OnePasswordHeadsUp | null {
-        return this.showing;
+    /** What is on screen; for the e2e suite. */
+    public get current(): TouchIdRow[] {
+        return this.rows;
     }
 
-    public onShown(listener: (headsUp: OnePasswordHeadsUp) => void): void {
-        this.shownListeners.push(listener);
-    }
-
-    public show(headsUp: OnePasswordHeadsUp): void {
+    public show(rows: TouchIdRow[], dialog: Rect | null): void {
         if (this.window.isDestroyed()) return;
-        const area = screen.getDisplayNearestPoint(screen.getCursorScreenPoint()).workArea;
-        this.window.setBounds({
-            x: Math.round(area.x + (area.width - HEADS_UP_SIZE.width) / 2),
-            y: Math.round(area.y + area.height / 4 - 20),
-            ...HEADS_UP_SIZE,
-        });
-        this.showing = headsUp;
-        // Made at the first heads-up, so it may still be loading: it comes on
-        // screen once the page has what to show, never as an empty pane.
-        this.whenLoaded(() => {
-            if (this.showing !== headsUp) return;
-            this.resend();
-            if (!hiddenForE2e()) {
-                this.window.show();
-                this.window.focus();
-            }
-            for (const listener of this.shownListeners) listener(headsUp);
-        });
+        if (rows.length === 0) {
+            this.rows = [];
+            this.dialog = null;
+            this.height = null;
+            this.setClickable(false);
+            this.window.hide();
+            return;
+        }
+        this.rows = rows;
+        this.dialog = dialog;
+        this.resend();
+        // Moved at once when it is already up; a first show waits for the page to measure its rows.
+        if (this.height !== null) this.place();
     }
 
-    public hide(): void {
-        this.showing = null;
-        if (this.window.isDestroyed() || hiddenForE2e()) return;
-        this.window.hide();
+    /** The page measured its rows: size and place the window, and bring it up. */
+    public resize(height: number): void {
+        if (this.rows.length === 0 || this.window.isDestroyed()) return;
+        this.height = Math.ceil(height);
+        this.place();
+    }
+
+    /** Clicks reach the window only while the pointer is over its close button. */
+    public setClickable(clickable: boolean): void {
+        if (this.window.isDestroyed()) return;
+        this.window.setIgnoreMouseEvents(!clickable, {forward: true});
     }
 
     /** Tell the page what is on screen; again when it says it has (re)loaded. */
     public resend(): void {
-        if (!this.showing || this.window.isDestroyed()) return;
+        if (this.rows.length === 0 || this.window.isDestroyed()) return;
         const shown: HeadsUpShown = {
-            headsUp: this.showing,
+            rows: this.rows,
             reduceMotion: systemPreferences.getAnimationSettings().prefersReducedMotion,
         };
         this.whenLoaded(() => this.window.webContents.send(HEADS_UP_EVENT.shown, shown));
+    }
+
+    private place(): void {
+        if (this.height === null) return;
+        const display = this.dialog
+            ? screen.getDisplayMatching(this.dialog)
+            : screen.getDisplayNearestPoint(screen.getCursorScreenPoint());
+        this.window.setBounds(panelFrame({width: HEADS_UP_WIDTH, height: this.height}, this.dialog, display.workArea));
+        if (!this.window.isVisible() && !hiddenForE2e()) this.window.showInactive();
     }
 
     private whenLoaded(run: () => void): void {
