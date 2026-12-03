@@ -294,6 +294,13 @@
     color: var(--sb-text-placeholder);
 }
 
+.settings-input.settings-textarea {
+    display: block;
+    resize: vertical;
+    min-height: 72px;
+    line-height: 1.5;
+}
+
 .settings-input.settings-input-compact {
     width: 56px;
     text-align: left;

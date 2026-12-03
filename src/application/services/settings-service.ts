@@ -15,6 +15,7 @@ import {
     resolveQuickAskEnabled,
     resolveRemoveWorktreeOnArchive,
     resolveRestoreSessions,
+    resolveSessionPrompt,
     resolveWeatherEnabled,
     resolveWeatherLocation,
 } from '../../domain/settings/settings';
@@ -112,6 +113,13 @@ export class SettingsService {
 
     public restoreSessions(): boolean {
         return resolveRestoreSessions(this.global());
+    }
+
+    // ── Session prompt ──
+
+    /** What every Claude session Switchboard opens gets appended to its system prompt; '' for none. */
+    public sessionPrompt(): string {
+        return resolveSessionPrompt(this.global());
     }
 
     // ── Saved prompts (#339) ──

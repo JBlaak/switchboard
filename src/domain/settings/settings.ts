@@ -90,6 +90,12 @@ export interface GlobalSettings {
      * through `SettingsService.savedPrompts` / `setSavedPrompts`.
      */
     savedPrompts?: SavedPrompt[];
+    /**
+     * Global only. Text appended to the system prompt of every Claude session
+     * Switchboard opens (Settings → Sessions). Empty, the default, adds
+     * nothing. Read it through `resolveSessionPrompt`.
+     */
+    sessionPrompt?: string;
     [key: string]: unknown;
 }
 
@@ -262,4 +268,10 @@ export function resolvePlannerUrl(global: Record<string, unknown> | null | undef
 /** Where to fetch the weather for: the stored location if it is a valid one. */
 export function resolveWeatherLocation(global: Record<string, unknown> | null | undefined): WeatherLocation {
     return parseWeatherLocation(global?.weatherLocation) ?? DEFAULT_WEATHER_LOCATION;
+}
+
+/** The session prompt, trimmed; '' while none is entered. */
+export function resolveSessionPrompt(global: Record<string, unknown> | null | undefined): string {
+    const prompt = global?.sessionPrompt;
+    return typeof prompt === 'string' ? prompt.trim() : '';
 }

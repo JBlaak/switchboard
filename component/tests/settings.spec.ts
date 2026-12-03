@@ -234,6 +234,7 @@ test.describe('global save', () => {
         await switchOn(page, 'Chrome');
         await field(page, 'Additional Directories').getByRole('textbox').fill('/a, /b');
         await field(page, 'Pre-launch Command').getByRole('textbox').fill('direnv exec .');
+        await page.getByRole('textbox', {name: 'Session Prompt', exact: true}).fill('  Answer in British English.\n');
         await field(page, 'Quick Session Folder').getByRole('textbox').fill('/tmp/scratch');
         await showPage(page, 'Terminal');
         await field(page, 'Terminal Theme').getByRole('combobox').selectOption('nord');
@@ -263,6 +264,7 @@ test.describe('global save', () => {
             chrome: true,
             addDirs: '/a, /b',
             preLaunchCmd: 'direnv exec .',
+            sessionPrompt: 'Answer in British English.',
             quickSessionPath: '/tmp/scratch',
             quickAsk: true,
             removeWorktreeOnArchive: false,
