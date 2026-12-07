@@ -7,6 +7,11 @@
  * lane and merges once it is approved and green. The Merging host judges the
  * call as it does the button, so a draft, someone else's PR or a closed one is
  * refused, and the session reads why.
+ *
+ * The description also says what landing a stack does, so a session can answer
+ * "will this squash my stack together?" without reading the lane runner: in a
+ * Switchboard lane each PR merges on its own into the trunk (`mergeMethod` in
+ * `runner.ts`), a stacked one held until its base merges (`stages.ts`).
  */
 import {ARCHIVE_TOOL_SERVER, type ArchiveToolOutcome, type McpTool} from '../session/archive-tool';
 import {landedToastText} from './land-it';
@@ -24,10 +29,21 @@ export const LAND_TOOL_DEFINITION: McpTool['definition'] = {
         "approved and its checks are green, one at a time in its repository's lane. The user usually reviews " +
         'their own pull requests, including the ones you open, before they merge, and landing skips that. Only ' +
         'call this when the user explicitly asked you to land, or merge, this pull request; never on your own ' +
-        'initiative, and never just because you opened one. Pass the pull request\'s URL (as `gh pr create` ' +
+        "initiative, and never just because you opened one. Pass the pull request's URL (as `gh pr create` " +
         'prints it) or `owner/repo#number`. Only your own open pull requests that are ready for review land; a ' +
         'draft, a closed one or a teammate’s is refused, and the result says why. Landing one that is already ' +
-        'landed says where it stands. Carry on with your reply after calling it.',
+        'landed says where it stands. ' +
+        'Stacked pull requests: landing one never merges it into the pull request below it, and never folds the ' +
+        'stack into one commit. In a repository whose lane Switchboard runs itself, each pull request merges on ' +
+        'its own, into the trunk, with the first method the repository allows (squash, else a merge commit, else ' +
+        'rebase): when squash is allowed, each one becomes one commit on the trunk holding only its own changes. ' +
+        'A pull request stacked on another branch is held, keeping its place, until that branch merges; once it ' +
+        'is retargeted to the trunk it is updated, checked and merged like any other, and should the merged ' +
+        'commits below it conflict, a fix errand rebases it with `--onto` past them. So land each pull request ' +
+        'of a stack you are asked to land, bottom to top, and let the bottom one merge through the Merge manager ' +
+        'rather than by hand, or the ones above may not move to the trunk. In a repository whose lane is the ' +
+        "team's merge-queue Action, the Action takes a stack as one entry and merges it its own way. " +
+        'Carry on with your reply after calling it.',
     inputSchema: {
         type: 'object',
         properties: {
