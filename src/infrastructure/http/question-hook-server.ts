@@ -17,9 +17,9 @@
  * turn is also when a session that asked to be archived is archived. The
  * parsing is all in `domain/grill/hook-input.ts`; this server only does I/O.
  *
- * `POST /onepassword/<launchId>` takes every Bash call before it runs. One
- * that will reach 1Password is held, as a question is, until the user answers
- * the heads-up pop-up; any other is let go at once.
+ * `POST /bash/<launchId>` takes every Bash call as it starts and ends, and
+ * lets it go at once: the Touch ID panel only reads what each session has
+ * running, to say why it asks 1Password for Touch ID.
  *
  * And `POST /mcp/<launchId>` serves the session Switchboard's own MCP server,
  * with `archive_session` and, where they are given, `show_page` and `land`;
@@ -41,7 +41,7 @@ import {
     parseSubagentHook,
     TRANSCRIPT_TAIL_BYTES,
 } from '../../domain/grill/hook-input';
-import {parseOnePasswordHookInput} from '../../domain/onepassword/heads-up';
+import {parseBashHook, type BashHookEvent} from '../../domain/onepassword/bash-calls';
 import {archiveToolReply, type ArchiveToolOutcome, type McpTool} from '../../domain/session/archive-tool';
 import {pageTool, type PageInput} from '../../domain/session/page-tool';
 import {finishErrandTool} from '../../domain/merge-manager/errands';
@@ -51,14 +51,14 @@ import {parseQuestionHookInput, QUESTION_HOOK_TOKEN_HEADER} from '../../domain/q
 import type {Logger} from '../../application/ports/logger';
 import type {HookReceiver, QuestionHookEndpoint} from '../../application/ports/question-hook';
 import type {TranscriptTail} from '../../application/ports/transcript-tail';
-import type {OnePasswordHeadsUpService} from '../../application/services/onepassword-heads-up-service';
 
 /** Far more than any question set; a body this big is not from the CLI. */
 const MAX_BODY_BYTES = 1024 * 1024;
 
-const HOOK_PATH = /^\/(ask|stop|prompt|subagent|mcp|onepassword)\/([^/?#]+)$/;
+const HOOK_PATH = /^\/(ask|stop|prompt|subagent|mcp|bash|onepassword)\/([^/?#]+)$/;
 
-type Route = 'ask' | 'stop' | 'prompt' | 'subagent' | 'mcp' | 'onepassword';
+/** `onepassword` is the Bash route's old name, which sessions started before it was renamed still post to. */
+type Route = 'ask' | 'stop' | 'prompt' | 'subagent' | 'mcp' | 'bash' | 'onepassword';
 
 export interface QuestionHookServerDeps {
     /**
@@ -102,10 +102,15 @@ export interface QuestionHookServerDeps {
      */
     triageTool?: {isTriage(launchId: string): boolean; finish(launchId: string, args: unknown): ArchiveToolOutcome};
     /**
-     * Where Bash calls that will reach 1Password go, held. Without one (the
-     * agent on a VM) every Bash call is let go at once.
+     * Where each session's Bash calls, prompts, turn ends and subagent stops
+     * go, for the Touch ID panel's "why". Without one (the agent on a VM)
+     * Bash hooks are let go and forgotten.
      */
-    onePassword?: Pick<OnePasswordHeadsUpService, 'receive'>;
+    bashCalls?: {
+        hear(launchId: string, event: BashHookEvent): void;
+        turnMoved(launchId: string): void;
+        agentStopped(launchId: string, agent: string): void;
+    };
     log: Logger;
 }
 
@@ -203,17 +208,28 @@ export class QuestionHookServer implements QuestionHookEndpoint {
         }
         if (route === 'stop') return this.stopped(launchId, body, res);
         if (route === 'mcp') return this.mcp(launchId, body, res);
-        if (route === 'onepassword') return this.onePassword(launchId, body, res);
+        if (route === 'bash' || route === 'onepassword') {
+            this.json(res, {});
+            const event = parseBashHook(body);
+            if (event) this.deps.bashCalls?.hear(launchId, event);
+            return;
+        }
         if (route === 'prompt') {
             this.json(res, {});
             const prompt = parsePromptHook(body);
-            if (prompt !== null) this.deps.receiver.promptSubmitted(launchId, prompt);
+            if (prompt !== null) {
+                this.deps.bashCalls?.turnMoved(launchId);
+                this.deps.receiver.promptSubmitted(launchId, prompt);
+            }
             return;
         }
         if (route === 'subagent') {
             this.json(res, {});
             const change = parseSubagentHook(body);
-            if (change) this.deps.receiver.subagentChanged(launchId, change.event, change.agentId);
+            if (change) {
+                if (change.event === 'stop') this.deps.bashCalls?.agentStopped(launchId, change.agentId);
+                this.deps.receiver.subagentChanged(launchId, change.event, change.agentId);
+            }
             return;
         }
 
@@ -222,14 +238,6 @@ export class QuestionHookServer implements QuestionHookEndpoint {
         if (!asked) return this.json(res, {});
 
         this.hold(res, (reply) => this.deps.receiver.receive(launchId, asked, reply));
-    }
-
-    /** A Bash call: held for the heads-up when it will reach 1Password, let go otherwise. */
-    private onePassword(launchId: string, body: unknown, res: http.ServerResponse): void {
-        const receiver = this.deps.onePassword;
-        const call = receiver ? parseOnePasswordHookInput(body) : null;
-        if (!receiver || !call) return this.json(res, {});
-        this.hold(res, (reply) => receiver.receive(launchId, call, reply));
     }
 
     /**
@@ -259,6 +267,7 @@ export class QuestionHookServer implements QuestionHookEndpoint {
     /** The turn is over either way: let the CLI go, then hand on what the turn wrote. */
     private stopped(launchId: string, body: unknown, res: http.ServerResponse): void {
         this.json(res, {});
+        this.deps.bashCalls?.turnMoved(launchId);
         const stop = parseStopHook(body);
         if (stop) {
             const tail =

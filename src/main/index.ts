@@ -93,6 +93,7 @@ function main(): void {
             .shutdown()
             .catch((err: Error) => container.log.warn('[phone] shutdown failed:', err.message));
         container.projectsWatcher.stop();
+        container.touchIdWatch.stop();
         container.scheduleManager.stop();
         container.questionHook.stop();
         // Close the VM links first: their sessions keep running on the VM.
@@ -185,6 +186,7 @@ async function start(container: Container): Promise<void> {
     container.quickAskHotkey.apply();
 
     container.projectsWatcher.start();
+    if (process.platform === 'darwin') container.touchIdWatch.start();
     container.schedules.ensureCreatorCommand();
     container.schedules.start();
     container.scheduleManager.start();

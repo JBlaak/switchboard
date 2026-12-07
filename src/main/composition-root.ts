@@ -48,7 +48,10 @@ import {AgentBundleBuilder, agentBundleSources, bundledAgentVersion} from '../in
 import {OpenSshProvisioner} from '../infrastructure/ssh/ssh-provisioner';
 import {NodeClaudeConfigSource} from '../infrastructure/fs/claude-config-source';
 import {QuestionService} from '../application/services/question-service';
-import {OnePasswordHeadsUpService} from '../application/services/onepassword-heads-up-service';
+import {TouchIdWatch} from '../application/services/touch-id-watch';
+import {BashCallLog} from '../application/services/bash-call-log';
+import {PsProcessTable} from '../infrastructure/system/ps-process-table';
+import {JxaDialogFinder} from '../infrastructure/system/jxa-dialog-finder';
 import {ProjectListService} from '../application/services/project-list-service';
 import {ProjectFolderService} from '../application/services/project-folder-service';
 import {RemoteConnectionSupervisor} from '../application/services/remote-connection-supervisor';
@@ -240,7 +243,7 @@ export interface Container {
     readonly grill: GrillService;
     readonly questionHook: QuestionHookServer;
     /** The 1Password heads-ups waiting on the user. */
-    readonly onePasswordHeadsUp: OnePasswordHeadsUpService;
+    readonly touchIdWatch: TouchIdWatch;
     /** The heads-up pop-up's window, once one exists. */
     headsUpWindow(): HeadsUpWindow | null;
 
@@ -495,6 +498,8 @@ export function buildContainer(): Container {
         promptSubmitted: (...args) => grill.promptSubmitted(...args),
         subagentChanged: (...args) => grill.subagentChanged(...args),
     };
+    // Each session's running Bash calls, for the Touch ID panel's "why".
+    const bashCalls = new BashCallLog({registry, transcripts: new FileTranscriptTail(fs)});
     const questionHook = new QuestionHookServer({
         receiver: hookReceiver,
         transcripts: new FileTranscriptTail(fs),
@@ -529,20 +534,36 @@ export function buildContainer(): Container {
                     ? bugTriage.finish(launchId, args)
                     : {ok: false, message: 'The Bug manager is not running yet, so nothing was recorded.'},
         },
-        onePassword: {receive: (...args) => onePasswordHeadsUp.receive(...args)},
+        bashCalls,
         log,
     });
-    // The 1Password heads-up pop-up. A window can only be made once the app is
-    // ready, and a heads-up only comes long after, so it is made at the first.
+    // The Touch ID panel, beside 1Password's own dialog. A window can only be
+    // made once the app is ready, and a request only waits long after, so it
+    // is made at the first.
     let headsUpWindow: HeadsUpWindow | null = null;
-    const onePasswordHeadsUp = new OnePasswordHeadsUpService({
-        registry,
-        clock,
-        log,
+    const touchIdWatch = new TouchIdWatch({
+        processes: new PsProcessTable(),
+        dialogs: new JxaDialogFinder(log),
         panel: {
-            show: (headsUp) => (headsUpWindow ??= new HeadsUpWindow(appDir())).show(headsUp),
-            hide: () => headsUpWindow?.hide(),
+            show: (rows, dialog) => {
+                if (rows.length === 0 && !headsUpWindow) return;
+                (headsUpWindow ??= new HeadsUpWindow(appDir())).show(rows, dialog);
+            },
         },
+        clock,
+        timers,
+        sessions: () =>
+            registry.snapshot().map(([key, session]) => {
+                const cached = repository.getCachedSession(key);
+                return {
+                    key,
+                    pid: session.pty.pid,
+                    projectPath: session.projectPath,
+                    name: repository.getMeta(key)?.name || cached?.aiTitle || cached?.summary || null,
+                };
+            }),
+        running: (key, command) => bashCalls.running(key, command),
+        log,
     });
     const questions = new QuestionService({
         registry,
@@ -1867,7 +1888,7 @@ export function buildContainer(): Container {
         questions,
         grill,
         questionHook,
-        onePasswordHeadsUp,
+        touchIdWatch,
         headsUpWindow: () => headsUpWindow,
         sessionIndex,
         projects,

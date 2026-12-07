@@ -233,7 +233,7 @@ export class QuestionService {
                 stop: `${url}/stop/${id}`,
                 prompt: `${url}/prompt/${id}`,
                 subagent: `${url}/subagent/${id}`,
-                onePassword: `${url}/onepassword/${id}`,
+                bash: `${url}/bash/${id}`,
             },
             token,
         );
