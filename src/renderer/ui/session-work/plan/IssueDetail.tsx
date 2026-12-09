@@ -4,7 +4,9 @@
  * its acceptance criteria, and the actions. ↑/↓ step through the issues in
  * level order; the page hears those keys (see `plan/load`).
  *
- * Open issue and Open PR always show. Jump to session and Start session come
+ * Open issue and Open PR always show. Land it, through `IssueActions`, shows
+ * beside them for the issue's open PR when it is yours, disabled on a draft,
+ * and its landed stage once landed, as every other place draws it. Jump to session and Start session come
  * through `IssueActions` (#125, wired in `issue-actions`), and show nothing
  * without them. A Locked issue asks before it starts, saying what it stacks
  * on (A3); a warning or a refusal shows inline. A refusal because the
@@ -31,6 +33,7 @@ import type {IssueActions, PlanHandlers} from './types';
 import {StartWhereButtons} from '../../session-handoff/StartWhereButtons';
 import {handOffQuestion} from '../../../../application/services/start-on-vm';
 import {StartSteps} from '../../session-handoff/StartSteps';
+import type {LandCandidate} from '../../../../domain/merge-manager/land-it';
 
 export function IssueDetail({
     plan,
@@ -52,6 +55,7 @@ export function IssueDetail({
     const unlocks = layout.unlocks(issue);
     const ticked = issue.acceptance.filter((item) => item.done).length;
     const pr = mainPullRequest(issue);
+    const land = pr ? landCandidate(issue, pr) : null;
     const session = issueActions?.sessionFor?.(issue) ?? null;
     // A wayfinder ticket is taken from the frontier only: a blocked one waits on a decision, not a PR.
     const startable = plan.wayfinder ? state === 'ready' : state === 'ready' || state === 'locked';
@@ -267,6 +271,7 @@ export function IssueDetail({
                                   : 'Start session on #' + issue.number}
                         </button>
                     )}
+                    {land && issueActions?.landIt?.(land)}
                     <button type="button" className="sw-btn" onClick={() => on.open(issueUrl(issue))}>
                         Open issue
                     </button>
@@ -282,6 +287,12 @@ export function IssueDetail({
             </div>
         </aside>
     );
+}
+
+/** The issue's PR as Land it knows it. */
+function landCandidate(issue: PlanIssue, pr: PlanIssue['pullRequests'][number]): LandCandidate {
+    const state = pr.state === 'open' && pr.draft ? 'draft' : pr.state;
+    return {repository: issue.repository, number: pr.number, state, mine: pr.mine === true};
 }
 
 /**

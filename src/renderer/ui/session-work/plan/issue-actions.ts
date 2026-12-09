@@ -11,7 +11,7 @@
  * Starting needs a project to make the worktree in; without one the view
  * offers no Start session.
  */
-import {useMemo} from 'react';
+import {createElement, useMemo} from 'react';
 import {dispatch, getState} from '../../../state/app-store';
 import {sessionMap} from '../../../state/session-store';
 import {useStore} from '../../use-store';
@@ -28,6 +28,7 @@ import {reloadOwners} from './load';
 import {pulseSessionRow} from '../../session-list/pulse';
 import {isRemoteProjectPath} from '../../../../domain/project/remote-target';
 import type {HandoffHost} from '../../../../application/services/project-handoff';
+import {LandIt} from '../../merge-manager/LandIt';
 
 const NO_OWNERS: IdRecord<string> = {};
 const NO_BUSY: IdRecord<boolean> = {};
@@ -124,6 +125,7 @@ export function useIssueActions(projectPath: string | null, {show = true}: {show
             start: pending,
             levelStart,
             vmHosts,
+            landIt: (pr) => createElement(LandIt, {pr}),
         };
         if (!projectPath) return actions;
         return {

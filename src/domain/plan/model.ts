@@ -38,6 +38,8 @@ export interface PlanPullRequest {
     deletions: number;
     headRef: string;
     baseRef: string;
+    /** The user `gh` signs in as opened it: only then does the issue's detail offer Land it. */
+    mine?: boolean;
     /**
      * Only on a PR labelled `automerge:opt-in`: what the merge queue (#315)
      * last wrote on it, its `automerge` status, or null before its first pass.
