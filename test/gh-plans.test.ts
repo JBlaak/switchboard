@@ -212,6 +212,57 @@ test('an open and a draft closing PR map their state and draft flag', async () =
     );
 });
 
+test('a closing PR says whether the user opened it, from viewerDidAuthor', async () => {
+    /* Given */
+    const response = james22With(25, (node) => {
+        node.closedByPullRequestsReferences.nodes = [
+            {
+                number: 80,
+                state: 'OPEN',
+                isDraft: false,
+                additions: 3,
+                deletions: 1,
+                headRefName: '25-a',
+                baseRefName: 'main',
+                viewerDidAuthor: true,
+            },
+            {
+                number: 81,
+                state: 'OPEN',
+                isDraft: false,
+                additions: 3,
+                deletions: 1,
+                headRefName: '25-b',
+                baseRefName: 'main',
+                viewerDidAuthor: false,
+            },
+            {
+                number: 82,
+                state: 'OPEN',
+                isDraft: false,
+                additions: 3,
+                deletions: 1,
+                headRefName: '25-c',
+                baseRefName: 'main',
+            },
+        ];
+    });
+
+    /* When */
+    const plan = await new GhCli({run: answering(response)}).plan('JBlaak/James', 22);
+
+    /* Then */
+    const issue = plan!.issues.find((candidate) => candidate.number === 25)!;
+    assert.deepEqual(
+        issue.pullRequests.map((pr) => [pr.number, pr.mine]),
+        [
+            [80, true],
+            [81, false],
+            [82, undefined],
+        ],
+    );
+});
+
 test('a plan names its parent as a breadcrumb', async () => {
     /* Given */
     const copy = structuredClone(james22) as any;

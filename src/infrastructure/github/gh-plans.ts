@@ -66,7 +66,7 @@ const PLAN_ISSUE_FIELDS = `number title state stateReason updatedAt body
           assignees(first: 1) { totalCount }
           blockedBy(first: ${BLOCKERS_PER_ISSUE}) { nodes { ${BLOCKER_FIELDS} } }
           closedByPullRequestsReferences(first: ${CLOSING_PULL_REQUESTS_PER_ISSUE}, includeClosedPrs: true) {
-            nodes { number state isDraft additions deletions headRefName baseRefName
+            nodes { number state isDraft viewerDidAuthor additions deletions headRefName baseRefName
               ${LABELS}
               commits(last: 1) { nodes { commit { status { context(name: "${AUTOMERGE_CONTEXT}") { state description } } } } }
             }
@@ -392,6 +392,7 @@ function toPullRequest(node: any): PlanPullRequest {
         deletions: typeof node.deletions === 'number' ? node.deletions : 0,
         headRef: node.headRefName ?? '',
         baseRef: node.baseRefName ?? '',
+        ...(typeof node.viewerDidAuthor === 'boolean' ? {mine: node.viewerDidAuthor} : {}),
         ...(optedIn(node)
             ? {queue: {automerge: toAutomergeStatus(node.commits?.nodes?.[0]?.commit?.status?.context)}}
             : {}),

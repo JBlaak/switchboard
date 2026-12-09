@@ -7,6 +7,8 @@ import type {IssueKey, Plan, PlanSummary} from '../../../../domain/plan/model';
 import type {PlanLevelStart, PlanStart, SessionPlansAnswer} from '../../../state/plan-slice';
 import type {HandoffHost} from '../../../../application/services/project-handoff';
 import type {MapLauncher} from '../../../../domain/plan/start';
+import type {LandCandidate} from '../../../../domain/merge-manager/land-it';
+import type {ReactNode} from 'react';
 
 /** The plan page's pin, which puts the plan at the top of the sidebar; the Plan tab has none. */
 export interface PlanPinControl {
@@ -108,6 +110,8 @@ export interface IssueActions {
         plan: Plan,
         launcher: MapLauncher,
     ): Promise<{ok: true; sessionId: string} | {ok: false; reason: string}>;
+    /** Land it for an issue's PR, as every other place draws it, or its landed stage. */
+    landIt?(pr: LandCandidate): ReactNode;
 }
 
 export const NO_HANDLERS: PlanHandlers = {

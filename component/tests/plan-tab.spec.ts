@@ -430,3 +430,40 @@ test.describe('the hand-off question on a start', () => {
         });
     }
 });
+
+/** #1302's open PR, #1320, opened by the user. */
+const LOGIN_PLAN_MINE = {
+    ...LOGIN_PLAN,
+    issues: LOGIN_PLAN.issues.map((i) =>
+        i.number === 1302 ? {...i, pullRequests: i.pullRequests.map((p) => ({...p, mine: true}))} : i,
+    ),
+};
+
+test.describe('land it', () => {
+    test('an issue whose open PR is yours lands it from its detail', async ({page, api}) => {
+        /* Given */
+        setUp(api, plansStub(LOGIN_PLAN_MINE));
+        api.handle('mergeManagerLand', async () => ({ok: false as const, reason: 'not now'}));
+        await openPlanTab(page, api);
+        await node(page, 1302).click();
+
+        /* When */
+        await detail(page).getByRole('button', {name: 'Land it'}).click();
+
+        /* Then */
+        await expect.poll(() => api.callsTo('mergeManagerLand')).toContainEqual(['acme/api', 1320]);
+    });
+
+    test('an issue whose PR is someone else’s offers no Land it', async ({page, api}) => {
+        /* Given */
+        setUp(api, plansStub());
+        await openPlanTab(page, api);
+
+        /* When */
+        await node(page, 1302).click();
+
+        /* Then */
+        await expect(detail(page).getByRole('button', {name: 'Open PR #1320'})).toBeVisible();
+        await expect(detail(page).getByRole('button', {name: 'Land it'})).toHaveCount(0);
+    });
+});
