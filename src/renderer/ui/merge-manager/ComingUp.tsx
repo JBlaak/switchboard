@@ -6,8 +6,10 @@
  * is clear, and whether updating the head loses its approval); its blocks
  * the PRs that move, each with a pin under its end for when it merges ("≈"
  * when rough); flags standing on it for the parked ones (held, fixing, needs
- * you), where they keep their place; and under it the repository's not
- * landed PRs counted by status. A footer sums it up, with View all for the
+ * you) and the untimed ones (?), where they keep their place; and under it
+ * the repository's not landed PRs counted by status. A repository with only
+ * not landed PRs has a track of its counts alone. Tracks go most recently
+ * active first. A footer sums it up, with View all for the
  * Not landed page.
  *
  * A block or a flag selects its PR; a count scrolls to its status's section.
@@ -49,14 +51,19 @@ export function ComingUp({
     const left = (at: number): string => ((at - line.from) / span) * 100 + '%';
     const hours = span > 60 * 60_000;
     const footer = comingUpFooter(line, times, notLanded);
-    const summary = [footer.landed, footer.parked, footer.notLanded].filter((part): part is string => !!part);
+    const summary = [footer.landed, footer.parked, footer.untimed, footer.notLanded].filter(
+        (part): part is string => !!part,
+    );
+    const rough = line.tracks.some((track) => track.blocks.some((block) => block.rough));
+    const untimed = line.tracks.some((track) => track.flags.some((flag) => flag.tone === 'untimed'));
+    const legend = [rough ? 'Dashed and ≈: rough, further back in its lane' : null, untimed ? '?: no time yet' : null]
+        .filter((part): part is string => part !== null)
+        .join(' · ');
     return (
         <section className="mm-card mm-timeline" aria-label="Coming up">
             <div className="mm-card-head">
                 <h2>{hours ? `The next ${Math.round(span / 3_600_000)} hours` : 'The next hour'}</h2>
-                {line.tracks.some((track) => track.blocks.some((block) => block.rough)) && (
-                    <span>Dashed and ≈: rough, further back in its lane</span>
-                )}
+                {legend && <span>{legend}</span>}
             </div>
             <div className="mm-tl">
                 <div className="mm-tl-axis" aria-hidden="true">

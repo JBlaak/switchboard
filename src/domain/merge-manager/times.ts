@@ -11,12 +11,15 @@
  * included. From place 3 on an estimate is rough: rounded to 5 minutes, and
  * shown faded.
  *
- * The timeline lays each lane's turns out from now, one track per lane.
+ * The timeline lays each lane's turns out from now, one track per lane, and
+ * one more per repository with only not landed PRs, most recently active
+ * first.
  *
  * Pure; times are epoch ms.
  */
 import {MIN_ESTIMATE_MS, QUEUE_STEP_MS, expectedMinutes} from '../project/merge-queue';
 import type {LandedView} from './model';
+import type {OpenPullRequest} from './not-landed';
 import type {PageLane, PageRow} from './page';
 
 const MINUTE = 60_000;
@@ -156,6 +159,11 @@ export interface TimelineBlock {
  * so they take no time on the line. A flag stands where they keep their
  * place: at the end of the timed block they come after in their lane's
  * order (at the start for none). Several at one spot share one flag.
+ *
+ * Untimed PRs get flags of their own the same way: landed PRs that move but
+ * have no merge time to draw (no CI run to go by, no place in the queue), at
+ * their place, and those whose turn starts past the timeline's end, at the
+ * end.
  */
 export interface TimelineFlag {
     /** Where it stands, as a fraction of the timeline's width. */
@@ -163,8 +171,8 @@ export interface TimelineFlag {
     /** The parked PRs it stands for, in lane order. */
     readonly keys: readonly string[];
     readonly numbers: readonly number[];
-    /** The strongest of them: needs you over fixing over held. */
-    readonly tone: 'needsYou' | 'fixing' | 'held';
+    /** The strongest of them: needs you over fixing over held; untimed ones never share a flag with parked ones. */
+    readonly tone: 'needsYou' | 'fixing' | 'held' | 'untimed';
     /** "#498 fix errand stopped · #511 held until approved". */
     readonly title: string;
 }
@@ -189,19 +197,30 @@ const SPAN_MAX_MS = 4 * 60 * MINUTE;
 
 /**
  * Each lane's turns from now: at least the next hour, and as far as the last
- * merge (in half hours, four hours at most), with a flag where its parked PRs
- * keep their place. A lane with only parked PRs has a track of flags alone.
- * Null when no lane has a time or a parked PR.
+ * merge (in half hours, four hours at most), with a flag where its parked and
+ * untimed PRs keep their place, so every landed PR is on it. A repository
+ * with only not landed PRs (`open`) has a track too, empty but for its
+ * counts. Tracks go most recently active first: by the newest land or open
+ * of a PR still open there. Null when there are no open PRs at all.
  */
 export function timeline(
     lanes: readonly PageLane[],
     times: ReadonlyMap<string, LaneTimes>,
     now: number,
+    open: readonly OpenPullRequest[] = [],
 ): Timeline | null {
     const timesOf = (lane: PageLane): ReadonlyMap<string, RowTime> =>
         times.get(lane.repository)?.rows ?? new Map<string, RowTime>();
-    const shown = lanes.filter((lane) => timesOf(lane).size > 0 || lane.rows.some(parked));
-    if (shown.length === 0) return null;
+    const shown = lanes.filter((lane) => lane.rows.length > 0);
+    const notLandedOnly = new Map<string, string>();
+    for (const pr of open) {
+        const id = pr.repository.toLowerCase();
+        if (!shown.some((lane) => lane.repository.toLowerCase() === id) && !notLandedOnly.has(id)) {
+            notLandedOnly.set(id, pr.repository);
+        }
+    }
+    if (shown.length === 0 && notLandedOnly.size === 0) return null;
+    const active = lastActive(shown, open);
     const ends = shown.map((lane) => times.get(lane.repository)?.clearsAt ?? null).filter((at) => at !== null);
     const last = ends.length > 0 ? Math.max(...ends) : now;
     const halfHour = 30 * MINUTE;
@@ -211,15 +230,12 @@ export function timeline(
     const ticks: number[] = [];
     for (let at = Math.ceil(now / tick) * tick; at < to; at += tick) if (at > now) ticks.push(at);
     const fraction = (at: number): number => Math.min(1, Math.max(0, (at - now) / span));
-    return {
-        from: now,
-        to,
-        ticks,
-        tracks: shown.map((lane) => {
+    const tracks: TimelineTrack[] = [
+        ...shown.map((lane) => {
             const rows = timesOf(lane);
             return {
                 repository: lane.repository,
-                flags: flagsOf(lane, rows, fraction),
+                flags: flagsOf(lane, rows, to, fraction),
                 blocks: lane.rows.flatMap((row) => {
                     const time = rows.get(row.key);
                     if (!time || time.from >= to) return [];
@@ -236,7 +252,29 @@ export function timeline(
                 }),
             };
         }),
+        ...[...notLandedOnly.values()].map((repository) => ({repository, blocks: [], flags: []})),
+    ];
+    const activity = (track: TimelineTrack): number => active.get(track.repository.toLowerCase()) ?? 0;
+    return {
+        from: now,
+        to,
+        ticks,
+        tracks: tracks.sort(
+            (a, b) => activity(b) - activity(a) || a.repository.toLowerCase().localeCompare(b.repository.toLowerCase()),
+        ),
     };
+}
+
+/** When something last happened in each repository (lower-case): the newest land or open of a PR still open there. */
+function lastActive(lanes: readonly PageLane[], open: readonly OpenPullRequest[]): Map<string, number> {
+    const active = new Map<string, number>();
+    const seen = (repository: string, at: number): void => {
+        const id = repository.toLowerCase();
+        active.set(id, Math.max(active.get(id) ?? 0, at));
+    };
+    for (const lane of lanes) for (const row of lane.rows) seen(lane.repository, row.landed.landedAt);
+    for (const pr of open) seen(pr.repository, pr.createdAt);
+    return active;
 }
 
 type ParkedTone = TimelineFlag['tone'];
@@ -246,24 +284,44 @@ function parked(row: PageRow): boolean {
     return row.stage.kind === 'held' || row.stage.kind === 'fixing' || row.stage.kind === 'needsYou';
 }
 
-const TONE_WEIGHT: Readonly<Record<ParkedTone, number>> = {held: 0, fixing: 1, needsYou: 2};
+const TONE_WEIGHT: Readonly<Record<ParkedTone, number>> = {untimed: -1, held: 0, fixing: 1, needsYou: 2};
 
-/** A lane's parked PRs, one flag per spot: the end of the last timed row before them, the start for none. */
-function flagsOf(lane: PageLane, rows: ReadonlyMap<string, RowTime>, fraction: (at: number) => number): TimelineFlag[] {
-    const spots = new Map<number, PageRow[]>();
+/**
+ * A lane's PRs without a block, one flag per spot and kind: parked ones and
+ * untimed ones at the end of the last timed row before them (the start for
+ * none), and those whose turn starts past the timeline's end at its end.
+ */
+function flagsOf(
+    lane: PageLane,
+    rows: ReadonlyMap<string, RowTime>,
+    to: number,
+    fraction: (at: number) => number,
+): TimelineFlag[] {
+    const spots = new Map<string, {at: number; rows: {row: PageRow; note: string | null}[]}>();
+    const put = (spot: number, untimed: boolean, row: PageRow, note: string | null): void => {
+        const id = `${spot}|${untimed}`;
+        const entry = spots.get(id) ?? {at: spot, rows: []};
+        entry.rows.push({row, note});
+        spots.set(id, entry);
+    };
     let at = 0;
     for (const row of lane.rows) {
         const time = rows.get(row.key);
         if (time) at = fraction(time.at);
-        else if (parked(row)) spots.set(at, [...(spots.get(at) ?? []), row]);
+        if (time && time.from >= to) put(1, true, row, 'merges after the timeline ends');
+        else if (time) continue;
+        else if (parked(row)) put(at, false, row, null);
+        else put(at, true, row, 'no merge time yet');
     }
-    return [...spots].map(([spot, parkedRows]) => ({
+    return [...spots.values()].map(({at: spot, rows: flagged}) => ({
         at: spot,
-        keys: parkedRows.map((row) => row.key),
-        numbers: parkedRows.map((row) => row.number),
-        tone: parkedRows
-            .map((row) => row.stage.kind as ParkedTone)
+        keys: flagged.map(({row}) => row.key),
+        numbers: flagged.map(({row}) => row.number),
+        tone: flagged
+            .map(({row}) => (parked(row) ? (row.stage.kind as ParkedTone) : 'untimed'))
             .reduce((strongest, tone) => (TONE_WEIGHT[tone] > TONE_WEIGHT[strongest] ? tone : strongest)),
-        title: parkedRows.map((row) => `#${row.number} ${row.words.title}`).join(' · '),
+        title: flagged
+            .map(({row, note}) => `#${row.number} ${row.words.title}` + (note ? `, ${note}` : ''))
+            .join(' · '),
     }));
 }
