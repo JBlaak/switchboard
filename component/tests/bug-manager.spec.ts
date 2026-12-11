@@ -245,39 +245,64 @@ test('Fix is off for a Bugsnag project linked to no local project', async ({page
     await expect(bugPage(page).getByText('Link a project first: Settings → Bug manager.')).toBeVisible();
 });
 
-test('Mark as fixed on Bugsnag moves the bug to Done, and says why when Bugsnag says no', async ({
+test('X marks bugs fixed one after another without waiting for Bugsnag, and brings one back when Bugsnag says no', async ({
     page,
     api,
     mainInbox,
 }) => {
     /* Given */
-    api.handle('bugMarkFixed', (key) => {
+    let answerTrending = (): void => {};
+    const trendingAnswered = new Promise<void>((resolve) => (answerTrending = resolve));
+    api.handle('bugMarkFixed', async (key) => {
         if (key.endsWith(QUIET)) throw new Error('Bugsnag said no (403)');
+        await trendingAnswered;
         return mainInbox.change(key, (item) => finish(item, FIXTURE_NOW));
     });
+    await page.keyboard.press('Meta+b');
+    await expect(row(page, TRENDING)).toHaveAttribute('aria-selected', 'true');
+
+    /* When */
+    await page.keyboard.press('x');
+
+    /* Then: gone from the inbox and on to the next bug while Bugsnag has not answered */
+    await expect(row(page, TRENDING)).toBeHidden();
+    await expect(row(page, QUIET)).toHaveAttribute('aria-selected', 'true');
+
+    /* When */
+    await page.keyboard.press('x');
+
+    /* Then */
+    await expect(row(page, UNLINKED, ANDROID)).toHaveAttribute('aria-selected', 'true');
+    await expect(bugPage(page).getByRole('status')).toContainText(
+        'Could not mark "QueryException: Deadlock found" fixed on Bugsnag: Bugsnag said no (403)',
+    );
+    await expect(row(page, QUIET)).toBeVisible();
+    await expect(row(page, TRENDING)).toBeHidden();
+
+    /* When */
+    answerTrending();
+    await bugPage(page).getByRole('tab', {name: /^Done/}).click();
+
+    /* Then */
+    await expect(row(page, TRENDING)).toContainText('Marked fixed in Bugsnag');
+    expect(api.callsTo('bugMarkFixed')).toEqual([[`bug:${API}:${TRENDING}`], [`bug:${API}:${QUIET}`]]);
+});
+
+test('Mark as fixed on Bugsnag on the detail moves the bug to Done', async ({page, api, mainInbox}) => {
+    /* Given */
+    api.handle('bugMarkFixed', (key) => mainInbox.change(key, (item) => finish(item, FIXTURE_NOW)));
     await page.keyboard.press('Meta+b');
     await row(page, QUIET).click();
 
     /* When */
-    await bugPage(page).getByRole('button', {name: 'Mark as fixed on Bugsnag'}).click();
+    await bugPage(page)
+        .getByRole('button', {name: /^Mark as fixed on Bugsnag/})
+        .click();
 
     /* Then */
-    await expect(bugPage(page).getByRole('status')).toContainText(
-        'Could not mark it fixed on Bugsnag: Bugsnag said no (403)',
-    );
-    await expect(row(page, QUIET)).toBeVisible();
-    await expect(bugPage(page).getByRole('button', {name: 'Mark as fixed on Bugsnag'})).toBeEnabled();
-
-    /* When */
-    await row(page, TRENDING).click();
-    await bugPage(page).getByRole('button', {name: 'Mark as fixed on Bugsnag'}).click();
-
-    /* Then */
-    await expect(row(page, TRENDING)).toBeHidden();
-    await expect(bugPage(page).getByRole('status')).toBeHidden();
+    await expect(row(page, QUIET)).toBeHidden();
     await bugPage(page).getByRole('tab', {name: /^Done/}).click();
-    await expect(row(page, TRENDING)).toContainText('Marked fixed in Bugsnag');
-    expect(api.callsTo('bugMarkFixed')).toEqual([[`bug:${API}:${QUIET}`], [`bug:${API}:${TRENDING}`]]);
+    await expect(row(page, QUIET)).toContainText('Marked fixed in Bugsnag');
 });
 
 test('a bug seen again after its merge from an older release asks, and Treat as regressed brings it back unread', async ({

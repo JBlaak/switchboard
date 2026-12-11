@@ -17,6 +17,12 @@
  * Unread filter too, until the tab or filter changes or the page opens again:
  * otherwise J/K would push each row it lands on down below the unread ones,
  * and the next step would skip rows.
+ *
+ * **Mark as fixed.** X (or the button) moves the bug to Done at once and the
+ * cursor on to the next row; Bugsnag is told in the background, several bugs
+ * at a time. Until it answers the bug stays in Done here, through main's
+ * reloads too. When Bugsnag says no, the bug comes back as it was and the
+ * page names it.
  */
 import type {BugDetail} from '../../application/services/bug-fix-service';
 import type {SnoozeOptionView} from '../../application/services/inbox-settings-service';
@@ -52,10 +58,15 @@ export interface BugPageState {
     readonly fixing: string | null;
     /** A quick triage (T) being started. */
     readonly triaging: string | null;
-    /** A bug being marked fixed on Bugsnag, until Bugsnag answers. */
-    readonly markingFixed: string | null;
+    /** Bugs marked fixed here that Bugsnag has not answered for yet, by key: as they were, and as shown. */
+    readonly markingFixed: Readonly<Record<string, PendingFixed>>;
     /** One line about the last thing that went wrong; null when nothing did. */
     readonly notice: string | null;
+}
+
+export interface PendingFixed {
+    readonly before: InboxItem;
+    readonly after: InboxItem;
 }
 
 export type BugPageEvent =
@@ -77,7 +88,9 @@ export type BugPageEvent =
     | {type: 'bugSnoozeClosed'}
     | {type: 'bugFixing'; key: string | null}
     | {type: 'bugTriaging'; key: string | null}
-    | {type: 'bugMarkingFixed'; key: string | null}
+    | {type: 'bugMarkFixedStarted'; before: InboxItem; after: InboxItem}
+    | {type: 'bugMarkFixedSettled'; key: string; item: InboxItem | null}
+    | {type: 'bugMarkFixedFailed'; key: string; notice: string}
     | {type: 'bugPageNoticed'; notice: string | null};
 
 export const initialBugPageState: BugPageState = {
@@ -94,7 +107,7 @@ export const initialBugPageState: BugPageState = {
     snooze: null,
     fixing: null,
     triaging: null,
-    markingFixed: null,
+    markingFixed: {},
     notice: null,
 };
 
@@ -110,15 +123,17 @@ export function bugPageReducer(state: BugPageState, event: RendererEvent): BugPa
                 : state;
         case 'bugPageClosed':
             return state.snooze ? {...state, snooze: null} : state;
+        // A bug still being marked fixed stays in Done, whatever main read before Bugsnag answered.
         case 'bugPageLoaded':
-            return {...state, items: event.items, projects: event.projects, polledAt: event.polledAt, loaded: true};
-        case 'bugItemChanged': {
-            const at = state.items.findIndex((item) => item.key === event.item.key);
-            if (at < 0) return {...state, items: [...state.items, event.item]};
-            const items = [...state.items];
-            items[at] = event.item;
-            return {...state, items};
-        }
+            return {
+                ...state,
+                items: event.items.map((item) => state.markingFixed[item.key]?.after ?? item),
+                projects: event.projects,
+                polledAt: event.polledAt,
+                loaded: true,
+            };
+        case 'bugItemChanged':
+            return state.markingFixed[event.item.key] ? state : {...state, items: withItem(state.items, event.item)};
         case 'bugTabChosen':
             return {...state, tab: event.tab, filter: 'all', cursor: null, seenHere: [], snooze: null};
         case 'bugFilterChosen':
@@ -151,13 +166,37 @@ export function bugPageReducer(state: BugPageState, event: RendererEvent): BugPa
             return {...state, fixing: event.key};
         case 'bugTriaging':
             return {...state, triaging: event.key};
-        case 'bugMarkingFixed':
-            return {...state, markingFixed: event.key};
+        case 'bugMarkFixedStarted':
+            return {
+                ...state,
+                items: withItem(state.items, event.after),
+                markingFixed: {...state.markingFixed, [event.after.key]: {before: event.before, after: event.after}},
+                snooze: state.snooze?.key === event.after.key ? null : state.snooze,
+            };
+        case 'bugMarkFixedSettled': {
+            const {[event.key]: _settled, ...markingFixed} = state.markingFixed;
+            return {...state, markingFixed, items: event.item ? withItem(state.items, event.item) : state.items};
+        }
+        case 'bugMarkFixedFailed': {
+            const pending = state.markingFixed[event.key];
+            if (!pending) return state;
+            const {[event.key]: _failed, ...markingFixed} = state.markingFixed;
+            return {...state, markingFixed, items: withItem(state.items, pending.before), notice: event.notice};
+        }
         case 'bugPageNoticed':
             return {...state, notice: event.notice};
         default:
             return state;
     }
+}
+
+/** The items with `item` in place of the one with its key, or added. */
+function withItem(items: readonly InboxItem[], item: InboxItem): readonly InboxItem[] {
+    const at = items.findIndex((row) => row.key === item.key);
+    if (at < 0) return [...items, item];
+    const next = [...items];
+    next[at] = item;
+    return next;
 }
 
 // ── What the page shows ──
@@ -260,4 +299,16 @@ export function steppedBugCursor(state: BugPageState, step: 1 | -1): string | nu
     if (rows.length === 0) return null;
     const at = rows.findIndex((row) => row.key === bugCursorRow(state)?.key);
     return rows[Math.min(rows.length - 1, Math.max(0, at + step))]!.key;
+}
+
+/**
+ * Where the cursor goes when the row `key` leaves the page: the row after
+ * it, else the one before, else nowhere. A row that is not under the cursor
+ * leaves it where it is.
+ */
+export function cursorAfterLeaving(state: BugPageState, key: string): string | null {
+    if (bugCursorRow(state)?.key !== key) return state.cursor;
+    const rows = bugRows(state);
+    const at = rows.findIndex((row) => row.key === key);
+    return (rows[at + 1] ?? rows[at - 1])?.key ?? null;
 }

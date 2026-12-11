@@ -124,6 +124,19 @@ Paired phones are listed in the same place, where you can revoke one at any time
 | `C`     | Comment on the focused line |
 | `Esc`   | Back to Claude              |
 
+**In the Bug manager** (`⌘B`)
+
+| Keys               | Does                                                                  |
+| ------------------ | --------------------------------------------------------------------- |
+| `↑` `↓` or `J` `K` | Move, marking the bug seen                                            |
+| `F` or `Enter`     | Fix (on a bug in progress: open its session)                          |
+| `X`                | Mark as fixed on Bugsnag and move on to the next bug, without waiting |
+| `S`                | Snooze                                                                |
+| `B`                | Backlog                                                               |
+| `T`                | Quick triage                                                          |
+| `O`                | Open in Bugsnag                                                       |
+| `Esc`              | Close the snooze menu, then the page                                  |
+
 **In Claude's questions**
 
 | Keys               | Does                                        |
