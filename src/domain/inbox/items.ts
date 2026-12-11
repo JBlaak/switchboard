@@ -216,6 +216,17 @@ export function finish(item: InboxItem, at: number): InboxItem {
 }
 
 /**
+ * Marked fixed on Bugsnag: under Done from `at`. An earlier Fix's merge no
+ * longer counts, so events are judged from `at`.
+ */
+export function markFixed(item: InboxItem, at: number): InboxItem {
+    return finish(
+        updateFix(item, (work) => ({...work, markedFixed: true, seenAgain: null, quietSince: at})),
+        at,
+    );
+}
+
+/**
  * Stop working on it, or a session that ended without a PR: back in the
  * inbox, read, its work let go. A bug's Fix keeps how it ended (`noPr` shows
  * "Tried, no PR").
