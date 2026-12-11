@@ -314,6 +314,17 @@
         --flag: var(--sb-yellow);
         --flag-rgb: var(--sb-yellow-rgb);
     }
+    &.is-untimed {
+        i {
+            background: none;
+            border-left: 2px dashed var(--flag);
+        }
+        span {
+            box-shadow: none;
+            outline: 1px dashed rgba(var(--flag-rgb), 0.6);
+            outline-offset: -1px;
+        }
+    }
     &:hover span,
     &.is-selected span {
         background: rgba(var(--flag-rgb), 0.3);

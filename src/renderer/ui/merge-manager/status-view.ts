@@ -28,7 +28,7 @@ export function expectedClock(time: {readonly at: number; readonly rough: boolea
 
 // ── Coming up ──
 
-const FLAG_SIGN: Record<TimelineFlag['tone'], string> = {needsYou: '!', fixing: '↻', held: '‖'};
+const FLAG_SIGN: Record<TimelineFlag['tone'], string> = {needsYou: '!', fixing: '↻', held: '‖', untimed: '?'};
 
 /** A parked flag's cloth: "! #498" for one, "! 3" for several. */
 export function flagText(flag: TimelineFlag): string {
@@ -50,7 +50,9 @@ export function laneFacts(lane: PageLane | undefined, times: LaneTimes | undefin
     const ci = times?.runMs != null ? `CI ~${durationText(times.runMs)}` : null;
     const clear = times?.clearsAt != null ? `clear by ~${clock(times.clearsAt)}` : null;
     const warning = lane?.approvalLostOnPush ? 'updating the head loses its approval' : null;
-    const line = [kind, ci, clear].filter((part): part is string => part !== null).join(' · ');
+    const line = lane
+        ? [kind, ci, clear].filter((part): part is string => part !== null).join(' · ')
+        : 'nothing landed yet';
     const title = [
         lane?.repository ?? null,
         kind,
@@ -98,10 +100,11 @@ export function timePins(
     return pins;
 }
 
-/** The parts of Coming up's footer: "3 landed: next ~14:20, all by ~15:40", "2 parked", "+ 4 not landed". */
+/** The parts of Coming up's footer: "3 landed: next ~14:20, all by ~15:40", "2 parked", "1 without a time", "+ 4 not landed". */
 export interface ComingUpFooter {
     readonly landed: string | null;
     readonly parked: string | null;
+    readonly untimed: string | null;
     readonly notLanded: string | null;
 }
 
@@ -114,10 +117,17 @@ export function comingUpFooter(
     const next = timed.length > 0 ? Math.min(...timed.map((time) => time.at)) : null;
     const ends = [...times.values()].map((lane) => lane.clearsAt).filter((at): at is number => at !== null);
     const last = ends.length > 0 ? Math.max(...ends) : null;
-    const parked = line.tracks.reduce(
-        (sum, track) => sum + track.flags.reduce((n, flag) => n + flag.keys.length, 0),
-        0,
-    );
+    const flagged = (untimed: boolean): number =>
+        line.tracks.reduce(
+            (sum, track) =>
+                sum +
+                track.flags
+                    .filter((flag) => (flag.tone === 'untimed') === untimed)
+                    .reduce((n, flag) => n + flag.keys.length, 0),
+            0,
+        );
+    const parked = flagged(false);
+    const untimed = flagged(true);
     const landed =
         timed.length > 0 && next !== null
             ? `${timed.length} landed: next ~${clock(next)}` +
@@ -126,6 +136,7 @@ export function comingUpFooter(
     return {
         landed,
         parked: parked > 0 ? `${parked} parked` : null,
+        untimed: untimed > 0 ? `${untimed} without a time` : null,
         notLanded: notLanded > 0 ? `+ ${notLanded} not landed` : null,
     };
 }

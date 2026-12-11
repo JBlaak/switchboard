@@ -1,8 +1,8 @@
 /**
  * The Merge manager's page (#439): ⌘⇧L opens it from anywhere, the
  * terminal included, on every PR by status: Coming up with the next hour on
- * a timeline (parked PRs as flags on their track, the repository's not
- * landed ones counted), then four sections: Needs you and Moving with why
+ * a timeline (parked and untimed PRs as flags on their track, the
+ * repository's not landed ones counted, most recently active first), then four sections: Needs you and Moving with why
  * under each title, Waiting and Drafts compact with a conflict flag, Drafts
  * folded. J opens the side view (with the PR's timeline) and moves through
  * the sections top to bottom, Esc closes the side view and then goes back to
@@ -309,6 +309,45 @@ test('Coming up lines its blocks and flags up with now, and keeps a time pin nea
     await expect(comingUp.locator('.mm-tl-flag')).toHaveCount(0);
     const pin = (await comingUp.locator('.mm-tl-pins span').first().boundingBox())!;
     expect(pin.x).toBeGreaterThanOrEqual(now.x - 0.5);
+});
+
+test('Coming up shows every open PR, ones without a time as a ? flag, and puts the most recently active repository first', async ({
+    page,
+    api,
+}) => {
+    /* Given: a lane with no CI run to time it by, and another repository with only a PR opened a minute ago */
+    api.answer('mergeManagerNotLanded', {
+        pullRequests: [openPr(77, 'Add a dark theme', 1 / 60, {repository: 'acme/web'})],
+        fetchedAt: FIXTURE_NOW,
+        failed: false,
+    });
+    await api.emit(
+        'onMergeManagerChanged',
+        mergeManagerState(
+            [
+                landedPr(1300, 'Stop the login redirect loop', 50, {kind: 'head', step: 'checks'}),
+                landedPr(1320, 'Paginate the export', 40, {kind: 'waiting', willConflict: false, position: null}),
+            ],
+            new Map(),
+        ),
+    );
+    await openSession(page, api, LABEL.loginFix, S.loginFix);
+
+    /* When */
+    await page.keyboard.press('Meta+Shift+KeyL');
+
+    /* Then: both landed PRs stand on one ? flag, and the newer repository's track comes first */
+    const comingUp = mergePage(page).getByRole('region', {name: 'Coming up'});
+    await expect(comingUp.locator('.mm-tl-repo')).toHaveText(['web', 'api']);
+    await expect(comingUp.getByRole('button', {name: '? 2'})).toHaveAttribute(
+        'title',
+        /#1300.*no merge time yet.*#1320/,
+    );
+    await expect(comingUp.locator('.mm-tl-row').first()).toContainText('nothing landed yet');
+    await expect(comingUp.locator('.mm-tl-row').first().getByRole('button', {name: '1 ready to land'})).toBeVisible();
+    await expect(comingUp).toContainText('?: no time yet');
+    await expect(comingUp).toContainText('2 without a time');
+    await expect(comingUp).toContainText('+ 1 not landed');
 });
 
 test('a count on Coming up scrolls to its section, and Show unfolds Drafts and Hide folds it again', async ({

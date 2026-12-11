@@ -157,7 +157,7 @@ function MergeManagerView(): JSX.Element {
     const times = new Map(
         lanes.map((lane) => [lane.repository, laneTimes(lane, runMs[lane.repository.toLowerCase()] ?? null, now)]),
     );
-    const line = timeline(lanes, times, now);
+    const line = timeline(lanes, times, now, unlanded);
     const saved = ciRunsSaved(page.facts?.savedThisWeek);
     // The folded groups shown (Show N); the one the selection is in shows too.
     const [unfolded, setUnfolded] = useState<ReadonlySet<StatusGroupId>>(new Set());

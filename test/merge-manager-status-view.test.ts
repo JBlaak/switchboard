@@ -62,12 +62,13 @@ test('a flag says its sign and the PR for one, its sign and how many for several
     const one = flag({tone: 'needsYou', numbers: [498]});
     const fixing = flag({tone: 'fixing', numbers: [503]});
     const several = flag({tone: 'held', numbers: [511, 512, 513], keys: ['a', 'b', 'c']});
+    const untimed = flag({tone: 'untimed', numbers: [520]});
 
     /* When */
-    const texts = [one, fixing, several].map(flagText);
+    const texts = [one, fixing, several, untimed].map(flagText);
 
     /* Then */
-    assert.deepEqual(texts, ['! #498', '↻ #503', '‖ 3']);
+    assert.deepEqual(texts, ['! #498', '↻ #503', '‖ 3', '? #520']);
 });
 
 test("a lane's facts: its kind, one CI run and when it is clear, and the approval warning apart", () => {
@@ -84,6 +85,7 @@ test("a lane's facts: its kind, one CI run and when it is clear, and the approva
     assert.equal(facts.warning, 'updating the head loses its approval');
     assert.match(facts.title, /dismisses its approval/);
     assert.equal(laneFacts(lane, times([], {runMs: null})).line, 'Switchboard lane');
+    assert.equal(laneFacts(undefined, undefined).line, 'nothing landed yet');
 });
 
 test('a count reads lower-case', () => {
@@ -136,7 +138,7 @@ test('pins stand at their blocks’ ends, rough ones with ≈, and one too close
     assert.equal(expectedClock({at: NOW, rough: true}), '≈' + clock(NOW));
 });
 
-test("Coming up's footer: how many landed with the next and the last merge, how many parked, and the not landed", () => {
+test("Coming up's footer: how many landed with the next and the last merge, how many parked or without a time, and the not landed", () => {
     /* Given */
     const lt = times([
         ['a', NOW + 10 * MIN, false],
@@ -146,7 +148,13 @@ test("Coming up's footer: how many landed with the next and the last merge, how 
         from: NOW,
         to: NOW + 60 * MIN,
         ticks: [],
-        tracks: [{repository: REPO, blocks: [], flags: [flag({keys: ['x', 'y']}), flag({keys: ['z']})]}],
+        tracks: [
+            {
+                repository: REPO,
+                blocks: [],
+                flags: [flag({keys: ['x', 'y']}), flag({keys: ['z']}), flag({keys: ['u'], tone: 'untimed'})],
+            },
+        ],
     };
 
     /* When */
@@ -155,10 +163,12 @@ test("Coming up's footer: how many landed with the next and the last merge, how 
     /* Then */
     assert.equal(footer.landed, `2 landed: next ~${clock(NOW + 10 * MIN)}, all by ~${clock(NOW + 30 * MIN)}`);
     assert.equal(footer.parked, '3 parked');
+    assert.equal(footer.untimed, '1 without a time');
     assert.equal(footer.notLanded, '+ 4 not landed');
     assert.deepEqual(comingUpFooter({...line, tracks: []}, new Map(), 0), {
         landed: null,
         parked: null,
+        untimed: null,
         notLanded: null,
     });
 });
