@@ -8,7 +8,8 @@
  * severity and triage on a top line, its title over two lines, where it
  * happens and when it was first and last seen, a 7-day sparkline and
  * today's events against its average; and the row under the cursor in
- * detail beside them, with its triage, Fix, Snooze, Backlog and Triage, or,
+ * detail beside them, with its triage, Fix, Snooze, Backlog, Triage and
+ * Mark as fixed on Bugsnag, or,
  * while a Fix works on it, its stage, PR and session.
  *
  * Its keys, while it has the focus and never in an input, are `page-keys`;
@@ -144,6 +145,9 @@ function BugManagerView(): JSX.Element {
                 if (fixDisabled(state.projects, rowOf(state, action.key))) return;
                 void triageBug(action.key);
                 break;
+            case 'markFixed':
+                void markBugFixed(action.key);
+                break;
         }
     };
 
@@ -272,6 +276,9 @@ function BugManagerView(): JSX.Element {
                 </span>
                 <span>
                     <kbd className="sw-kbd">T</kbd> triage
+                </span>
+                <span>
+                    <kbd className="sw-kbd">X</kbd> mark fixed, next
                 </span>
                 <span>
                     <kbd className="sw-kbd">O</kbd> open in Bugsnag
@@ -768,7 +775,6 @@ function SortActions({item, page}: {item: InboxItem; page: BugPageState}): JSX.E
     const unlinked = fixDisabled(page.projects, item);
     const fixing = page.fixing === item.key;
     const triaging = page.triaging === item.key;
-    const markingFixed = page.markingFixed === item.key;
     const snoozing = page.snooze?.key === item.key ? page.snooze : null;
     const phase = triagePhase(item.triage);
     const shown = new Set<BugSortAction>(['fix']);
@@ -816,10 +822,9 @@ function SortActions({item, page}: {item: InboxItem; page: BugPageState}): JSX.E
                 <button
                     type="button"
                     className="sw-btn"
-                    disabled={page.markingFixed !== null}
-                    title="Tell Bugsnag it is fixed and move it to Done"
+                    title="Move it to Done and on to the next bug; Bugsnag is told in the background"
                     onClick={() => void markBugFixed(item.key)}>
-                    {markingFixed ? 'Marking fixed…' : 'Mark as fixed on Bugsnag'}
+                    Mark as fixed on Bugsnag <kbd className="sw-kbd">X</kbd>
                 </button>
             </div>
             {unlinked && <p className="bm-hint">Link a project first: Settings → Bug manager.</p>}

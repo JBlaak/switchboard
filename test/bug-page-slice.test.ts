@@ -6,8 +6,10 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {
+    bugCursorRow,
     bugGroups,
     bugPageReducer,
+    cursorAfterLeaving,
     bugRows,
     inProgressWantsYou,
     initialBugPageState,
@@ -16,7 +18,7 @@ import {
 } from '../src/renderer/state/bug-page-slice';
 import {tabCounts} from '../src/domain/inbox/tabs';
 import {bugKeyAction} from '../src/renderer/ui/bug-manager/page-keys';
-import {syncSource} from '../src/domain/inbox/items';
+import {markFixed, syncSource} from '../src/domain/inbox/items';
 import type {BugsnagProjectSetting} from '../src/domain/bugsnag/connection';
 import type {BugFacts, BugSignals, InboxItem, InboxState} from '../src/domain/inbox/model';
 import {DAY, NOW, THRESHOLDS, bug} from './support/inbox-fixtures';
@@ -324,4 +326,146 @@ test('a triage being started is held until it answers', () => {
     /* Then */
     assert.equal(starting.triaging, 'bug:p-api:a');
     assert.equal(answered.triaging, null);
+});
+
+// ── Mark as fixed, in the background ──
+
+/** X as the page does it: the bug to Done and the cursor on, before Bugsnag answers. */
+function pressX(state: BugPageState, key: string): BugPageState {
+    const before = state.items.find((row) => row.key === key)!;
+    const next = cursorAfterLeaving(state, key);
+    const started = bugPageReducer(state, {type: 'bugMarkFixedStarted', before, after: markFixed(before, NOW)});
+    return bugPageReducer(started, {type: 'bugCursorMoved', key: next});
+}
+
+function threeBugs(): BugPageState {
+    return page([
+        item('a', {facts: {lastSeen: '2026-11-13T11:00:00Z'}}),
+        item('b', {facts: {lastSeen: '2026-11-13T10:00:00Z'}}),
+        item('c', {facts: {lastSeen: '2026-11-13T09:00:00Z'}}),
+    ]);
+}
+
+test('X marks an inbox, snoozed or backlog bug fixed, not one in progress or done', () => {
+    /* Given */
+    const inbox = item('a');
+    const snoozed = item('b', {state: {kind: 'snoozed', until: null}});
+    const backlog = item('c', {state: {kind: 'backlog'}});
+    const inProgress = item('d', {state: {kind: 'inProgress', stage: 'working'}});
+    const done = item('e', {state: {kind: 'done', at: NOW}});
+
+    /* Then */
+    assert.deepEqual(bugKeyAction('x', inbox), {kind: 'markFixed', key: inbox.key});
+    assert.deepEqual(bugKeyAction('x', snoozed), {kind: 'markFixed', key: snoozed.key});
+    assert.deepEqual(bugKeyAction('x', backlog), {kind: 'markFixed', key: backlog.key});
+    assert.equal(bugKeyAction('x', inProgress), null);
+    assert.equal(bugKeyAction('x', done), null);
+    assert.equal(bugKeyAction('x', null), null);
+});
+
+test('X moves the bug to Done at once and the cursor on to the next bug', () => {
+    /* Given */
+    const state = threeBugs();
+
+    /* When */
+    const after = pressX(state, `bug:${API}:a`);
+
+    /* Then */
+    assert.equal(bugCursorRow(after)?.key, `bug:${API}:b`);
+    assert.deepEqual(
+        bugRows(after).map((row) => row.key),
+        [`bug:${API}:b`, `bug:${API}:c`],
+    );
+    assert.equal(after.items.find((row) => row.key === `bug:${API}:a`)?.state.kind, 'done');
+    assert.ok(after.markingFixed[`bug:${API}:a`]);
+});
+
+test('X steps down the inbox one bug after another without waiting for Bugsnag', () => {
+    /* Given */
+    let state = threeBugs();
+
+    /* When */
+    const visited: (string | undefined)[] = [];
+    for (let press = 0; press < 2; press++) {
+        state = pressX(state, bugCursorRow(state)!.key);
+        visited.push(bugCursorRow(state)?.key);
+    }
+
+    /* Then */
+    assert.deepEqual(visited, [`bug:${API}:b`, `bug:${API}:c`]);
+    assert.deepEqual(Object.keys(state.markingFixed).sort(), [`bug:${API}:a`, `bug:${API}:b`]);
+});
+
+test('X on the last bug moves the cursor back to the one before it', () => {
+    /* Given */
+    const state = {...threeBugs(), cursor: `bug:${API}:c`};
+
+    /* When */
+    const after = pressX(state, `bug:${API}:c`);
+
+    /* Then */
+    assert.equal(bugCursorRow(after)?.key, `bug:${API}:b`);
+});
+
+test('a bug marked fixed that is not under the cursor leaves the cursor where it is', () => {
+    /* Given */
+    const state = {...threeBugs(), cursor: `bug:${API}:b`};
+
+    /* When */
+    const next = cursorAfterLeaving(state, `bug:${API}:c`);
+
+    /* Then */
+    assert.equal(next, `bug:${API}:b`);
+});
+
+test('a bug being marked fixed stays in Done when main reloads before Bugsnag answers', () => {
+    /* Given */
+    const state = pressX(threeBugs(), `bug:${API}:a`);
+    const stale = threeBugs().items;
+
+    /* When */
+    const reloaded = bugPageReducer(state, {type: 'bugPageLoaded', items: stale, projects: PROJECTS, polledAt: NOW});
+    const changed = bugPageReducer(reloaded, {type: 'bugItemChanged', item: stale[0]!});
+
+    /* Then */
+    assert.equal(reloaded.items.find((row) => row.key === `bug:${API}:a`)?.state.kind, 'done');
+    assert.equal(changed.items.find((row) => row.key === `bug:${API}:a`)?.state.kind, 'done');
+});
+
+test("when Bugsnag answers, main's item takes over and the bug is no longer pending", () => {
+    /* Given */
+    const state = pressX(threeBugs(), `bug:${API}:a`);
+    const fromMain = markFixed(threeBugs().items[0]!, NOW + 1000);
+
+    /* When */
+    const settled = bugPageReducer(state, {type: 'bugMarkFixedSettled', key: `bug:${API}:a`, item: fromMain});
+
+    /* Then */
+    assert.deepEqual(settled.markingFixed, {});
+    assert.equal(
+        settled.items.find((row) => row.key === `bug:${API}:a`),
+        fromMain,
+    );
+});
+
+test('when Bugsnag says no, the bug comes back as it was and the page says which one', () => {
+    /* Given */
+    const before = threeBugs().items[0]!;
+    const state = pressX(threeBugs(), `bug:${API}:a`);
+
+    /* When */
+    const failed = bugPageReducer(state, {
+        type: 'bugMarkFixedFailed',
+        key: `bug:${API}:a`,
+        notice: 'Could not mark "a" fixed on Bugsnag: 403',
+    });
+
+    /* Then */
+    assert.deepEqual(failed.markingFixed, {});
+    assert.deepEqual(
+        failed.items.find((row) => row.key === `bug:${API}:a`),
+        before,
+    );
+    assert.equal(failed.notice, 'Could not mark "a" fixed on Bugsnag: 403');
+    assert.equal(bugCursorRow(failed)?.key, `bug:${API}:b`);
 });

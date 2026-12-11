@@ -36,7 +36,16 @@
  * sparklines never bursts past Bugsnag's rate limit.
  */
 import {bugsnagErrorUrl, fixBranch, fixPrompt} from '../../domain/inbox/fix';
-import {finish, inInbox, markRegressed, returnToInbox, setStage, startWork, updateFix} from '../../domain/inbox/items';
+import {
+    finish,
+    inInbox,
+    markFixed,
+    markRegressed,
+    returnToInbox,
+    setStage,
+    startWork,
+    updateFix,
+} from '../../domain/inbox/items';
 import {judgeSeenAgain} from '../../domain/inbox/seen-again';
 import {stageLabel, workProgress} from '../../domain/inbox/stage';
 import {frameLine} from '../../domain/bugsnag/model';
@@ -248,13 +257,7 @@ export class BugFixService {
             this.fixing.delete(key);
         }
         const now = this.deps.clock.now();
-        return this.deps.inbox.update(key, (current) =>
-            finish(
-                // An earlier Fix's merge no longer counts: events are judged from now.
-                updateFix(current, (work) => ({...work, markedFixed: true, seenAgain: null, quietSince: now})),
-                now,
-            ),
-        );
+        return this.deps.inbox.update(key, (current) => markFixed(current, now));
     }
 
     // ── Seen again ──

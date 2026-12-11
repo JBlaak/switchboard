@@ -1,7 +1,7 @@
 /**
  * What the Bug manager page does (#414): opening and closing it, reading the
  * Bug manager's items and what Bugsnag says of each, and what you do to a
- * bug: seen, snooze, backlog, Fix, quick triage, Mark as fixed on Bugsnag, Open session, Stop working
+ * bug: seen, snooze, backlog, Fix, quick triage, Mark as fixed on Bugsnag (X, in the background), Open session, Stop working
  * on it, and the answers to "seen again after the merge". The page's components call these
  * and nothing else.
  */
@@ -10,7 +10,8 @@ import {resolveBugsnagSettings} from '../../../domain/bugsnag/connection';
 import {openSession, startClaudeSessionIn} from '../../features/sessions/session-actions';
 import {resolveDefaultSessionOptions} from '../../features/dialogs/launch-options';
 import {sessionMap} from '../../state/session-store';
-import {bugCursorRow, bugRows} from '../../state/bug-page-slice';
+import {bugCursorRow, bugRows, cursorAfterLeaving} from '../../state/bug-page-slice';
+import {inInbox, markFixed} from '../../../domain/inbox/items';
 import type {InboxItem} from '../../../domain/inbox/model';
 import type {BugFilter, BugTab} from '../../state/bug-page-slice';
 
@@ -232,19 +233,36 @@ export async function stopWorkingOnBug(key: string): Promise<void> {
 }
 
 /**
- * Mark as fixed on Bugsnag: main tells Bugsnag, then the bug moves to Done.
- * When Bugsnag says no (or there is no token) it stays where it was and the
- * page says why.
+ * X, or Mark as fixed on Bugsnag: the bug moves to Done at once and, when it
+ * was under the cursor, the cursor moves on to the next row, so you can work
+ * down the inbox without waiting. Main tells Bugsnag in the background; when
+ * Bugsnag says no (or there is no token) the bug comes back as it was and the
+ * page says which one and why.
  */
 export async function markBugFixed(key: string): Promise<void> {
-    if (getState().bugPage.markingFixed) return;
-    dispatch({type: 'bugMarkingFixed', key});
+    const state = getState().bugPage;
+    const before = state.items.find((item) => item.key === key);
+    if (!before || state.markingFixed[key] || !inInbox(before.state)) return;
+    const next = cursorAfterLeaving(state, key);
     dispatch({type: 'bugPageNoticed', notice: null});
+    dispatch({type: 'bugMarkFixedStarted', before, after: markFixed(before, Date.now())});
+    if (next !== state.cursor) moveBugCursor(next);
     try {
-        await changed(window.api.bugMarkFixed(key), 'Could not mark it fixed on Bugsnag');
-    } finally {
-        dispatch({type: 'bugMarkingFixed', key: null});
+        const item = await window.api.bugMarkFixed(key);
+        dispatch({type: 'bugMarkFixedSettled', key, item});
+    } catch (err) {
+        dispatch({
+            type: 'bugMarkFixedFailed',
+            key,
+            notice: `Could not mark "${bugTitle(before)}" fixed on Bugsnag: ${(err as Error).message}`,
+        });
     }
+}
+
+/** The bug's title as its row shows it, for a notice about it after you moved on. */
+function bugTitle(item: InboxItem): string {
+    if (item.facts.kind !== 'bug') return item.key;
+    return [item.facts.errorClass, item.facts.message].filter(Boolean).join(': ') || item.facts.errorId;
 }
 
 export async function closeBugAgain(key: string): Promise<void> {
