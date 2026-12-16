@@ -451,6 +451,35 @@ test.describe('snooze', () => {
         await expect(row).toBeVisible();
     });
 
+    test("a group's moon snoozes every session in it, and the group leaves the list", async ({page}) => {
+        /* Given */
+        const header = sessionRow(page, LABEL.billingGroup).first();
+        await header.hover();
+
+        /* When */
+        await rowButton(header, 'Snooze all sessions in group').click();
+
+        /* Then */
+        await expect(snoozeMenu(page)).toHaveText([
+            'Later today15:00',
+            'This evening18:00',
+            'TomorrowThu 08:00',
+            'This weekendFri 18:00',
+            'Next weekMon 08:00',
+        ]);
+
+        /* When */
+        await snoozeMenu(page).getByText('Tomorrow').click();
+
+        /* Then */
+        await expect(sidebar(page).getByText('3 sessions', {exact: true})).toHaveCount(0);
+        for (const id of [S.billingPlan, S.billingStep1, S.billingStep2]) {
+            await expect
+                .poll(() => storedSession(page, id))
+                .toMatchObject({snoozedUntil: '2026-06-11T08:00:00.000Z', archived: 0});
+        }
+    });
+
     test.describe('on time', () => {
         test.use({fakeTimers: true});
 

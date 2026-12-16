@@ -9,12 +9,13 @@
  * Which sessions are running is read live, like a row's classes; the group's
  * place, name and members come from the layout.
  */
-import {useRef} from 'react';
+import {useCallback, useRef, useState} from 'react';
 import {projectLabel} from '../../features/sessions/project-label';
 import {formatDate} from '../../lib/format';
-import {groupDisplayName, splitGroupRows} from '../../state/session-list-layout';
+import {groupDisplayName, rowButtons, splitGroupRows} from '../../state/session-list-layout';
 import {useStore} from '../use-store';
-import {archiveGroup, expandSlugGroup, togglePlanPin, toggleSlugGroup} from './actions';
+import {archiveGroup, expandSlugGroup, snoozeGroup, togglePlanPin, toggleSlugGroup} from './actions';
+import {SnoozeMenu} from './SnoozeMenu';
 import {headerTarget} from './cursor';
 import {HTML} from './markup';
 import {ProjectLink} from '../project-page/ProjectLink';
@@ -41,6 +42,11 @@ export function SlugGroup({group, pinned}: {group: SessionListGroup; pinned: boo
 
     const {promoted, rest} = splitGroupRows(sessions, running);
     const newest = sessions[0].session;
+    // The members with a snooze of their own; the group's moon snoozes those.
+    const snoozable = sessions.filter((r) => rowButtons(r.session).snooze).map((r) => r.session.sessionId);
+    const snooze = useRef<HTMLButtonElement>(null);
+    const [snoozing, setSnoozing] = useState(false);
+    const closeSnooze = useCallback(() => setSnoozing(false), []);
 
     const className = 'slug-group' + (expanded ? '' : ' collapsed') + (promoted.length ? ' has-promoted' : '');
 
@@ -49,7 +55,12 @@ export function SlugGroup({group, pinned}: {group: SessionListGroup; pinned: boo
             <div
                 className={'slug-group-header' + (headerCursor ? ' kbd-cursor' : '')}
                 onClick={(e) => {
-                    if ((e.target as HTMLElement).closest('.slug-group-archive-btn, .slug-group-pin')) return;
+                    if (
+                        (e.target as HTMLElement).closest(
+                            '.slug-group-archive-btn, .slug-group-snooze-btn, .slug-group-pin',
+                        )
+                    )
+                        return;
                     toggleSlugGroup(id);
                 }}>
                 <div className="slug-group-row">
@@ -85,6 +96,32 @@ export function SlugGroup({group, pinned}: {group: SessionListGroup; pinned: boo
                             {' ' + formatDate(new Date(newest.modified), now)}
                         </div>
                     </div>
+                    {snoozable.length > 0 && (
+                        <button
+                            ref={snooze}
+                            className="slug-group-snooze-btn"
+                            title="Snooze all sessions in group"
+                            aria-haspopup="menu"
+                            aria-expanded={snoozing}
+                            onClick={(e) => {
+                                e.stopPropagation();
+                                setSnoozing(!snoozing);
+                            }}>
+                            <span className="snooze-moon" dangerouslySetInnerHTML={HTML.moon} />
+                        </button>
+                    )}
+                    {snoozing && snooze.current && (
+                        <SnoozeMenu
+                            anchor={snooze.current}
+                            snoozedUntil={null}
+                            onClose={closeSnooze}
+                            onPick={(until) => {
+                                setSnoozing(false);
+                                const moon = snooze.current?.querySelector<HTMLElement>('.snooze-moon');
+                                if (until && moon && el.current) snoozeGroup(el.current, id, snoozable, moon, until);
+                            }}
+                        />
+                    )}
                     <button
                         className="slug-group-archive-btn"
                         title="Archive all sessions in group"
