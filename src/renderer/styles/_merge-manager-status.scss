@@ -132,6 +132,13 @@ $tones: (
     }
 }
 
+/* "by @sam" on a landed PR someone else opened; the title gives way first. */
+.mm-sr-author {
+    flex: none;
+    font: 500 12.5px/1.35 var(--sb-font);
+    color: var(--sb-text-muted);
+}
+
 .mm-sr-repo {
     min-width: 0;
     display: flex;

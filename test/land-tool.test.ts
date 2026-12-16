@@ -95,13 +95,13 @@ test('a refused pull request says why, as an error', () => {
     });
 });
 
-test('the service lands through the Merge manager', async () => {
+test('the service lands through the Merge manager, the user’s own pull requests only', async () => {
     /* Given */
     const asked: unknown[] = [];
     const service = new LandToolService({
         mergeManager: {
-            land: async (repository, number) => {
-                asked.push([repository, number]);
+            land: async (repository, number, options) => {
+                asked.push([repository, number, options]);
                 return {ok: true, landed: landedView(1)};
             },
         },
@@ -114,7 +114,7 @@ test('the service lands through the Merge manager', async () => {
     const outcome = await service.land('s1', {repository: 'JBlaak/switchboard', number: 432});
 
     /* Then */
-    assert.deepEqual(asked, [['JBlaak/switchboard', 432]]);
+    assert.deepEqual(asked, [['JBlaak/switchboard', 432, {ownOnly: true}]]);
     assert.equal(outcome.ok, true);
 });
 

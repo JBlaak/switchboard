@@ -5,9 +5,9 @@
  *
  * - **Lanes** are grouped by repository, each with its kind. The head comes
  *   first, as a card; a Switchboard lane goes on in land order, a queue lane
- *   in the queue's order (then the rest in land order). Only the user's own
- *   PRs are listed: other people's PRs in a queue lane are never shown. A
- *   lane with nothing of the user's still in it is left out.
+ *   in the queue's order (then the rest in land order). Only PRs the user
+ *   landed or opened are listed: other people's in a queue lane are not shown
+ *   unless they were landed here. A lane with none still in it is left out.
  * - **Merged today** goes at the bottom, newest first.
  * - **Actions** per row: ⏎ opens the session or the errand, T Try again, N
  *   Nudge, U Unland, O the PR on GitHub.
@@ -102,7 +102,7 @@ function stageAt(stage: LaneStage): number {
 
 // ── Lanes ──
 
-/** One row of a lane on the page: one of the user's landed PRs. */
+/** One row of a lane on the page: one landed PR. */
 export interface PageRow {
     readonly key: string;
     readonly repository: string;
@@ -115,7 +115,7 @@ export interface PageRow {
     readonly words: StageWords;
     /** What the row's number column says: its place in the lane, or null for "·". */
     readonly order: number | null;
-    /** The user's own landed PR. */
+    /** The landed PR; its `contributor` when someone else opened it. */
     readonly landed: LandedView;
 }
 

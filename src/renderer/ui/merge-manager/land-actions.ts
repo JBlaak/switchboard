@@ -1,8 +1,8 @@
 /**
  * Land it and Unland (#436): what the four places that offer them do.
  *
- * Landing asks main (`mergeManagerLand`), which refuses a PR that is not the
- * user's own, open and ready; its answer brings the toast ("Landed #432 · 2nd
+ * Landing asks main (`mergeManagerLand`), which refuses a PR that is not
+ * open and ready, or someone else's in a repository the user cannot push to; its answer brings the toast ("Landed #432 · 2nd
  * in switchboard's lane", with Undo) or says why not. Main pushes the lanes
  * after either (`mergeManagerChanged`), which turns every place's button into
  * the PR's stage.
@@ -107,8 +107,8 @@ export async function loadSessionPullRequests(sessionId: string): Promise<readon
 
 /**
  * L on a sidebar row: land the session's newest open PR. Its PRs are read
- * first when they have not been, so a draft or a teammate's PR says why it
- * does not land rather than asking main.
+ * first when they have not been, so a draft or a closed PR says why it does
+ * not land rather than asking main.
  */
 export async function landSessionPullRequest(sessionId: string): Promise<void> {
     const known = getState().mergeManager.sessionPullRequests[sessionId];
@@ -137,10 +137,7 @@ export async function landSessionPullRequest(sessionId: string): Promise<void> {
             });
             return;
         default:
-            return refuse(
-                candidate.number,
-                candidate.mine ? `#${candidate.number} is ${candidate.state}` : 'only your own pull requests land',
-            );
+            return refuse(candidate.number, `#${candidate.number} is ${candidate.state}`);
     }
 }
 

@@ -9,7 +9,7 @@ The Patch that owns every pull request handed to it until it merges, across all 
 _Avoid_: Merge bot, auto-merger, shipper
 
 **Land**:
-To hand a pull request to the Merge manager, with the intent that it merges once it is approved and green.
+To hand a pull request to the Merge manager, with the intent that it merges once it is approved and green. Someone else's can be landed too, where the user has write access: landing it vouches for the commit it is at, not for what its author pushes later.
 _Avoid_: Ship it, merge when green, auto-merge
 
 **Unland**:
@@ -40,7 +40,7 @@ The one pull request in a lane that is brought up to date, tested and merged. No
 _Avoid_: Front, current
 
 **Held**:
-A landed pull request that keeps its place in a lane but is passed over until it is approved, a requested review is given, the pull request it is stacked on merges, or it is marked ready for review again after being turned back into a draft.
+A landed pull request that keeps its place in a lane but is passed over until it is approved, a requested review is given, the pull request it is stacked on merges, it is marked ready for review again after being turned back into a draft, or the commits someone else pushed to it after it was landed are approved.
 _Avoid_: Blocked, paused
 
 **Waiting**:
@@ -51,7 +51,7 @@ _Avoid_: Queued, pending
 A landed pull request that a fix errand is working on. It keeps its place in the lane.
 
 **Needs you**:
-A landed pull request stopped by something only its author can settle, such as requested changes, an unresolved review thread or a fix errand that could not finish. It keeps its place and goes back to waiting once the cause is gone.
+A landed pull request stopped by something only its author can settle, such as requested changes, an unresolved review thread or a fix errand that could not finish; or, on an outside contributor's, workflow runs that GitHub holds until the user approves them. It keeps its place and goes back to waiting once the cause is gone.
 _Avoid_: Failed, stuck
 
 **Merged**:
@@ -62,7 +62,7 @@ The line under the session list that shows the user's landed pull requests, one 
 _Avoid_: Merge queue bar, queue strip
 
 **Fix errand**:
-A session the Merge manager starts by itself, in its own worktree, when the head fails out on a conflict or a failed check. It ends by pushing a fix to the pull request's branch, or by judging the failure flaky so the Merge manager retries it; one that stops without either leaves the pull request Needs you. There is at most one per pull request.
+A session the Merge manager starts by itself, in its own worktree, when the head fails out on a conflict or a failed check. It ends by pushing a fix to the pull request's branch, or by judging the failure flaky so the Merge manager retries it; one that stops without either leaves the pull request Needs you. There is at most one per pull request, and never one on a pull request someone else opened.
 _Avoid_: Auto-fix, Fix CI
 
 ## Automatic

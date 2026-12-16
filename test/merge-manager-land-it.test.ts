@@ -66,17 +66,18 @@ test('a draft is offered Land it disabled, with the hint to mark it ready', () =
     assert.deepEqual(offer, {kind: 'draft', hint: 'Mark it ready for review first'});
 });
 
-test("a teammate's PR, a merged one and a closed one are offered nothing", () => {
+test('a merged PR and a closed one are offered nothing; someone else’s open one is, as theirs', () => {
     /* When */
     const offers = [
         landOffer(candidate(5, {mine: false}), EMPTY_MERGE_MANAGER_STATE),
+        landOffer(candidate(5, {mine: false, state: 'draft'}), EMPTY_MERGE_MANAGER_STATE)?.kind,
         landOffer(candidate(6, {state: 'merged'}), EMPTY_MERGE_MANAGER_STATE),
         landOffer(candidate(7, {state: 'closed'}), EMPTY_MERGE_MANAGER_STATE),
         landOffer(candidate(8, {repository: ''}), EMPTY_MERGE_MANAGER_STATE),
     ];
 
     /* Then */
-    assert.deepEqual(offers, [null, null, null, null]);
+    assert.deepEqual(offers, [{kind: 'land', theirs: true}, 'draft', null, null, null]);
 });
 
 test('a landed PR shows its place in the lane instead of Land it', () => {
@@ -207,4 +208,17 @@ test('the short landed pill leaves the lane off, and its tooltip keeps the whole
     /* Then */
     assert.match(html, /title="Landed · 2nd in connect"/);
     assert.match(html, /<\/span>Landed · 2nd<span class="landed-pill-caret"/);
+});
+
+test('a session that links someone else’s newer PR still offers its own open one first', () => {
+    /* Given */
+    const theirs = {state: 'open', checks: 'passing', dot: 'green', mine: false} as const;
+
+    /* When */
+    const both = sessionLandCandidate([linked(9, theirs), linked(8, open())]);
+    const onlyTheirs = sessionLandCandidate([linked(9, theirs)]);
+
+    /* Then */
+    assert.equal(both?.number, 8);
+    assert.deepEqual([onlyTheirs?.number, onlyTheirs?.mine], [9, false]);
 });

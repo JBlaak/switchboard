@@ -31,6 +31,8 @@ function setup({record = MAC_HOST, gh = LOGGED_IN, ghCode = 0, reachable = true}
         /** How fresh the VM says its lanes are; absent like an agent that does not say. */
         freshness: undefined as LaneFreshness | undefined,
         answer: {} as Record<string, unknown>,
+        /** Its agent tells someone else's landed PR apart; an older one does not say. */
+        landsOthers: undefined as true | undefined,
     };
     const link: MergingLink = {
         get connected() {
@@ -55,6 +57,7 @@ function setup({record = MAC_HOST, gh = LOGGED_IN, ghCode = 0, reachable = true}
                     landed: vm.landed,
                     errands: [],
                     savedByRepository: {},
+                    ...(vm.landsOthers ? {landsOthers: true} : {}),
                 };
             }
             if (method === 'release') return {landed: vm.landed};
@@ -121,6 +124,7 @@ function setup({record = MAC_HOST, gh = LOGGED_IN, ghCode = 0, reachable = true}
         pushed,
         stopped,
         transitions,
+        setLanded: (prs: LandedPullRequest[]) => void (landed = prs),
         connect: (key: string) => connected?.(key),
         localTransitions: (t: LandedTransitions) => localFollower?.(t),
     };
@@ -391,4 +395,37 @@ test('a VM agent that does not say how fresh its lanes are counts as read when i
 
     /* Then */
     assert.deepEqual(service.state().freshness, {fetchedAt: NOW, refreshing: false, failed: false});
+});
+
+test('someone else’s landed PR goes only to a VM whose agent tells it from mine; an older one is refused first', async () => {
+    /* Given */
+    const {service, told, calls, store, vm, setLanded} = setup();
+    setLanded([
+        landedPr(7, 5, 'switchboard', WAITING, {contributor: {login: 'sam', fork: true, acceptedOid: 'oid-7'}}),
+    ]);
+
+    /* When */
+    const refused = await service.handOff();
+    const methods = calls.map((call) => call.method);
+    vm.landsOthers = true;
+    const taken = await service.handOff();
+
+    /* Then */
+    assert.equal(refused.ok, false);
+    assert.match(refused.ok ? '' : refused.reason, /older Switchboard agent.*Unland #7 first/);
+    assert.deepEqual(methods, ['state']);
+    assert.equal(taken.ok, true);
+    assert.deepEqual(told, ['local pause']);
+    assert.equal(store.record.kind, 'vm');
+});
+
+test('a session’s land keeps to the user’s own PRs on the VM too', async () => {
+    /* Given */
+    const {service, calls} = setup({record: handedOff(DEVBOX, null, NOW)});
+
+    /* When */
+    await service.land('movelab/connect', 9, {ownOnly: true});
+
+    /* Then */
+    assert.deepEqual(calls[0].args, {repository: 'movelab/connect', number: 9, ownOnly: true});
 });

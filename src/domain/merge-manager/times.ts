@@ -131,6 +131,8 @@ export function stillText(row: PageRow): string | null {
                     return 'keeps its place while a draft';
                 case 'base':
                     return 'waits for its base to merge';
+                case 'new-commits':
+                    return 'keeps its place until its new commits are approved';
             }
             break;
         case 'fixing':

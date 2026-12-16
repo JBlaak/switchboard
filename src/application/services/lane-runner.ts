@@ -14,6 +14,9 @@
  *   one behind is updated instead;
  * - runs of PRs waiting behind the head are cancelled, force-cancelled when
  *   that did not stop them;
+ * - someone else's PR is updated with a merge commit instead of a rebase:
+ *   their commits stay as they pushed them, and the new head provably holds
+ *   nothing but the landed commit and the trunk (`acceptHead`);
  * - a waiting PR GitHub calls `dirty` is test-rebased (`TestRebase`), never
  *   pushed.
  *
@@ -142,17 +145,28 @@ export class LaneRunner {
                 if (await this.testRebase(read, action, entry.read.number)) conflictsChanged = true;
                 continue;
             }
-            const follow = await this.act(read, action, entry.read.number);
+            const follow = await this.act(read, action, entry);
             switch (follow.kind) {
                 case 'reread':
                     reread = true;
                     break;
-                case 'fixing':
+                case 'fixing': {
+                    const author = entry.landed.contributor?.login;
+                    const {headOid} = entry.read;
                     asides.push({
                         key: action.key,
-                        aside: {kind: 'fixing', cause: follow.cause, reason: null, headOid: entry.read.headOid},
+                        // No errand pushes to someone else's branch: theirs to fix.
+                        aside: author
+                            ? {
+                                  kind: 'needsYou',
+                                  cause: follow.cause,
+                                  reason: {kind: 'author-fix', author, cause: follow.cause},
+                                  headOid,
+                              }
+                            : {kind: 'fixing', cause: follow.cause, reason: null, headOid},
                     });
                     break;
+                }
                 case 'needsYou':
                     asides.push({
                         key: action.key,
@@ -171,14 +185,15 @@ export class LaneRunner {
     private async act(
         read: LaneRead,
         action: Exclude<LaneAction, {kind: 'testRebase'}>,
-        number: number,
+        entry: LaneInput['entries'][number],
     ): Promise<FollowUp> {
+        const {number} = entry.read;
         const {github, log, clock} = this.deps;
         const repository = read.repository;
         const name = `${repository}#${number}`;
         switch (action.kind) {
             case 'update':
-                return this.update(name, action.key, action.pullRequestId, action.headOid);
+                return this.update(name, entry);
             case 'rerun': {
                 for (const runId of action.runIds) {
                     const write = await github.rerunFailedJobs(repository, runId);
@@ -189,13 +204,12 @@ export class LaneRunner {
                 return {kind: 'wait'};
             }
             case 'merge': {
-                const pr = read.pullRequests.find((candidate) => candidate.number === number);
                 // The poll's read may be stale: ask again whether the head is up to date with the trunk.
                 const behind = await github.headBehind(repository, read.trunk, action.sha);
                 const check = beforeMerge(behind);
                 if (check?.kind === 'update') {
                     log.info(`[lane-runner] ${name}: behind ${read.trunk} right before merging, updating it`);
-                    return pr ? this.update(name, action.key, pr.id, action.sha, true) : {kind: 'reread'};
+                    return this.update(name, entry, true);
                 }
                 if (check) {
                     log.warn(`[lane-runner] ${name}: not merged, could not compare it with ${read.trunk}`);
@@ -207,7 +221,7 @@ export class LaneRunner {
                 else log.warn(`[lane-runner] ${name} not merged (${answer.status ?? 'no status'}):`, answer.reason);
                 // Not mergeable now: behind the trunk again, so bring it up to date.
                 if (follow.kind === 'update') {
-                    return pr ? this.update(name, action.key, pr.id, action.sha, true) : {kind: 'reread'};
+                    return this.update(name, entry, true);
                 }
                 return follow;
             }
@@ -260,15 +274,18 @@ export class LaneRunner {
         return true;
     }
 
-    /** Rebase the head onto the trunk, pinned to `headOid`. `again` after a 405, whatever was asked before. */
-    private async update(
-        name: string,
-        key: string,
-        pullRequestId: string,
-        headOid: string,
-        again = false,
-    ): Promise<FollowUp> {
-        const answer = await this.deps.github.updateBranch(pullRequestId, headOid);
+    /** Bring the head up to date with the trunk, pinned to its commit. `again` after a 405, whatever was asked before. */
+    private async update(name: string, {landed, read}: LaneInput['entries'][number], again = false): Promise<FollowUp> {
+        const {key, contributor} = landed;
+        const {headOid} = read;
+        if (contributor?.fork && !read.maintainerCanModify) {
+            const reason =
+                `it is behind the trunk, and @${contributor.login} does not let maintainers push to its branch: ` +
+                'ask them to update it, or to allow edits by maintainers';
+            this.deps.log.warn(`[lane-runner] ${name} not updated:`, reason);
+            return {kind: 'needsYou', reason: {kind: 'merge-refused', reason}};
+        }
+        const answer = await this.deps.github.updateBranch(read.id, headOid, contributor ? 'merge' : 'rebase');
         const follow = afterUpdate(answer);
         if (answer.ok) {
             this.memory.updated.set(key, {headOid, at: this.deps.clock.now()});

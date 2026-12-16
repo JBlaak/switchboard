@@ -5,8 +5,10 @@
  * A session that opens a pull request can hand it straight to the Merge
  * manager, the same as Land it on its row: the PR waits in its repository's
  * lane and merges once it is approved and green. The Merging host judges the
- * call as it does the button, so a draft, someone else's PR or a closed one is
- * refused, and the session reads why.
+ * call as it does the button, so a draft or a closed one is refused, and the
+ * session reads why. Someone else's PR is refused too, though the button lands
+ * it: a session may have read that PR, and text in it must not be able to talk
+ * the session into merging it.
  *
  * The description also says what landing a stack does, so a session can answer
  * "will this squash my stack together?" without reading the lane runner: in a
@@ -31,7 +33,8 @@ export const LAND_TOOL_DEFINITION: McpTool['definition'] = {
         'call this when the user explicitly asked you to land, or merge, this pull request; never on your own ' +
         "initiative, and never just because you opened one. Pass the pull request's URL (as `gh pr create` " +
         'prints it) or `owner/repo#number`. Only your own open pull requests that are ready for review land; a ' +
-        'draft, a closed one or a teammate’s is refused, and the result says why. Landing one that is already ' +
+        'draft or a closed one is refused, and so is one someone else opened, which only the user can land, with ' +
+        'Land it in Switchboard; the result says why. Landing one that is already ' +
         'landed says where it stands. ' +
         'Stacked pull requests: landing one never merges it into the pull request below it, and never folds the ' +
         'stack into one commit. In a repository whose lane Switchboard runs itself, each pull request merges on ' +

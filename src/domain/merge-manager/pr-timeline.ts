@@ -176,7 +176,9 @@ function landedMarks(row: PageRow): Marks {
                 ? {...marked('line', 'held'), review: 'stopped'}
                 : marked('head', 'stopped');
         case 'held':
-            return stage.reason.kind === 'approval' || stage.reason.kind === 'review'
+            return stage.reason.kind === 'approval' ||
+                stage.reason.kind === 'review' ||
+                stage.reason.kind === 'new-commits'
                 ? {...marked('line', 'held'), review: 'held'}
                 : marked('line', 'held');
         case 'waiting':
@@ -288,6 +290,10 @@ function headMark(row: PageRow): {at: HeadPartId; mark: StationMark} | null {
         case 'needsYou':
             if (stage.reason.kind === 'errand-stopped') return {at: 'checks', mark: 'stopped'};
             if (stage.reason.kind === 'merge-refused') return {at: 'merge', mark: 'stopped'};
+            if (stage.reason.kind === 'workflow-approval') return {at: 'checks', mark: 'stopped'};
+            if (stage.reason.kind === 'author-fix') {
+                return {at: stage.reason.cause === 'conflict' ? 'update' : 'checks', mark: 'stopped'};
+            }
             return null;
         default:
             return null;

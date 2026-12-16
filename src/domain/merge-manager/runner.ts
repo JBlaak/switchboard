@@ -19,7 +19,8 @@
  *   force-cancelled. Nothing waiting is ever pushed. A PR a fix errand just
  *   ran again (`spared`) keeps its runs on that commit.
  * - **Will conflict**: GitHub's `dirty` on a waiting PR is confirmed by a test
- *   rebase once per head and trunk commit; it is only flagged.
+ *   rebase once per head and trunk commit; it is only flagged. A fork's is
+ *   flagged on GitHub's word alone.
  *
  * - **Right before the merge** the head is compared with the trunk once more
  *   (`beforeMerge`): one behind goes back to being updated, and one that
@@ -139,6 +140,8 @@ export function laneActions(lane: LaneInput, memory: RunnerMemory): LaneAction[]
                 }
             }
         }
+        // A fork's branch is not in this repository to test (or is another one by the same name): GitHub's word stands.
+        if (landed.contributor?.fork) continue;
         if (read.mergeState === 'dirty' && !testRebaseFor(memory, landed.key, read.headOid, lane.trunkOid)) {
             actions.push({kind: 'testRebase', key: landed.key, branch: read.headRef, headOid: read.headOid});
         }

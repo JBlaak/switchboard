@@ -512,9 +512,9 @@ export function buildContainer(): Container {
         // A session landing its pull request (`land`), through the Merging host as Land it does.
         landTool: new LandToolService({
             mergeManager: {
-                land: (repository, number) =>
+                land: (repository, number, options) =>
                     mergingHost
-                        ? mergingHost.land(repository, number)
+                        ? mergingHost.land(repository, number, options)
                         : Promise.resolve({ok: false, reason: 'the Merge manager is not running yet'}),
             },
             registry,

@@ -224,11 +224,11 @@ export interface GitHubCli {
     // ── The Switchboard lane runner's writes (#435), as the user, each pinned to a head SHA ──
 
     /**
-     * Rebase PR `pullRequestId` onto its base (GraphQL
-     * `updatePullRequestBranch`, `REBASE`), only while its head is still
-     * `expectedHeadOid`.
+     * Bring PR `pullRequestId` up to date with its base (GraphQL
+     * `updatePullRequestBranch`), rebased unless `method` is `merge`, only
+     * while its head is still `expectedHeadOid`.
      */
-    updateBranch(pullRequestId: string, expectedHeadOid: string): Promise<BranchUpdate>;
+    updateBranch(pullRequestId: string, expectedHeadOid: string, method?: BranchUpdateMethod): Promise<BranchUpdate>;
 
     /**
      * Whether commit `headOid` is behind branch `base` in `repo` (`base` has
@@ -317,6 +317,9 @@ export type LaneMergeChecks = 'headBehind';
 
 /** What the Switchboard lane runner writes (#435). */
 export type LaneWrites = 'updateBranch' | 'mergePullRequest' | 'cancelRun' | 'forceCancelRun' | 'rerunFailedJobs';
+
+/** How a PR's branch is brought up to date: its commits replayed on the base, or the base merged into it. */
+export type BranchUpdateMethod = 'rebase' | 'merge';
 
 /**
  * An update of a PR's branch: done, or why not. `conflict` when it does not

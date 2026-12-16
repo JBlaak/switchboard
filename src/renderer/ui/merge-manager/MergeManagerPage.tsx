@@ -398,10 +398,10 @@ function EmptyLine({figure}: {figure: MergeFigure}): JSX.Element {
             />
             <h2 className="mm-empty-title">Nothing to land yet</h2>
             <p>
-                Press <b>Land it</b> on one of your own open pull requests: in the session header, a sidebar row&apos;s
-                menu (<kbd className="sw-kbd">L</kbd>), the session tray or a project page&apos;s pull requests. From
-                then on the Merge manager takes it to merged: it waits its turn in its repository&apos;s lane, is
-                updated and tested only as the head, and is fixed by an errand when it fails out.
+                Press <b>Land it</b> on an open pull request: in the session header, a sidebar row&apos;s menu (
+                <kbd className="sw-kbd">L</kbd>), the session tray or a project page&apos;s pull requests. From then on
+                the Merge manager takes it to merged: it waits its turn in its repository&apos;s lane, is updated and
+                tested only as the head, and is fixed by an errand when it fails out.
             </p>
         </div>
     );
@@ -499,6 +499,7 @@ function Detail({
                     <StagePill row={row} />
                     <span>
                         {repositoryName(row.repository)} · {laneKindLabel(lane.kind)} · {where}
+                        {row.landed.contributor && ` · by @${row.landed.contributor.login}`}
                     </span>
                 </div>
                 <button
@@ -684,14 +685,17 @@ function StageBody({
                     </Step>
                     <Step at={time ? '~' + clock(time.from) : undefined}>
                         <b>Head</b> ·{' '}
-                        {lane.kind === 'switchboard' ? 'updated on the trunk (rebase)' : 'rebased by the queue'}, then
-                        its checks
+                        {lane.kind === 'queue'
+                            ? 'rebased by the queue'
+                            : `updated on the trunk (${row.landed.contributor ? 'merge commit' : 'rebase'})`}
+                        , then its checks
                     </Step>
                     <Step at={time ? '~' + clock(time.at) : undefined}>Merge · the session archives with confetti</Step>
                     {row.words.flag && (
                         <p className="mm-warn">
-                            It will conflict with the trunk. A fix errand starts only once it is the head, so the fix is
-                            not stale by then.
+                            {row.landed.contributor
+                                ? `It will conflict with the trunk, for @${row.landed.contributor.login} to fix.`
+                                : 'It will conflict with the trunk. A fix errand starts only once it is the head, so the fix is not stale by then.'}
                         </p>
                     )}
                 </Box>
@@ -807,6 +811,15 @@ function HeldBody({row}: {row: PageRow}): JSX.Element {
                     <p>Held while it is a draft. Mark it ready for review and it goes back to its place.</p>
                 </Box>
             );
+        case 'new-commits':
+            return (
+                <Box label="Held · keeps its place">
+                    <p>
+                        @{reason.author} pushed after you landed it, and only what you landed merges by itself. Approve
+                        the new commits on GitHub and it goes back to its place, or unland it and land it again.
+                    </p>
+                </Box>
+            );
     }
 }
 
@@ -861,7 +874,13 @@ function NeedsYouBody({row}: {row: PageRow}): JSX.Element {
             ? 'Review feedback is never fixed by an errand. Push a change or resolve the thread and it goes back to its place by itself.'
             : reason.kind === 'errand-stopped'
               ? 'Answer the errand in its session, push a commit, or Try again with a note for the next errand.'
-              : 'Push a commit and it goes back to its place by itself, or Try again: with a note a fix errand takes it on.';
+              : reason.kind === 'author-fix'
+                ? `No errand touches someone else’s branch. Once @${reason.author} pushes a fix, approve it on GitHub and it goes back to its place. Try again reads it again.`
+                : reason.kind === 'workflow-approval'
+                  ? 'GitHub holds an outside contributor’s workflow runs until someone with write access approves them. Look the changes over, approve the runs on the pull request, and it goes back to its place.'
+                  : row.landed.contributor
+                    ? 'It goes back to its place once the cause is gone. Try again reads it again.'
+                    : 'Push a commit and it goes back to its place by itself, or Try again: with a note a fix errand takes it on.';
     return (
         <Box label="Needs you · keeps its place">
             <p>
@@ -875,10 +894,11 @@ function NeedsYouBody({row}: {row: PageRow}): JSX.Element {
 function TryAgainBox({row, page}: {row: PageRow; page: MergeManagerPageState}): JSX.Element {
     const busy = page.tryAgain[row.key]?.phase === 'busy';
     const failed = page.tryAgain[row.key];
-    // Review feedback is never an errand's: Try again only reads it again.
+    // Review feedback is never an errand's, nor is someone else's PR: Try again only reads it again.
     const review =
-        row.stage.kind === 'needsYou' &&
-        (row.stage.reason.kind === 'changes-requested' || row.stage.reason.kind === 'unresolved-thread');
+        !!row.landed.contributor ||
+        (row.stage.kind === 'needsYou' &&
+            (row.stage.reason.kind === 'changes-requested' || row.stage.reason.kind === 'unresolved-thread'));
     return (
         <div className="im-box mm-try">
             {!review && (

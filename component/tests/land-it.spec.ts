@@ -158,3 +158,43 @@ test('Land it in the tray keeps the tray open while it lands, then shows the sho
     );
     await expect(tray).toHaveClass(/is-open/);
 });
+
+test('a contributor’s PR offers Land it, then stands on the Merge manager under their name with what it needs', async ({
+    page,
+    api,
+}) => {
+    /* Given */
+    const theirs = pr(1330);
+    if (theirs.kind === 'pr') theirs.status = {...theirs.status!, mine: false};
+    const lanes = mergeManagerState(
+        [
+            {
+                ...landedPr(1330, 1, {kind: 'needsYou', reason: {kind: 'workflow-approval'}}),
+                contributor: {login: 'sam', fork: true, acceptedOid: 'abc1234'},
+            },
+        ],
+        new Map(),
+    );
+    api.answer('getSessionLinks', [theirs]);
+    api.handle('mergeManagerLand', async () => {
+        await api.emit('onMergeManagerChanged', lanes);
+        return {ok: true as const, landed: landedView(lanes, landedKey(REPO, 1330))!};
+    });
+    await openSession(page, api, LABEL.loginFix, S.loginFix);
+    const land = terminalHeader(page).getByRole('button', {name: 'Land it'});
+    await expect(land).toHaveAttribute('title', /Someone else opened it/);
+
+    /* When */
+    await land.click();
+    await page.keyboard.press('Meta+Shift+L');
+
+    /* Then */
+    expect(landRequests(api)).toEqual(['land acme/api#1330']);
+    const row = page.locator(`[data-merge-key="${landedKey(REPO, 1330)}"]`);
+    await expect(row).toContainText('by @sam');
+    await expect(row).toContainText(/workflows wait for your approval on GitHub/i);
+    await row.click();
+    const detail = page.getByRole('complementary', {name: '#1330 PR 1330'});
+    await expect(detail).toContainText('GitHub holds an outside contributor’s workflow runs');
+    await expect(detail.getByRole('textbox')).toHaveCount(0);
+});
