@@ -545,6 +545,7 @@ $fold-spring: cubic-bezier(0.34, 1.56, 0.64, 1);
     padding: 2px 8px;
     border-radius: 99px;
 }
+.slug-group-snooze-btn,
 .slug-group-archive-btn {
     background: transparent;
     border: none;
@@ -563,6 +564,8 @@ $fold-spring: cubic-bezier(0.34, 1.56, 0.64, 1);
     margin-top: 3px;
 }
 
+.slug-group-header:hover .slug-group-snooze-btn,
+.slug-group-snooze-btn[aria-expanded='true'],
 .slug-group-header:hover .slug-group-archive-btn {
     opacity: 1;
 }
@@ -570,6 +573,13 @@ $fold-spring: cubic-bezier(0.34, 1.56, 0.64, 1);
 .slug-group-archive-btn:hover {
     background: var(--sb-mint);
     color: var(--sb-accent);
+}
+
+/* Snooze all: the row's moon, for the whole group. */
+.slug-group-snooze-btn:hover,
+.slug-group-snooze-btn[aria-expanded='true'] {
+    color: var(--sb-lav-ink);
+    background: var(--sb-lav);
 }
 
 .slug-group.collapsed .slug-group-sessions {

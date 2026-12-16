@@ -12,7 +12,7 @@ import {relayoutSessionList} from './relayout';
 import {dispatch, getState} from '../../state/app-store';
 import {errandOf} from '../../state/errand-index';
 import {sessionMap, view} from '../../state/session-store';
-import {renamedName} from '../../state/session-list-layout';
+import {renamedName, rowButtons} from '../../state/session-list-layout';
 import {bump} from '../../lib/motion/reflow';
 import {openResumeDialog} from '../dialogs/actions';
 import {
@@ -245,6 +245,43 @@ export function archiveGroup(
         void loadProjects();
         return ok;
     });
+}
+
+/**
+ * Snooze every session in one slug group that offers snooze until `until`.
+ *
+ * The group's moon nods off and the group dozes, then the group slides out
+ * as a snoozed row does. While a search is on it stays, as a row does. A
+ * failed snooze stops the sweep and brings the group back with the sessions
+ * it did not reach.
+ */
+export function snoozeGroup(
+    el: HTMLElement,
+    groupId: string,
+    sessionIds: readonly string[],
+    moon: HTMLElement,
+    until: Date,
+): void {
+    if (isLeaving(groupId)) return;
+    const sessions = sessionIds
+        .map((id) => sessionMap.get(id))
+        .filter((s): s is SessionRow => !!s && rowButtons(s).snooze);
+    if (!sessions.length) return;
+
+    const wait = doze(moon, el);
+    const save = async (): Promise<boolean> => {
+        try {
+            for (const session of sessions) await snoozeSessionRow(session, until.toISOString());
+            return true;
+        } finally {
+            relayoutSessionList();
+        }
+    };
+    if (getState().view.searchMatchIds !== null) {
+        setTimeout(() => void save().catch(() => {}), wait);
+        return;
+    }
+    setTimeout(() => leave(el, groupId, save), wait);
 }
 
 // ── Folding ──
