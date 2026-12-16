@@ -52,6 +52,7 @@ export class FakeInbox {
         // No Bugsnag token: the detail pane's reads answer nothing.
         api.handle('bugDetail', () => null);
         api.handle('bugTrend', () => []);
+        api.handle('bugUrl', () => null);
         api.handle('bugStopWorking', (key) => this.change(key, (item) => returnToInbox(item, 'stopped')));
         api.handle('issueManagerStarted', (key, branch, sessionId) =>
             this.change(key, (item) => setWork(startWork(item), {branch, sessionId, pullRequest: null})),

@@ -18,7 +18,7 @@
  * Rendered into `#bug-page`, which `ui/main-area/install-main-area` shows and
  * hides with the route.
  */
-import {useEffect, useLayoutEffect, useRef, type JSX, type KeyboardEvent} from 'react';
+import {useEffect, useLayoutEffect, useRef, useState, type JSX, type KeyboardEvent} from 'react';
 import {getState} from '../../state/app-store';
 import {useStore} from '../use-store';
 import {managerFreshnessOf} from '../../state/inbox-slice';
@@ -545,6 +545,23 @@ function BugRow({item, page, selected}: {item: InboxItem; page: BugPageState; se
 
 // ── The detail ──
 
+/** Always there to press: the link is looked up on the press when the detail hasn't brought it yet. */
+function OpenInBugsnag({bug}: {bug: string}): JSX.Element {
+    const [opening, setOpening] = useState(false);
+    return (
+        <button
+            type="button"
+            className="bm-out"
+            disabled={opening}
+            onClick={() => {
+                setOpening(true);
+                void openBugInBugsnag(bug).finally(() => setOpening(false));
+            }}>
+            {opening ? 'Opening…' : 'Open in Bugsnag ↗'}
+        </button>
+    );
+}
+
 function BugDetailPane({item, page}: {item: InboxItem; page: BugPageState}): JSX.Element {
     const facts = item.facts as BugFacts;
     const detail = page.details[item.key];
@@ -567,13 +584,7 @@ function BugDetailPane({item, page}: {item: InboxItem; page: BugPageState}): JSX
             </div>
             <div className="bm-titlerow">
                 <h2 className="bm-detail-title">{bugTitle(facts)}</h2>
-                <button
-                    type="button"
-                    className="bm-out"
-                    disabled={!detail?.url}
-                    onClick={() => detail?.url && openInBrowser(detail.url)}>
-                    Open in Bugsnag ↗
-                </button>
+                <OpenInBugsnag key={item.key} bug={item.key} />
             </div>
             {work?.pr && (inProgress || item.state.kind === 'done') && (
                 <div>

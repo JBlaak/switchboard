@@ -166,6 +166,7 @@ const api: SwitchboardApi = {
     bugTreatAsRegressed: (key) => ipcRenderer.invoke(INVOKE.bugTreatAsRegressed, key),
     bugDetail: (key) => ipcRenderer.invoke(INVOKE.bugDetail, key),
     bugTrend: (key) => ipcRenderer.invoke(INVOKE.bugTrend, key),
+    bugUrl: (key) => ipcRenderer.invoke(INVOKE.bugUrl, key),
     releaseTags: (projectPath) => ipcRenderer.invoke(INVOKE.releaseTags, projectPath),
     bugsnagConnection: () => ipcRenderer.invoke(INVOKE.bugsnagConnection),
     bugsnagSaveToken: (token) => ipcRenderer.invoke(INVOKE.bugsnagSaveToken, token),

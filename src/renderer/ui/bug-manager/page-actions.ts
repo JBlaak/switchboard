@@ -191,8 +191,7 @@ export async function triageBug(key: string): Promise<void> {
 
 /** O: the bug on the Bugsnag dashboard, in the browser. */
 export async function openBugInBugsnag(key: string): Promise<void> {
-    await loadBugDetail(key);
-    const url = getState().bugPage.details[key]?.url;
+    const url = getState().bugPage.details[key]?.url ?? (await window.api.bugUrl(key).catch(() => null));
     if (url) await window.api.openExternal(url);
     else dispatch({type: 'bugPageNoticed', notice: 'Bugsnag did not say where this error is on its dashboard'});
 }
