@@ -173,7 +173,9 @@ export class FixErrandService {
         const wanted = errandWanted(pr, read, this.errands(), {force: true});
         if (wanted) return this.start(pr, read, lane.trunk, wanted.cause, note?.trim() || null);
         const refusedCause =
-            pr.stage.kind === 'needsYou' && pr.stage.reason.kind === 'merge-refused' ? pr.setAside?.cause : null;
+            !pr.contributor && pr.stage.kind === 'needsYou' && pr.stage.reason.kind === 'merge-refused'
+                ? pr.setAside?.cause
+                : null;
         if (refusedCause && note?.trim()) return this.start(pr, read, lane.trunk, refusedCause, note.trim());
         if (pr.stage.kind !== 'needsYou') return {ok: false, reason: `#${number} has nothing to fix`};
         if (pr.setAside) this.deps.manager.setAside(pr.key, null);
@@ -487,5 +489,9 @@ function needsYouWords(reason: NeedsYouReason): string {
             return 'the fix errand stopped.';
         case 'merge-refused':
             return reason.reason;
+        case 'author-fix':
+            return `it ${reason.cause === 'conflict' ? 'conflicts' : 'fails its checks'}, for @${reason.author} to fix.`;
+        case 'workflow-approval':
+            return 'its workflows wait for your approval. Approve them on GitHub, and it goes back to its place.';
     }
 }

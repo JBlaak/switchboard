@@ -2,7 +2,8 @@
  * The Merge manager (#434, for #432): what a landed pull request is, the lane
  * it waits in and the stage it is at, and what a poll reads of it.
  *
- * Only the user's own open, non-draft PRs are landed. A repository has one
+ * Open, non-draft PRs are landed: the user's own, and those of others
+ * (`Contributor`) in a repository they can merge in. A repository has one
  * lane, of one of two kinds (`GLOSSARY.md`):
  *
  * - a **queue lane**, run by the merge-queue Action, which Switchboard reads
@@ -30,7 +31,9 @@ export type HeldReason =
     /** Stacked on a branch that has not merged yet. */
     | {readonly kind: 'base'; readonly base: string}
     /** Turned back into a draft after it was landed. */
-    | {readonly kind: 'draft'};
+    | {readonly kind: 'draft'}
+    /** Someone else's PR got commits after it was landed, which nobody who can merge approved yet. */
+    | {readonly kind: 'new-commits'; readonly author: string};
 
 /** What only the PR's author can settle. */
 export type NeedsYouReason =
@@ -43,7 +46,11 @@ export type NeedsYouReason =
      */
     | {readonly kind: 'errand-stopped'; readonly question?: string}
     /** GitHub refused the merge, or the queue failed it, for a reason nothing here can fix. */
-    | {readonly kind: 'merge-refused'; readonly reason: string};
+    | {readonly kind: 'merge-refused'; readonly reason: string}
+    /** Someone else's PR conflicts or fails its checks: no errand touches their branch, so they fix it. */
+    | {readonly kind: 'author-fix'; readonly author: string; readonly cause: FixingCause}
+    /** GitHub holds an outside contributor's workflow runs until someone with write access approves them. */
+    | {readonly kind: 'workflow-approval'};
 
 /** What a fix errand works on. */
 export type FixingCause = 'conflict' | 'checks';
@@ -76,6 +83,21 @@ export interface SetAside {
     readonly headOid: string;
 }
 
+/**
+ * Who opened a landed PR that is not the user's own, and what was landed of
+ * it. Landing someone's PR vouches for the commit it was at, not for what
+ * they push next: only `acceptedOid` merges. It moves on when the lane itself
+ * updates the branch, or when someone who can push approves the new head.
+ */
+export interface Contributor {
+    /** Their login; `ghost` for a deleted account. */
+    readonly login: string;
+    /** Its branch is in another repository (a fork), so its name means nothing in this one. */
+    readonly fork: boolean;
+    /** The head commit that may merge. */
+    readonly acceptedOid: string;
+}
+
 /** A landed PR, as the Merge manager keeps it. */
 export interface LandedPullRequest {
     /** `owner/repo#n` (`landedKey`). */
@@ -97,6 +119,8 @@ export interface LandedPullRequest {
      * merged, a fix errand rebases with `--onto` past its commits (#437).
      */
     readonly stackBaseTip?: string;
+    /** Set on a PR someone else opened; absent on the user's own. */
+    readonly contributor?: Contributor;
 }
 
 export function landedKey(repository: string, number: number): string {
@@ -118,7 +142,16 @@ export type MergeMethod = 'squash' | 'merge' | 'rebase';
 export interface LaneRun {
     /** The run's `databaseId`, as the REST Actions endpoints take it. */
     readonly id: number;
-    readonly state: 'unfinished' | 'cancelled' | 'finished';
+    /** `awaiting-approval`: an outside contributor's run GitHub holds until someone with write access approves it. */
+    readonly state: 'unfinished' | 'cancelled' | 'finished' | 'awaiting-approval';
+}
+
+/** The head commit as an update GitHub made itself (Update branch, as a merge commit), which its signature proves. */
+export interface HeadUpdate {
+    /** The head commit it updated. */
+    readonly from: string;
+    /** Who asked for it. */
+    readonly by: string;
 }
 
 /** One PR as the lane read sees it. */
@@ -137,6 +170,12 @@ export interface LanePullRequestRead {
     readonly draft: boolean;
     readonly headRef: string;
     readonly headOid: string;
+    /** Its branch is in another repository. */
+    readonly fork: boolean;
+    /** On a fork: its author lets maintainers push to the branch, which updating it needs. */
+    readonly maintainerCanModify: boolean;
+    /** Set when the head commit is an update GitHub made. */
+    readonly headUpdate: HeadUpdate | null;
     readonly baseRef: string;
     /** The base branch's tip; absent when GitHub did not say. */
     readonly baseOid?: string;
@@ -146,6 +185,8 @@ export interface LanePullRequestRead {
     readonly review: ReviewDecision;
     /** Logins that approved it. */
     readonly approvedBy: readonly string[];
+    /** Those of them who can push to the repository and approved the head commit itself. */
+    readonly headApprovedBy: readonly string[];
     /** Users (`login`) and teams (`org/slug`) a review is still requested from. */
     readonly requestedReviewers: readonly string[];
     readonly unresolvedThreads: number;
@@ -177,6 +218,8 @@ export interface LaneRead {
     readonly repository: string;
     /** The user `gh` signs in as. */
     readonly viewer: string;
+    /** The user can push to the repository, so can merge in it and label its PRs. */
+    readonly canPush: boolean;
     readonly trunk: string;
     readonly trunkOid: string;
     readonly rules: TrunkRules;

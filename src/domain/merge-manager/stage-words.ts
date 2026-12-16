@@ -17,8 +17,7 @@
  *
  * The sidebar's pill, the plan cards' `planQueuePill`, the project page's
  * Merge queue section and the inbox's In progress pill all read it, in both
- * lanes. PRs that are not landed keep each place's own words (only the
- * user's own PRs are ever landed).
+ * lanes. PRs that are not landed keep each place's own words.
  *
  * Pure, so the tests hold it still.
  */
@@ -138,6 +137,13 @@ function heldWords(reason: HeldReason, base: (branch: string) => string): Omit<S
         }
         case 'draft':
             return words('held', 'held · draft', null, 'Held while it is a draft');
+        case 'new-commits':
+            return words(
+                'held',
+                'held · new commits',
+                null,
+                `Held until the commits @${reason.author} pushed after it was landed are approved`,
+            );
     }
 }
 
@@ -159,6 +165,12 @@ function needsYouTitle(reason: Extract<LaneStage, {kind: 'needsYou'}>['reason'])
                 : 'Needs you: the fix errand stopped without a fix';
         case 'merge-refused':
             return 'Needs you: ' + reason.reason;
+        case 'author-fix':
+            return reason.cause === 'conflict'
+                ? `Needs you: it conflicts with the trunk, for @${reason.author} to fix`
+                : `Needs you: its checks failed, for @${reason.author} to fix`;
+        case 'workflow-approval':
+            return 'Needs you: its workflows wait for your approval on GitHub';
     }
 }
 

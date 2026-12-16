@@ -489,3 +489,30 @@ test('a hand-off forgets the running errands, so stopping their sessions does no
     assert.deepEqual(service.errands(), []);
     assert.deepEqual(asides, []);
 });
+
+test('no errand ever starts on someone else’s PR, not even by Try again with a note', async () => {
+    /* Given */
+    const contributor = {login: 'sam', fork: true, acceptedOid: 'oid-7'};
+    const refused = {kind: 'needsYou', reason: {kind: 'merge-refused', reason: 'Refused'}} as const;
+    const {service, started, gitWrites, lane, prs} = setup(
+        [landedPr(7, 5, 'switchboard', FIXING_CHECKS, {contributor})],
+        [prRead(7, {author: 'sam', headRef: 'main'})],
+    );
+
+    /* When */
+    service.laneRead(lane());
+    await settle();
+    prs.set(
+        KEY,
+        landedPr(7, 5, 'switchboard', refused, {
+            contributor,
+            setAside: {kind: 'needsYou', cause: 'conflict', reason: refused.reason, headOid: 'oid-7'},
+        }),
+    );
+    await service.tryAgain(REPO, 7, 'force it');
+    await settle();
+
+    /* Then */
+    assert.deepEqual(started, []);
+    assert.deepEqual(gitWrites, []);
+});

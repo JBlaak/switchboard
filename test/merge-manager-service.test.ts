@@ -93,6 +93,7 @@ function setup(
             return {
                 repository: repo,
                 viewer: 'joris',
+                canPush: true,
                 trunk: 'main',
                 trunkOid: 't',
                 rules: RULES,
@@ -175,7 +176,7 @@ test('landing in a Switchboard lane writes nothing on GitHub, and answers its pl
     assert.equal(result.ok && result.landed.lane, 'switchboard');
 });
 
-test('a draft, a teammate’s PR or a closed PR does not land, and nothing is written', async () => {
+test('a draft, a closed PR, or a teammate’s PR asked for by a session does not land, and nothing is written', async () => {
     /* Given */
     const {service, writes} = setup({
         prs: {
@@ -190,17 +191,40 @@ test('a draft, a teammate’s PR or a closed PR does not land, and nothing is wr
     /* When */
     const results = [
         await service.land(QUEUE_REPO, 1),
-        await service.land(QUEUE_REPO, 2),
+        await service.land(QUEUE_REPO, 2, {ownOnly: true}),
         await service.land(QUEUE_REPO, 3),
     ];
 
     /* Then */
     assert.deepEqual(
         results.map((result) => (result.ok ? 'landed' : result.reason)),
-        ['Mark it ready for review first', 'Only your own pull requests land', '#3 is closed'],
+        [
+            'Mark it ready for review first',
+            'Only the user can land someone else’s pull request, with Land it in Switchboard',
+            '#3 is closed',
+        ],
     );
     assert.deepEqual(writes(), []);
     assert.deepEqual(service.state().lanes, []);
+});
+
+test('a teammate’s PR landed in a queue lane gets the label, keeps its author, and survives a poll', async () => {
+    /* Given */
+    const {service, writes, stages} = setup({prs: {[QUEUE_REPO]: {2: inQueue(2, {author: 'ben'})}}});
+
+    /* When */
+    const result = await service.land(QUEUE_REPO, 2);
+    await service.poll();
+
+    /* Then */
+    assert.equal(result.ok, true);
+    assert.deepEqual(writes(), [`add ${QUEUE_REPO}#2 ${QUEUE_LABELS.optIn}`]);
+    assert.deepEqual(service.pullRequest(QUEUE_REPO, 2)?.contributor, {
+        login: 'ben',
+        fork: false,
+        acceptedOid: 'oid-2',
+    });
+    assert.deepEqual(stages(), {[`${QUEUE_REPO}#2`]: 'waiting'});
 });
 
 test('a label GitHub refuses fails the landing, which then lands nothing', async () => {
@@ -215,7 +239,7 @@ test('a label GitHub refuses fails the landing, which then lands nothing', async
     assert.equal(service.pullRequest(QUEUE_REPO, 7), null);
 });
 
-test('a lane read GitHub\'s rate limit refuses fails the landing with that reason, and lands nothing', async () => {
+test("a lane read GitHub's rate limit refuses fails the landing with that reason, and lands nothing", async () => {
     /* Given */
     const {service, state} = setup({prs: {[QUEUE_REPO]: {7: inQueue(7)}}});
     await service.laneKind(QUEUE_REPO);

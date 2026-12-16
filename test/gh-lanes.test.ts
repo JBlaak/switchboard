@@ -154,11 +154,15 @@ test('a lane read maps every field the stage model needs, and leaves out a numbe
         draft: false,
         headRef: '2446-equipment',
         headOid: 'e445365',
+        fork: false,
+        maintainerCanModify: false,
+        headUpdate: null,
         baseRef: 'main',
         labels: ['automerge:opt-in', 'automerge:failed'],
         automerge: {state: 'failure', description: 'it conflicts with main'},
         review: 'approved',
         approvedBy: ['mkolkman'],
+        headApprovedBy: [],
         requestedReviewers: ['ben', 'movelab/web'],
         unresolvedThreads: 1,
         mergeState: 'dirty',
@@ -174,6 +178,78 @@ test('a lane read maps every field the stage model needs, and leaves out a numbe
             {id: 903, state: 'finished'},
         ],
     });
+});
+
+/** A contributor's PR from a fork, at a head commit GitHub made by merging main in, as `gh` answers it. */
+const FORK_NODE = {
+    ...PR_NODE,
+    author: {login: 'sam'},
+    headRefOid: 'aaa1111',
+    isCrossRepository: true,
+    maintainerCanModify: true,
+    latestReviews: {
+        nodes: [
+            {state: 'APPROVED', authorCanPushToRepository: true, author: {login: 'ben'}, commit: {oid: 'aaa1111'}},
+            {state: 'APPROVED', authorCanPushToRepository: true, author: {login: 'ana'}, commit: {oid: 'older'}},
+            {state: 'APPROVED', authorCanPushToRepository: false, author: {login: 'passer'}, commit: {oid: 'aaa1111'}},
+        ],
+    },
+    commits: {
+        nodes: [
+            {
+                commit: {
+                    oid: 'aaa1111',
+                    author: {user: {login: 'JBlaak'}},
+                    signature: {isValid: true, wasSignedByGitHub: true},
+                    parents: {nodes: [{oid: 'landed1'}, {oid: 'trunk11'}]},
+                    checkSuites: {
+                        nodes: [{status: 'COMPLETED', conclusion: 'ACTION_REQUIRED', workflowRun: {databaseId: 904}}],
+                    },
+                },
+            },
+        ],
+    },
+};
+
+function readFork(node: object, permission: string | null = 'WRITE') {
+    const repository = {...LANE_DATA.repository, viewerPermission: permission, pr2450: node};
+    return toLaneRead({...LANE_DATA, repository}, 'MoveLab-Studio/Connect', [2450])!;
+}
+
+test('a fork’s PR reads who approved its head and can push, its held-back runs, and GitHub’s own update', () => {
+    /* When */
+    const pr = readFork(FORK_NODE).pullRequests[0];
+
+    /* Then */
+    assert.deepEqual([pr.fork, pr.maintainerCanModify], [true, true]);
+    assert.deepEqual(pr.approvedBy, ['ben', 'ana', 'passer']);
+    assert.deepEqual(pr.headApprovedBy, ['ben']);
+    assert.deepEqual(pr.runs, [{id: 904, state: 'awaiting-approval'}]);
+    assert.deepEqual(pr.headUpdate, {from: 'landed1', by: 'JBlaak'});
+});
+
+test('a merge commit GitHub did not sign, or an ordinary commit, is no update', () => {
+    /* Given */
+    const commit = FORK_NODE.commits.nodes[0].commit;
+    const withCommit = (fields: object) => ({...FORK_NODE, commits: {nodes: [{commit: {...commit, ...fields}}]}});
+
+    /* When */
+    const updates = [
+        withCommit({signature: {isValid: true, wasSignedByGitHub: false}}),
+        withCommit({signature: null}),
+        withCommit({parents: {nodes: [{oid: 'landed1'}]}}),
+    ].map((node) => readFork(node).pullRequests[0].headUpdate);
+
+    /* Then */
+    assert.deepEqual(updates, [null, null, null]);
+});
+
+test('only write, maintain and admin permissions push', () => {
+    /* When */
+    const pushes = ['ADMIN', 'MAINTAIN', 'WRITE', 'TRIAGE', 'READ', null].map((p) => readFork(FORK_NODE, p).canPush);
+
+    /* Then */
+    assert.deepEqual(pushes, [true, true, true, false, false, false]);
 });
 
 test('a merged PR reads as merged with its time; no repository or trunk reads as nothing', () => {
@@ -328,7 +404,7 @@ test('a merge is asked with the head SHA and the method, and a refusal answers i
     assert.equal(refused.ok, false);
 });
 
-test('a branch update is the REBASE mutation pinned to the expected head, and a conflict reads as one', async () => {
+test('a branch update is the REBASE mutation (MERGE when asked) pinned to the expected head, and a conflict reads as one', async () => {
     /* Given */
     const asked: string[][] = [];
     const gh = new GhCli({
@@ -345,12 +421,14 @@ test('a branch update is the REBASE mutation pinned to the expected head, and a 
 
     /* When */
     const answer = await gh.updateBranch('PR_kwDOAbc', 'e445365');
+    await gh.updateBranch('PR_kwDOAbc', 'e445365', 'merge');
 
     /* Then */
     assert.match(
         asked[0][3],
         /updatePullRequestBranch\(input: \{.*expectedHeadOid: \$expectedHeadOid, updateMethod: REBASE \}/,
     );
+    assert.match(asked[1][3], /updateMethod: MERGE \}/);
     assert.deepEqual(asked[0].slice(4), ['-f', 'pullRequestId=PR_kwDOAbc', '-f', 'expectedHeadOid=e445365']);
     assert.deepEqual(answer, {ok: false, why: 'conflict', reason: 'Cannot update PR branch due to conflicts'});
 });

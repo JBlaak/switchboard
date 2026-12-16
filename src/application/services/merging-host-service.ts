@@ -48,6 +48,7 @@ import {
 } from '../../domain/merge-manager/model';
 import {weekStart, type MergeManagerPageFacts} from '../../domain/merge-manager/page';
 import {landedTransitions, type LandedTransitions} from '../../domain/merge-manager/transitions';
+import type {LandOptions} from '../../domain/merge-manager/landed';
 import type {FixErrand} from '../../domain/merge-manager/errands';
 import type {MergeCallMethod} from '../../domain/agent/protocol';
 import type {Clock, TimerHandle, Timers} from '../ports/clock';
@@ -197,8 +198,10 @@ export class MergingHostService {
 
     // ── The buttons, here or forwarded ──
 
-    public land(repository: string, number: number): Promise<LandResult> {
-        return this.route('land', {repository, number}, () => this.deps.local.land(repository, number));
+    public land(repository: string, number: number, options: LandOptions = {}): Promise<LandResult> {
+        return this.route('land', {repository, number, ...(options.ownOnly ? {ownOnly: true} : {})}, () =>
+            this.deps.local.land(repository, number, options),
+        );
     }
 
     public unland(repository: string, number: number): Promise<GitHubWrite> {
@@ -256,6 +259,17 @@ export class MergingHostService {
             if (gh instanceof Error) return {ok: false, reason: `${vm.name} could not run gh: ${gh.message}`};
             const check = ghAuthCheck({code: gh.code, output: gh.stdout.toString('utf8') + '\n' + gh.stderr}, vm.name);
             if (!check.ok) return {ok: false, reason: check.reason, fix: check.fix};
+
+            const others = this.deps.local.all().filter((pr) => pr.contributor && pr.stage.kind !== 'merged');
+            if (others.length > 0 && !(await this.landsOthers(link))) {
+                const which = others.map((pr) => '#' + pr.number).join(', ');
+                return {
+                    ok: false,
+                    reason:
+                        `${vm.name} runs an older Switchboard agent that would treat someone else’s pull request as ` +
+                        `yours. Unland ${which} first, or let the agent update.`,
+                };
+            }
 
             // The step under way finishes; then nothing runs here.
             await this.deps.local.pause();
@@ -379,6 +393,12 @@ export class MergingHostService {
         this.reason = null;
         this.deps.local.adopt(landed);
         this.deps.local.start();
+    }
+
+    /** Whether the VM's agent knows someone else's landed PR from the user's own; an older one does not say. */
+    private async landsOthers(link: MergingLink): Promise<boolean> {
+        const answer = await this.within(link.mergeCall('state', {}), REACH_TIMEOUT_MS).catch(() => null);
+        return (answer as {landsOthers?: unknown} | null)?.landsOthers === true;
     }
 
     private async route<T>(method: MergeCallMethod, args: Record<string, unknown>, here: () => Promise<T>): Promise<T> {

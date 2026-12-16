@@ -10,7 +10,9 @@
  *   and its rules. About one point, against the project page's 67 (#421).
  *   With each PR its node id and the workflow runs on its head commit, and
  *   the merge methods the repository and its rules allow, for the lane
- *   runner (#435).
+ *   runner (#435). For someone else's PR: whether the user can push, whether
+ *   its branch is a fork's, who approved the head commit itself, and whether
+ *   GitHub made that commit.
  * - **The workflows**: the files in `.github/workflows` on the default
  *   branch, for the lane kind; read rarely, so their text is no burden.
  * - **Your open PRs**: one search across GitHub for all your open PRs, with
@@ -23,6 +25,7 @@ import {AUTOMERGE_CONTEXT, QUEUE_LABELS} from '../../domain/project/merge-queue'
 import {unresolvedThreadCount, type ReviewThreadFacts} from '../../domain/project/pull-request-wait';
 import type {OpenPullRequest} from '../../domain/merge-manager/not-landed';
 import type {
+    HeadUpdate,
     LaneCheck,
     LaneRun,
     MergeMethod,
@@ -31,6 +34,7 @@ import type {
     TrunkRules,
     WorkflowFile,
 } from '../../domain/merge-manager/model';
+import type {BranchUpdateMethod} from '../../application/ports/github-cli';
 import {toAutomergeStatus, toQueueCheckRun, toReviewDecision} from './gh-overview';
 
 /** Your queued PRs read per search: one page. More than this many waiting in queues is not a real case. */
@@ -85,7 +89,7 @@ export function laneQuery(numbers: readonly number[]): string {
     return `query($owner: String!, $name: String!) {
   viewer { login }
   repository(owner: $owner, name: $name) {
-    nameWithOwner squashMergeAllowed mergeCommitAllowed rebaseMergeAllowed
+    nameWithOwner viewerPermission squashMergeAllowed mergeCommitAllowed rebaseMergeAllowed
     defaultBranchRef {
       name
       target { oid }
@@ -109,15 +113,16 @@ ${laneFragment()}`;
 /** What the lane read asks of each PR. */
 function laneFragment(): string {
     return `fragment laneFields on PullRequest {
-  id number title url state isDraft mergedAt headRefName headRefOid baseRefName baseRefOid reviewDecision mergeStateStatus
+  id number title url state isDraft mergedAt headRefName headRefOid isCrossRepository maintainerCanModify baseRefName baseRefOid reviewDecision mergeStateStatus
   author { login }
   labels(first: 20) { nodes { name } }
   reviewRequests(first: 20) { nodes { requestedReviewer { ... on User { login } ... on Team { combinedSlug } } } }
-  latestReviews(first: 20) { nodes { state author { login } } }
+  latestReviews(first: 20) { nodes { state authorCanPushToRepository author { login } commit { oid } } }
   reviewThreads(first: ${THREADS_PER_PULL_REQUEST}) { nodes { isResolved comments(first: 1) { totalCount nodes { body } } } }
   commits(last: 1) {
     nodes {
       commit {
+        oid author { user { login } } signature { isValid wasSignedByGitHub } parents(first: 2) { nodes { oid } }
         status { context(name: "${AUTOMERGE_CONTEXT}") { state description } }
         checkSuites(first: ${SUITES_PER_PULL_REQUEST}) { nodes { status conclusion workflowRun { databaseId } } }
         statusCheckRollup {
@@ -144,9 +149,11 @@ export const WORKFLOWS_QUERY = `query($owner: String!, $name: String!) {
 
 // ── The lane runner's writes (#435) ──
 
-/** Rebase a PR's branch onto its base, only while its head is the expected one. */
-export const UPDATE_BRANCH_MUTATION = `mutation($pullRequestId: ID!, $expectedHeadOid: GitObjectID!) {
-  updatePullRequestBranch(input: { pullRequestId: $pullRequestId, expectedHeadOid: $expectedHeadOid, updateMethod: REBASE }) {
+/** Bring a PR's branch up to date with its base, only while its head is the expected one. */
+export const updateBranchMutation = (
+    method: BranchUpdateMethod,
+): string => `mutation($pullRequestId: ID!, $expectedHeadOid: GitObjectID!) {
+  updatePullRequestBranch(input: { pullRequestId: $pullRequestId, expectedHeadOid: $expectedHeadOid, updateMethod: ${method.toUpperCase()} }) {
     pullRequest { headRefOid }
   }
 }`;
@@ -246,6 +253,9 @@ function toRollup(state: unknown): OpenPullRequest['checks'] {
     }
 }
 
+/** The `viewerPermission`s that push, and so merge. */
+const PUSH_PERMISSIONS: readonly unknown[] = ['WRITE', 'MAINTAIN', 'ADMIN'];
+
 /** The lane read in `laneQuery`'s data; null when it holds no repository or trunk. */
 export function toLaneRead(data: any, repo: string, numbers: readonly number[]): LaneRead | null {
     const repository = data?.repository;
@@ -260,6 +270,7 @@ export function toLaneRead(data: any, repo: string, numbers: readonly number[]):
     return {
         repository: name,
         viewer: typeof data?.viewer?.login === 'string' ? data.viewer.login : '',
+        canPush: PUSH_PERMISSIONS.includes(repository.viewerPermission),
         trunk: trunk.name,
         trunkOid: typeof trunk.target?.oid === 'string' ? trunk.target.oid : '',
         rules: toTrunkRules(trunk.rules?.nodes),
@@ -327,10 +338,30 @@ function toLaneRuns(nodes: any): LaneRun[] {
         const id = suite?.workflowRun?.databaseId;
         if (!Number.isSafeInteger(id) || id <= 0 || runs.some((run) => run.id === id)) continue;
         const state: LaneRun['state'] =
-            suite.status !== 'COMPLETED' ? 'unfinished' : suite.conclusion === 'CANCELLED' ? 'cancelled' : 'finished';
+            suite.status !== 'COMPLETED'
+                ? 'unfinished'
+                : suite.conclusion === 'CANCELLED'
+                  ? 'cancelled'
+                  : suite.conclusion === 'ACTION_REQUIRED'
+                    ? 'awaiting-approval'
+                    : 'finished';
         runs.push({id, state});
     }
     return runs;
+}
+
+/**
+ * The head commit as an update GitHub made: a merge commit it signed itself,
+ * whose author is then who pressed Update branch. Without that signature
+ * anyone could have made the commit, with anything in it; null then.
+ */
+function toHeadUpdate(commit: any): HeadUpdate | null {
+    const parents = commit?.parents?.nodes;
+    if (!Array.isArray(parents) || parents.length !== 2) return null;
+    if (commit.signature?.isValid !== true || commit.signature?.wasSignedByGitHub !== true) return null;
+    const from = text(parents[0]?.oid);
+    const by = text(commit.author?.user?.login);
+    return from && by ? {from, by} : null;
 }
 
 export function toLanePullRequest(node: any, repository: string): LanePullRequestRead {
@@ -354,6 +385,9 @@ export function toLanePullRequest(node: any, repository: string): LanePullReques
         draft: node.isDraft === true,
         headRef: text(node.headRefName),
         headOid: text(node.headRefOid),
+        fork: node.isCrossRepository === true,
+        maintainerCanModify: node.maintainerCanModify === true,
+        headUpdate: commit?.oid === node.headRefOid ? toHeadUpdate(commit) : null,
         baseRef: text(node.baseRefName),
         ...(text(node.baseRefOid) ? {baseOid: text(node.baseRefOid)} : {}),
         labels: names(node.labels?.nodes, (label) => label?.name),
@@ -362,6 +396,16 @@ export function toLanePullRequest(node: any, repository: string): LanePullReques
         approvedBy: names(
             (Array.isArray(node.latestReviews?.nodes) ? node.latestReviews.nodes : []).filter(
                 (review: any) => review?.state === 'APPROVED',
+            ),
+            (review) => review?.author?.login,
+        ),
+        headApprovedBy: names(
+            (Array.isArray(node.latestReviews?.nodes) ? node.latestReviews.nodes : []).filter(
+                (review: any) =>
+                    review?.state === 'APPROVED' &&
+                    review.authorCanPushToRepository === true &&
+                    text(review.commit?.oid) !== '' &&
+                    review.commit.oid === node.headRefOid,
             ),
             (review) => review?.author?.login,
         ),

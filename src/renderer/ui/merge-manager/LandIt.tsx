@@ -1,5 +1,5 @@
 /**
- * Land it (#436), as each of its four places draws it: the button on your own
+ * Land it (#436), as each of its four places draws it: the button on an
  * open PR, which launches the rocket once the PR is landed, disabled with
  * "Mark it ready for review first" on a draft, and, once the PR is landed, its stage: "Landed · 2nd in switchboard ▾", whose
  * menu has Open in Merge manager (#439) and Unland. While it lands the button
@@ -32,7 +32,7 @@ export interface LandItProps {
     launchFrom?(): Element | null;
 }
 
-/** Land it for `pr`, or its landed stage; nothing for a PR that is neither yours nor landed. */
+/** Land it for `pr`, or its landed stage; nothing for a closed one, or a merged one that was not landed. */
 export function LandIt({pr, size, short, launchFrom}: LandItProps): JSX.Element | null {
     const lanes = useStore((state) => state.mergeManager.state);
     const offer = landOffer(pr, lanes);
@@ -100,7 +100,15 @@ export function LandItControl({
             className={'land-it' + sized + (landing ? ' is-busy' : '')}
             disabled={draft || busy !== null}
             aria-busy={landing || undefined}
-            title={draft ? offer.hint : retry ? `Could not land: ${failure}` : 'Hand it to the Merge manager'}
+            title={
+                offer.kind === 'draft'
+                    ? offer.hint
+                    : retry
+                      ? `Could not land: ${failure}`
+                      : offer.theirs
+                        ? 'Someone else opened it. Hand it to the Merge manager, at the commit it is at now'
+                        : 'Hand it to the Merge manager'
+            }
             onClick={(e: MouseEvent) => {
                 e.stopPropagation();
                 onLand(e.currentTarget);

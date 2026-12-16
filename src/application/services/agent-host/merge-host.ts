@@ -74,6 +74,8 @@ export interface MergeHostState {
     errands: ReturnType<FixErrandService['errands']>;
     /** Savings since the `since` the Mac asked from, by lower-case repository. */
     savedByRepository: ReturnType<LaneStateStore['byRepository']>;
+    /** This agent keeps someone else's landed PR apart from the user's own (`Contributor`); an older one does not say. */
+    landsOthers: true;
 }
 
 export class MergeHost implements MergePart {
@@ -193,7 +195,7 @@ export class MergeHost implements MergePart {
         }
         switch (method) {
             case 'land':
-                return this.deps.manager.land(repository, number);
+                return this.deps.manager.land(repository, number, {ownOnly: args.ownOnly === true});
             case 'unland':
                 return this.deps.manager.unland(repository, number);
             case 'try-again':
@@ -208,6 +210,7 @@ export class MergeHost implements MergePart {
             landed: this.deps.manager.all(),
             errands: this.deps.errands.errands(),
             savedByRepository: this.deps.store.byRepository(since),
+            landsOthers: true,
         };
     }
 

@@ -158,6 +158,7 @@ function StatusRow({
                 <span className="mm-sr-text">
                     <span className="mm-sr-title">
                         <span className="mm-row-number">#{number}</span> <span className="mm-sr-words">{title}</span>
+                        <Author item={item} />
                         <ConflictChip item={item} />
                     </span>
                 </span>
@@ -193,6 +194,7 @@ function ReasonedText({
         <span className="mm-sr-text">
             <span className="mm-sr-title">
                 <span className="mm-row-number">#{number}</span> <span className="mm-sr-words">{title}</span>
+                <Author item={item} />
             </span>
             {moving ? (
                 <span className="mm-sr-reason">
@@ -211,6 +213,12 @@ function ReasonedText({
             )}
         </span>
     );
+}
+
+/** "by @sam" after the title of a landed PR someone else opened. */
+function Author({item}: {item: StatusItem}): JSX.Element | null {
+    const contributor = item.kind === 'lane' ? item.row.landed.contributor : undefined;
+    return contributor ? <span className="mm-sr-author">by @{contributor.login}</span> : null;
 }
 
 /** When it merges, "~14:52", with how long until in its tooltip; empty when it has no time. */

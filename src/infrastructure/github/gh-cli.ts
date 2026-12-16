@@ -22,6 +22,7 @@
 import {execFile} from 'node:child_process';
 import type {
     BranchUpdate,
+    BranchUpdateMethod,
     GitHubAvailability,
     GitHubCli,
     GitHubWrite,
@@ -78,7 +79,7 @@ import {
     OPEN_SEARCH,
     QUEUED_PULL_REQUESTS_QUERY,
     QUEUED_SEARCH,
-    UPDATE_BRANCH_MUTATION,
+    updateBranchMutation,
     WORKFLOWS_QUERY,
     httpStatus,
     lanePaths,
@@ -522,11 +523,15 @@ export class GhCli implements GitHubCli {
 
     // ── The Switchboard lane runner's writes (#435) ──
 
-    public async updateBranch(pullRequestId: string, expectedHeadOid: string): Promise<BranchUpdate> {
+    public async updateBranch(
+        pullRequestId: string,
+        expectedHeadOid: string,
+        method: BranchUpdateMethod = 'rebase',
+    ): Promise<BranchUpdate> {
         if (!pullRequestId || !/^[0-9a-f]{7,64}$/i.test(expectedHeadOid)) {
             return {ok: false, why: 'refused', reason: 'That pull request cannot be updated'};
         }
-        const answer = await this.mutate(UPDATE_BRANCH_MUTATION, [
+        const answer = await this.mutate(updateBranchMutation(method), [
             ['-f', 'pullRequestId', pullRequestId],
             ['-f', 'expectedHeadOid', expectedHeadOid],
         ]);

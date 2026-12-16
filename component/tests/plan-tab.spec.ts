@@ -454,16 +454,19 @@ test.describe('land it', () => {
         await expect.poll(() => api.callsTo('mergeManagerLand')).toContainEqual(['acme/api', 1320]);
     });
 
-    test('an issue whose PR is someone else’s offers no Land it', async ({page, api}) => {
+    test('an issue whose PR is someone else’s lands it too, and says whose it is', async ({page, api}) => {
         /* Given */
         setUp(api, plansStub());
+        api.handle('mergeManagerLand', async () => ({ok: false as const, reason: 'not now'}));
         await openPlanTab(page, api);
+        await node(page, 1302).click();
+        const land = detail(page).getByRole('button', {name: 'Land it'});
+        await expect(land).toHaveAttribute('title', /Someone else opened it/);
 
         /* When */
-        await node(page, 1302).click();
+        await land.click();
 
         /* Then */
-        await expect(detail(page).getByRole('button', {name: 'Open PR #1320'})).toBeVisible();
-        await expect(detail(page).getByRole('button', {name: 'Land it'})).toHaveCount(0);
+        await expect.poll(() => api.callsTo('mergeManagerLand')).toContainEqual(['acme/api', 1320]);
     });
 });

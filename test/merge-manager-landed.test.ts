@@ -8,6 +8,7 @@ import assert from 'node:assert/strict';
 import {laneKindOf} from '../src/domain/merge-manager/lane-kind';
 import {
     MERGED_KEPT_MS,
+    acceptHead,
     expiredMerged,
     landLabels,
     landRefusal,
@@ -54,7 +55,7 @@ test('a repository without the Action, with it commented out or outside a workfl
 
 // ── Land and unland ──
 
-test('only my own open, non-draft PRs land', () => {
+test('open, non-draft PRs land, someone else’s only where I can push and never for a session', () => {
     /* Given */
     const reads = [
         prRead(1),
@@ -65,16 +66,16 @@ test('only my own open, non-draft PRs land', () => {
     ];
 
     /* When */
-    const refusals = reads.map((read) => landRefusal(read, ME));
+    const pushes = reads.map((read) => landRefusal(read, {viewer: ME, canPush: true}));
+    const readsOnly = reads.map((read) => landRefusal(read, {viewer: ME, canPush: false}));
+    const session = reads.map((read) => landRefusal(read, {viewer: ME, canPush: true}, {ownOnly: true}));
 
     /* Then */
-    assert.deepEqual(refusals, [
-        null,
-        'Only your own pull requests land',
-        '#3 is closed',
-        'Mark it ready for review first',
-        null,
-    ]);
+    assert.deepEqual(pushes, [null, null, '#3 is closed', 'Mark it ready for review first', null]);
+    assert.equal(readsOnly[0], null);
+    assert.match(readsOnly[1]!, /^You need write access to movelab\/connect/);
+    assert.match(session[1]!, /^Only the user can land someone else’s/);
+    assert.equal(session[4], null);
 });
 
 test('landing adds the opt-in label in a queue lane only, and takes autorebase off in both', () => {
@@ -272,4 +273,49 @@ test("a stacked PR's base tip is kept, and stays once the PR is based on the tru
     /* Then */
     assert.equal(stacked.landed[0].stackBaseTip, 'tip-1');
     assert.equal(rebased.landed[0].stackBaseTip, 'tip-1');
+});
+
+// ── Someone else's PR ──
+
+const SAM = {login: 'sam', fork: true, acceptedOid: 'landed'};
+
+test('the accepted commit moves on only for my own signed update of it, or an approval of the new head', () => {
+    /* Given */
+    const heads = {
+        pushed: prRead(1, {headOid: 'new'}),
+        updatedByMe: prRead(1, {headOid: 'new', headUpdate: {from: 'landed', by: 'Joris'}}),
+        updatedByThem: prRead(1, {headOid: 'new', headUpdate: {from: 'landed', by: 'sam'}}),
+        updatedOverPush: prRead(1, {headOid: 'new', headUpdate: {from: 'pushed', by: ME}}),
+        approved: prRead(1, {headOid: 'new', headApprovedBy: ['ben']}),
+    };
+
+    /* When */
+    const accepted = Object.fromEntries(
+        Object.entries(heads).map(([name, read]) => [name, acceptHead(SAM, read, ME).acceptedOid]),
+    );
+
+    /* Then */
+    assert.deepEqual(accepted, {
+        pushed: 'landed',
+        updatedByMe: 'new',
+        updatedByThem: 'landed',
+        updatedOverPush: 'landed',
+        approved: 'new',
+    });
+});
+
+test('a teammate’s PR labelled on GitHub is not taken into a queue lane; one landed here stays, never Fixing', () => {
+    /* Given */
+    const labels = [QUEUE_LABELS.optIn];
+    const failed = {labels, author: 'sam', checks: [{name: 'Unit tests', state: 'failed' as const, startedAt: NOW}]};
+    const known = [landedPr(1, 5, 'queue', undefined, {contributor: {...SAM, acceptedOid: 'oid-1'}})];
+
+    /* When */
+    const {landed} = syncLane(known, laneRead([prRead(1, failed), prRead(2, failed)]), 'queue', NOW);
+
+    /* Then */
+    assert.deepEqual(
+        landed.map((pr) => [pr.number, pr.stage]),
+        [[1, {kind: 'needsYou', reason: {kind: 'author-fix', author: 'sam', cause: 'checks'}}]],
+    );
 });

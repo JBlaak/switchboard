@@ -3,10 +3,11 @@
  * it, and what each place says once it is landed.
  *
  * Land it is offered in four places (the session header, the sidebar row, the
- * session tray and the project page's PR rows), always by the same rule: only
- * on the user's own open PRs, disabled on a draft ("Mark it ready for review
+ * session tray and the project page's PR rows), always by the same rule: on an
+ * open PR, whoever opened it, disabled on a draft ("Mark it ready for review
  * first"), and replaced by the PR's stage once it is landed. A merged or
- * closed PR, or a teammate's, gets nothing.
+ * closed PR gets nothing. Whether the user may land someone else's is for
+ * main to say (`landRefusal`), as it takes write access.
  *
  * The header's pill says "Landed · 2nd in switchboard" and the toast
  * "Landed #432 · 2nd in switchboard's lane" (the design's Land it section);
@@ -31,7 +32,8 @@ export interface LandCandidate {
 
 /** What a place shows for a PR: Land it, Land it disabled on a draft, its landed stage, or nothing. */
 export type LandOffer =
-    | {readonly kind: 'land'}
+    /** `theirs` on a PR someone else opened, so the button can say so. */
+    | {readonly kind: 'land'; readonly theirs?: true}
     | {readonly kind: 'draft'; readonly hint: string}
     | {readonly kind: 'landed'; readonly landed: LandedView; readonly lane?: LaneView}
     | null;
@@ -41,9 +43,8 @@ export function landOffer(pr: LandCandidate, state: MergeManagerState): LandOffe
     if (!pr.repository) return null;
     const landed = findLanded(state, pr.repository, pr.number);
     if (landed) return {kind: 'landed', landed: landed.pullRequest, lane: landed.lane};
-    if (!pr.mine) return null;
     if (pr.state === 'draft') return {kind: 'draft', hint: DRAFT_HINT};
-    if (pr.state === 'open') return {kind: 'land'};
+    if (pr.state === 'open') return pr.mine ? {kind: 'land'} : {kind: 'land', theirs: true};
     return null;
 }
 
@@ -78,12 +79,14 @@ export function landedToastText(view: LandedView, laneView?: LaneView): string {
 
 /**
  * The PR a session offers Land it for, from its PRs as `gh` read them (newest
- * first): its newest one still open, a draft included, or else its newest one
- * `gh` knows, which shows only when it was landed (Merged).
+ * first): the user's newest one still open, a draft included, then someone
+ * else's, or else its newest one `gh` knows, which shows only when it was
+ * landed (Merged).
  */
 export function sessionLandCandidate(prs: readonly LinkedPr[]): LandCandidate | null {
     const known = prs.filter((pr) => pr.repository && pr.status);
-    const pr = known.find((p) => p.status!.state === 'open' || p.status!.state === 'draft') ?? known[0];
+    const open = known.filter((p) => p.status!.state === 'open' || p.status!.state === 'draft');
+    const pr = open.find((p) => p.status!.mine) ?? open[0] ?? known[0];
     if (!pr?.status) return null;
     return {repository: pr.repository, number: pr.number, state: pr.status.state, mine: pr.status.mine};
 }

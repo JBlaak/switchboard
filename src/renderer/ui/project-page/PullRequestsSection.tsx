@@ -9,8 +9,8 @@
  * In a repository with a merge queue (#315), an open PR's row carries its
  * queue pill ("merging · 1st", "queued · 2nd", "queue failed", "kept
  * rebased"), and an approved one that isn't queued offers + Queue.
- * Your own open PRs offer Land it (#436) instead, disabled on a draft, and
- * show their landed stage once landed; teammates' rows never get it.
+ * Open PRs offer Land it (#436), disabled on a draft, and show their landed
+ * stage once landed; on the user's own it takes + Queue's place.
  *
  * Which rows are on screen is `page-rows`, shared with the page's keys. Until
  * the first answer the section shimmers; when GitHub had nothing to say it is
@@ -107,8 +107,13 @@ function PullRequestRow({
     const land: LandCandidate = {repository: pr.repository, number: pr.number, state, mine: pr.mine};
     const lanes = useStore((s) => s.mergeManager.state);
     const offer = landOffer(land, lanes);
-    // Land it takes + Queue's place (in a queue lane it adds the same label), and a landed PR's stage the queue's.
-    const showQueuePill = !!queuePill && (!offer || (offer.kind !== 'landed' && queuePill.kind !== 'queueable'));
+    // Land it takes + Queue's place (in a queue lane it adds the same label), but on someone else's PR, which can
+    // be queued without the Merge manager following it; and a landed PR's stage the queue's.
+    const showQueuePill =
+        !!queuePill &&
+        (!offer ||
+            (offer.kind !== 'landed' && queuePill.kind !== 'queueable') ||
+            (offer.kind === 'land' && offer.theirs === true));
     const reveal = (e: MouseEvent): void => {
         e.stopPropagation();
         if (plan) revealPlan(plan);

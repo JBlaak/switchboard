@@ -9,7 +9,8 @@
  *   (`automerge:failed`) on a conflict or a check, or one with a failed
  *   check on its head commit while it waits or is held. Everything else that stops
  *   a PR (requested changes, threads, a refused merge) is Needs you, which no
- *   errand answers. One errand per PR at a time; a PR whose errand stopped
+ *   errand answers, and so is any failure of someone else's PR
+ *   (`Contributor`). One errand per PR at a time; a PR whose errand stopped
  *   stays Needs you until something clears it.
  * - **Where.** Always a new session, never the PR's own, in a worktree of its
  *   own detached at `origin/<branch>`, pushing `HEAD:<branch>`.
@@ -102,6 +103,8 @@ export function errandWanted(
     {force = false}: {force?: boolean} = {},
 ): {cause: FixingCause; headOid: string} | null {
     if (!read || read.state !== 'open') return null;
+    // Never on someone else's PR: it pushes to their branch, and would run their code by itself.
+    if (pr.contributor) return null;
     const cause = force ? fixingCause(pr) : pr.stage.kind === 'fixing' ? pr.stage.cause : null;
     if (!cause) return null;
     const own = errands.filter((errand) => errand.key === pr.key);

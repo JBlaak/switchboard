@@ -85,6 +85,7 @@ function setup(prs: LanePullRequestRead[], world: Partial<World> = {}) {
         laneRead: async (repo, numbers) => ({
             repository: repo,
             viewer: 'joris',
+            canPush: true,
             trunk: 'main',
             trunkOid: state.trunkOid,
             rules: RULES,
@@ -93,14 +94,15 @@ function setup(prs: LanePullRequestRead[], world: Partial<World> = {}) {
         }),
         addLabel: async () => ({ok: true}),
         removeLabel: async () => ({ok: true}),
-        updateBranch: async (id, expected) => {
+        updateBranch: async (id, expected, method = 'rebase') => {
             const pr = byId(id)!;
-            writes.push(`update #${pr.number} at ${expected}`);
+            writes.push(`${method === 'merge' ? 'merge-update' : 'update'} #${pr.number} at ${expected}`);
             const answer = state.updates.shift();
             if (answer) return answer;
             state.prs[pr.number] = {
                 ...pr,
                 headOid: `${pr.headOid}+`,
+                headUpdate: method === 'merge' ? {from: pr.headOid, by: 'joris'} : null,
                 mergeState: 'blocked',
                 checks: [{name: 'Unit tests', state: 'queued', startedAt: null}],
             };
@@ -438,4 +440,142 @@ test('when the trunk moves, the PRs waiting behind the head count as updates not
 
     /* Then */
     assert.equal(savings.since()['update-not-pushed'], 2);
+});
+
+// ── Someone else's PR ──
+
+/** An outside contributor's open PR from a fork, on a repository without an approval rule. */
+function forkRead(number: number, overrides: Partial<LanePullRequestRead> = {}): LanePullRequestRead {
+    return prRead(number, {
+        author: 'sam',
+        fork: true,
+        maintainerCanModify: true,
+        headRef: 'main',
+        review: null,
+        approvedBy: [],
+        ...overrides,
+    });
+}
+
+const GREEN: Partial<LanePullRequestRead> = {
+    mergeState: 'clean',
+    checks: [{name: 'Unit tests', state: 'passed', startedAt: NOW}],
+};
+
+test('a contributor’s PR from a fork is updated with a merge commit, tested and merged at that commit', async () => {
+    /* Given */
+    const {land, settle, writes, state, stage} = setup([forkRead(1, {mergeState: 'behind'})]);
+    await land(1);
+
+    /* When */
+    await settle();
+    state.prs[1] = {...state.prs[1], ...GREEN};
+    await settle();
+
+    /* Then */
+    assert.deepEqual(writes, ['merge-update #1 at oid-1', 'merge #1 at oid-1+ by squash']);
+    assert.equal(stage(1)?.kind, 'merged');
+});
+
+test('commits a contributor pushes after landing never merge by themselves, green or not, until approved', async () => {
+    /* Given */
+    const {land, settle, writes, state, stage} = setup([forkRead(1, {mergeState: 'behind'})]);
+    await land(1);
+    await settle();
+    state.prs[1] = {...state.prs[1], ...GREEN, headOid: 'sneaky', headUpdate: null};
+
+    /* When */
+    await settle();
+    const held = stage(1);
+    state.prs[1] = {...state.prs[1], approvedBy: ['passer-by'], review: null};
+    await settle();
+    const driveBy = stage(1);
+    state.prs[1] = {...state.prs[1], headApprovedBy: ['ben']};
+    await settle();
+
+    /* Then */
+    assert.deepEqual(held, {kind: 'held', reason: {kind: 'new-commits', author: 'sam'}});
+    assert.deepEqual(driveBy, held);
+    assert.deepEqual(writes, ['merge-update #1 at oid-1', 'merge #1 at sneaky by squash']);
+    assert.equal(stage(1)?.kind, 'merged');
+});
+
+test('a required approval is not met by one from someone who cannot push', async () => {
+    /* Given */
+    const {land, settle, writes, stage} = setup([
+        forkRead(1, {review: 'review_required', approvedBy: ['passer-by'], mergeState: 'blocked'}),
+    ]);
+    await land(1);
+
+    /* When */
+    await settle();
+
+    /* Then */
+    assert.deepEqual(stage(1), {kind: 'held', reason: {kind: 'approval'}});
+    assert.deepEqual(writes, []);
+});
+
+test('workflow runs waiting for approval keep a green-looking PR from merging, and do not block the lane', async () => {
+    /* Given */
+    const {land, settle, writes, state, stage} = setup([
+        forkRead(1, {runs: [{id: 11, state: 'awaiting-approval'}]}),
+        prRead(2),
+    ]);
+    await land(1, 2);
+
+    /* When */
+    await settle();
+    const waiting = stage(1);
+    state.prs[1] = {...state.prs[1], runs: [{id: 11, state: 'finished'}]};
+    await settle();
+
+    /* Then */
+    assert.deepEqual(waiting, {kind: 'needsYou', reason: {kind: 'workflow-approval'}});
+    assert.deepEqual(writes, ['merge #2 at oid-2 by squash', 'merge #1 at oid-1 by squash']);
+});
+
+test('a fork that keeps maintainers out needs its author to update it; nothing is pushed', async () => {
+    /* Given */
+    const {land, settle, writes, stage} = setup([forkRead(1, {mergeState: 'behind', maintainerCanModify: false})]);
+    await land(1);
+
+    /* When */
+    await settle();
+
+    /* Then */
+    const at = stage(1);
+    assert.ok(at?.kind === 'needsYou' && at.reason.kind === 'merge-refused');
+    assert.match(at.reason.reason, /@sam does not let maintainers push/);
+    assert.deepEqual(writes, []);
+});
+
+test('a contributor’s conflict or failed check is theirs to fix, and the next PR becomes the head', async () => {
+    /* Given */
+    const {land, settle, stage, rebased, state} = setup(
+        [
+            forkRead(1, {checks: [{name: 'Unit tests', state: 'failed', startedAt: NOW}]}),
+            forkRead(2, {mergeState: 'behind'}),
+            prRead(3, {mergeState: 'behind'}),
+            forkRead(4, {mergeState: 'dirty'}),
+        ],
+        {updates: [{ok: false, why: 'conflict', reason: 'Cannot update PR branch due to conflicts'}]},
+    );
+    await land(1, 2, 3, 4);
+
+    /* When */
+    await settle();
+    const failed = [stage(1), stage(4)];
+    state.prs[1] = {...state.prs[1], ...GREEN};
+    await settle();
+
+    /* Then */
+    assert.deepEqual(failed, [
+        {kind: 'needsYou', reason: {kind: 'author-fix', author: 'sam', cause: 'checks'}},
+        {kind: 'needsYou', reason: {kind: 'author-fix', author: 'sam', cause: 'conflict'}},
+    ]);
+    assert.equal(stage(1)?.kind, 'waiting');
+    assert.deepEqual(stage(2), {kind: 'needsYou', reason: {kind: 'author-fix', author: 'sam', cause: 'conflict'}});
+    assert.deepEqual(stage(3), {kind: 'head', step: 'checks'});
+    // The fork's `main` is not ours to test-rebase.
+    assert.deepEqual(rebased, []);
 });

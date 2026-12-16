@@ -33,13 +33,23 @@
  * from its update first). It is set aside as Fixing on that commit, and the
  * next PR up becomes the head in the same pass.
  *
+ * **Someone else's PR** (`Contributor`) is never Fixing: an errand would push
+ * to their branch, or, on a fork, to a branch of ours that happens to share
+ * its name. A conflict or a failed check is Needs you instead, theirs to fix.
+ * In a Switchboard lane it is also Held while its head is not the commit that
+ * was landed (or approved since), and Needs you while GitHub holds its
+ * workflow runs for approval: those report no check, so it could look green
+ * without having been tested.
+ *
  * A set-aside (`SetAside`) lasts as long as the PR's head commit: a push,
  * the errand's or the author's, clears it and the PR goes back to its place,
  * its landed time unchanged.
  */
 import {QUEUE_LABELS, failureKind, parseAutomergeStatus} from '../project/merge-queue';
 import type {
+    Contributor,
     DecidingCheck,
+    FixingCause,
     HeadStep,
     HeldReason,
     LandedFacts,
@@ -54,7 +64,22 @@ import type {
 // ── Queue lane ──
 
 /** A queue lane PR's stage, from what the queue wrote on it. */
-export function queueLaneStage(read: LanePullRequestRead, setAside: SetAside | null, now: number): LaneStage {
+export function queueLaneStage(
+    read: LanePullRequestRead,
+    setAside: SetAside | null,
+    now: number,
+    contributor?: Contributor,
+): LaneStage {
+    const stage = queueStage(read, setAside, now);
+    return contributor && stage.kind === 'fixing' ? authorFix(contributor, stage.cause) : stage;
+}
+
+/** Someone else's PR failed on `cause`: theirs to fix. */
+function authorFix(contributor: Contributor, cause: FixingCause): LaneStage {
+    return {kind: 'needsYou', reason: {kind: 'author-fix', author: contributor.login, cause}};
+}
+
+function queueStage(read: LanePullRequestRead, setAside: SetAside | null, now: number): LaneStage {
     if (read.state === 'merged') return merged(read, now);
     const aside = currentSetAside(setAside, read);
     if (aside?.kind === 'needsYou' && aside.reason) return {kind: 'needsYou', reason: aside.reason};
@@ -165,7 +190,7 @@ export function switchboardLaneStages(
     for (const entry of ordered) {
         const {landed, read} = entry;
         const setAside = currentSetAside(landed.setAside, read);
-        const stage = settledStage(read, setAside, lane.trunk, lane.now);
+        const stage = settledStage(read, setAside, lane, landed.contributor);
         if (stage) outcomes.set(landed.key, {key: landed.key, stage, setAside});
         else {
             up.push(entry);
@@ -200,16 +225,24 @@ export function switchboardLaneStages(
 function settledStage(
     read: LanePullRequestRead,
     setAside: SetAside | null,
-    trunk: string,
-    now: number,
+    {trunk, rules, now}: {trunk: string; rules: TrunkRules; now: number},
+    contributor: Contributor | undefined,
 ): LaneStage | null {
     if (read.state === 'merged') return merged(read, now);
     if (setAside?.kind === 'needsYou' && setAside.reason) return {kind: 'needsYou', reason: setAside.reason};
     const needsYou = feedback(read);
     if (needsYou) return {kind: 'needsYou', reason: needsYou};
     if (setAside?.kind === 'fixing') return {kind: 'fixing', cause: setAside.cause ?? 'checks'};
-    const held = heldReason(read, trunk);
-    return held ? {kind: 'held', reason: held} : null;
+    const held = heldReason(read, trunk, contributor);
+    if (held) return {kind: 'held', reason: held};
+    if (!contributor) return null;
+    if (read.runs.some((run) => run.state === 'awaiting-approval')) {
+        return {kind: 'needsYou', reason: {kind: 'workflow-approval'}};
+    }
+    // Told wherever it is in the lane, not only at the head: its author can fix it meanwhile. Read again every
+    // pass rather than set aside, so a check run again on GitHub clears it too.
+    const failure = failOut(read, rules);
+    return failure ? authorFix(contributor, failure) : null;
 }
 
 /** Review feedback only the author can answer. */
@@ -223,13 +256,17 @@ function feedback(read: LanePullRequestRead): NeedsYouReason | null {
  * Why a PR is passed over, or null when nothing holds it. Switchboard never approves.
  * An approval is only waited for when the branch rules ask for one: without
  * that rule GitHub gives no review decision, and the PR is free to land.
+ * Anyone can approve a contributor's PR, so there only GitHub's decision counts.
  */
-export function heldReason(read: LanePullRequestRead, trunk: string): HeldReason | null {
+export function heldReason(read: LanePullRequestRead, trunk: string, contributor?: Contributor): HeldReason | null {
     if (read.draft) return {kind: 'draft'};
     if (read.baseRef && read.baseRef !== trunk) return {kind: 'base', base: read.baseRef};
     const reviewer = read.requestedReviewers[0];
     if (reviewer) return {kind: 'review', reviewer, team: reviewer.includes('/')};
-    if (read.review === 'review_required' && read.approvedBy.length === 0) return {kind: 'approval'};
+    if (read.review === 'review_required' && (contributor || read.approvedBy.length === 0)) return {kind: 'approval'};
+    if (contributor && read.headOid !== contributor.acceptedOid) {
+        return {kind: 'new-commits', author: contributor.login};
+    }
     return null;
 }
 
@@ -239,7 +276,7 @@ function deciding(read: LanePullRequestRead, rules: TrunkRules): LanePullRequest
     return read.checks.filter((check) => rules.requiredChecks.includes(check.name));
 }
 
-/** Why the head fails out, or null when it does not. */
+/** Why a PR fails out as the head, or null when it does not. */
 function failOut(read: LanePullRequestRead, rules: TrunkRules): 'conflict' | 'checks' | null {
     if (read.mergeState === 'dirty') return 'conflict';
     if (read.mergeState === 'behind') return null;

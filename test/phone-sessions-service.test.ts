@@ -1648,7 +1648,7 @@ test('a merged pull request’s dot is merged', () => {
     assert.equal(lastList(phone)[0]!.land?.dot, 'merged');
 });
 
-test('a land check that finds a teammate’s pull request lists no Land it', async () => {
+test('a land check that finds a teammate’s pull request still lists Land it, for main to judge', async () => {
     /* Given */
     const h = harness();
     withPullRequest(h);
@@ -1661,7 +1661,7 @@ test('a land check that finds a teammate’s pull request lists no Land it', asy
     h.timers.tick();
 
     /* Then */
-    assert.equal('land' in lastList(phone)[0]!, false);
+    assert.equal(lastList(phone)[0]!.land?.offer, 'land');
 });
 
 test('a landed pull request is listed with its stage', () => {

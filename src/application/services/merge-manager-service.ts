@@ -13,8 +13,8 @@
  * 3. per repository, one slim read of its landed PRs only, with the trunk and
  *    its rules (`laneRead`), folded in by the domain (`syncLane`).
  *
- * Only the user's own PRs are ever read into a lane: other people's PRs in a
- * queue lane are not shown anywhere in the Merge manager.
+ * Other people's PRs are read into a lane only when they were landed here:
+ * the rest of a queue lane is not shown anywhere in the Merge manager.
  *
  * What each read said of a landed PR beyond its stage (who approved it, its
  * deciding checks) is kept beside it for the page too (`LandedFacts`).
@@ -63,6 +63,7 @@ import {
     setAside,
     syncLane,
     unlandLabels,
+    type LandOptions,
 } from '../../domain/merge-manager/landed';
 import {landedFacts} from '../../domain/merge-manager/stages';
 import {landedKey} from '../../domain/merge-manager/model';
@@ -291,7 +292,7 @@ export class MergeManagerService {
     // ── Land and Unland ──
 
     /** Hand a PR to the Merge manager. Landing a landed PR again answers it as it is. */
-    public async land(repository: string, number: number): Promise<LandResult> {
+    public async land(repository: string, number: number, options: LandOptions = {}): Promise<LandResult> {
         const key = landedKey(repository, number);
         const kind = await this.laneKind(repository);
         if (!kind) return {ok: false, reason: 'GitHub could not be asked which lane it is in'};
@@ -302,7 +303,7 @@ export class MergeManagerService {
         if (!read || !pr) return {ok: false, reason: `#${number} could not be read from GitHub`};
         const known = this.landed.get(key);
         if (!known || known.stage.kind === 'merged') {
-            const refusal = landRefusal(pr, read.viewer);
+            const refusal = landRefusal(pr, read, options);
             if (refusal) return {ok: false, reason: refusal};
         }
 
@@ -321,7 +322,8 @@ export class MergeManagerService {
             ...read,
             pullRequests: read.pullRequests.map((p) => (p === pr ? {...p, labels: [...written]} : p)),
         };
-        const newcomer = known && known.stage.kind !== 'merged' ? [] : [landed(pr, kind, this.deps.clock.now())];
+        const newcomer =
+            known && known.stage.kind !== 'merged' ? [] : [landed(pr, kind, this.deps.clock.now(), read.viewer)];
         this.fold(read.repository, placed, kind, newcomer);
         this.publish();
         const view = landedView(this.state(), key);

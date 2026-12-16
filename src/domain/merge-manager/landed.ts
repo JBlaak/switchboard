@@ -2,7 +2,10 @@
  * Which PRs are landed (#434), and what landing, unlanding and a poll do to
  * them.
  *
- * - **Land** takes the user's own open, non-draft PR. In a queue lane it
+ * - **Land** takes an open, non-draft PR: the user's own, or someone else's
+ *   in a repository the user can push to. Someone else's is landed at the
+ *   commit it is at (`Contributor`): what they push later is Held until it is
+ *   approved, or the PR is unlanded and landed again. In a queue lane it
  *   means the `automerge:opt-in` label; in a Switchboard lane, joining the
  *   lane. Either way `autorebase:opt-in` goes: the head is updated by its
  *   lane, nothing else is.
@@ -11,7 +14,8 @@
  *   running CI and errands are left alone.
  * - **A poll** (`syncLane`) folds one repository's lane read in: in a queue
  *   lane every PR of the user's carrying a queue label is landed, wherever
- *   the label was added, and one that lost them all is unlanded; a landed PR
+ *   the label was added (someone else's only when it was landed here), and
+ *   one that lost them all is unlanded; a landed PR
  *   that was closed without merging unlands itself; each PR's stage is read
  *   again (`stages.ts`). A merged PR keeps its stage, and is dropped
  *   `MERGED_KEPT_MS` after it merged.
@@ -20,6 +24,7 @@ import {QUEUE_LABELS} from '../project/merge-queue';
 import {byLandOrder, hasLabel, queueLaneStage, switchboardLaneStages} from './stages';
 import {landedKey} from './model';
 import type {
+    Contributor,
     LandedFacts,
     LandedPullRequest,
     LandedView,
@@ -41,11 +46,43 @@ const QUEUE_LANE_LABELS = [QUEUE_LABELS.optIn, QUEUE_LABELS.next, QUEUE_LABELS.f
 // ── Land and unland ──
 
 /** Why a PR cannot be landed, or null when it can. */
-export function landRefusal(read: LanePullRequestRead, viewer: string): string | null {
-    if (!read.author || read.author.toLowerCase() !== viewer.toLowerCase()) return 'Only your own pull requests land';
+export function landRefusal(
+    read: LanePullRequestRead,
+    {viewer, canPush}: Pick<LaneRead, 'viewer' | 'canPush'>,
+    {ownOnly = false}: LandOptions = {},
+): string | null {
+    const mine = isMine(read, viewer);
+    if (!mine && ownOnly) return 'Only the user can land someone else’s pull request, with Land it in Switchboard';
     if (read.state !== 'open') return `#${read.number} is ${read.state}`;
     if (read.draft) return 'Mark it ready for review first';
+    if (!mine && !canPush) return `You need write access to ${read.repository} to land someone else’s pull request`;
     return null;
+}
+
+/** How a land is judged: `ownOnly` for a session's `land` tool, which never lands what someone else wrote. */
+export interface LandOptions {
+    readonly ownOnly?: boolean;
+}
+
+/** Who opened the PR and the commit landed of it, when it is not the user's own. */
+function contributorOf(read: LanePullRequestRead, viewer: string): Contributor | null {
+    if (isMine(read, viewer)) return null;
+    return {login: read.author ?? 'ghost', fork: read.fork, acceptedOid: read.headOid};
+}
+
+/**
+ * The commit of a contributor's PR that may merge, after a read. A head an
+ * allowed reviewer approved is accepted, and so is the user's own update of
+ * the accepted one: a merge commit GitHub made and signed, so it holds nothing
+ * but that commit and the base. Any other new head leaves it where it was.
+ */
+export function acceptHead(contributor: Contributor, read: LanePullRequestRead, viewer: string): Contributor {
+    if (read.headOid === contributor.acceptedOid) return contributor;
+    const updated =
+        read.headUpdate !== null &&
+        read.headUpdate.from === contributor.acceptedOid &&
+        read.headUpdate.by.toLowerCase() === viewer.toLowerCase();
+    return updated || read.headApprovedBy.length > 0 ? {...contributor, acceptedOid: read.headOid} : contributor;
 }
 
 /** The label writes landing takes. */
@@ -61,7 +98,8 @@ export function unlandLabels(read: LanePullRequestRead, kind: LaneKind): string[
 }
 
 /** A PR just landed, waiting until the next pass places it. */
-export function landed(read: LanePullRequestRead, kind: LaneKind, now: number): LandedPullRequest {
+export function landed(read: LanePullRequestRead, kind: LaneKind, now: number, viewer: string): LandedPullRequest {
+    const contributor = contributorOf(read, viewer);
     return {
         key: landedKey(read.repository, read.number),
         repository: read.repository,
@@ -74,6 +112,7 @@ export function landed(read: LanePullRequestRead, kind: LaneKind, now: number): 
         stage: {kind: 'waiting', willConflict: read.mergeState === 'dirty', position: null},
         setAside: null,
         errand: null,
+        ...(contributor ? {contributor} : {}),
     };
 }
 
@@ -113,7 +152,7 @@ export function syncLane(
         for (const [key, pr] of reads) {
             if (byKey.has(key) || pr.state !== 'open' || pr.draft) continue;
             if (!isMine(pr, read.viewer) || !QUEUE_LANE_LABELS.some((label) => hasLabel(pr, label))) continue;
-            byKey.set(key, landed(pr, kind, now));
+            byKey.set(key, landed(pr, kind, now, read.viewer));
         }
     }
 
@@ -135,6 +174,7 @@ export function syncLane(
                 headRef: fresh.headRef,
                 lane: kind,
                 ...(stacked ? {stackBaseTip: fresh.baseOid} : {}),
+                ...(pr.contributor ? {contributor: acceptHead(pr.contributor, fresh, read.viewer)} : {}),
             });
         }
     }
@@ -153,7 +193,7 @@ function stageQueueLane(
         const fresh = reads.get(pr.key);
         if (pr.stage.kind === 'merged' || !fresh) return pr;
         const aside = pr.setAside && pr.setAside.headOid === fresh.headOid ? pr.setAside : null;
-        return {...pr, stage: queueLaneStage(fresh, aside, now), setAside: aside};
+        return {...pr, stage: queueLaneStage(fresh, aside, now, pr.contributor), setAside: aside};
     });
 }
 
