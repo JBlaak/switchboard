@@ -127,6 +127,7 @@ export const INVOKE = {
     bugTreatAsRegressed: 'bug:treat-as-regressed',
     bugDetail: 'bug:detail',
     bugTrend: 'bug:trend',
+    bugUrl: 'bug:url',
     releaseTags: 'project:release-tags',
     bugsnagConnection: 'bugsnag:connection',
     bugsnagSaveToken: 'bugsnag:save-token',

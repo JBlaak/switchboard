@@ -355,3 +355,18 @@ test('the header says when Bugsnag was last read, and that the last read failed'
     /* Then */
     await expect(bugPage(page).getByTestId('freshness')).toHaveText('Updated 3m ago · Couldn’t refresh');
 });
+
+test('Open in Bugsnag opens the error while its detail is still being read', async ({page, api}) => {
+    /* Given */
+    const url = `https://app.bugsnag.com/acme/connect-api/errors/${TRENDING}`;
+    api.handle('bugDetail', () => new Promise<null>(() => {}));
+    api.handle('bugUrl', () => url);
+    await page.keyboard.press('Meta+b');
+    await row(page, TRENDING).click();
+
+    /* When */
+    await bugPage(page).getByRole('button', {name: 'Open in Bugsnag'}).click();
+
+    /* Then */
+    await expect.poll(() => api.callsTo('openExternal')).toEqual([[url]]);
+});

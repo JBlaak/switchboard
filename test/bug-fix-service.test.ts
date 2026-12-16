@@ -127,7 +127,7 @@ function harness(overrides: Partial<World> = {}) {
         log: silentLog,
     });
     const item = (): InboxItem => items.get(KEY)!;
-    return {service, world, item, fixed, git, items};
+    return {service, world, item, fixed, git, items, api};
 }
 
 function openPr(overrides: Partial<BranchPullRequest> = {}): BranchPullRequest {
@@ -547,4 +547,35 @@ test("a bug's detail has its 7-day trend, releases, in-project frames and its Bu
     assert.deepEqual(detail?.frames, [{line: 'app/Jobs/SyncWorkoutJob.php:88  handle()', inProject: true}]);
     assert.equal(detail?.last?.version, '3.18.2');
     assert.equal(detail?.url, `https://app.bugsnag.com/movelab/connect-api/errors/${ERROR}`);
+});
+
+test("a bug's Bugsnag link doesn't wait for the trends and events being read", async () => {
+    /* Given */
+    const h = harness();
+    h.api.errorTrend = () => new Promise(() => {});
+    void h.service.detail(KEY);
+
+    /* When */
+    const url = await h.service.url(KEY);
+
+    /* Then */
+    assert.equal(url, `https://app.bugsnag.com/movelab/connect-api/errors/${ERROR}`);
+});
+
+test("a bug's Bugsnag link is asked for again after the project list could not be read", async () => {
+    /* Given */
+    const h = harness();
+    const listProjects = h.api.listProjects;
+    h.api.listProjects = async () => {
+        throw new Error('Bugsnag is limiting requests.');
+    };
+    const failed = await h.service.url(KEY);
+    h.api.listProjects = listProjects;
+
+    /* When */
+    const url = await h.service.url(KEY);
+
+    /* Then */
+    assert.equal(failed, null);
+    assert.equal(url, `https://app.bugsnag.com/movelab/connect-api/errors/${ERROR}`);
 });

@@ -372,6 +372,8 @@ export interface SwitchboardApi {
     bugDetail(key: string): Promise<BugDetail | null>;
     /** A bug's events per day for the last 7 days, oldest first, for its row's sparkline. */
     bugTrend(key: string): Promise<number[]>;
+    /** A bug on the Bugsnag dashboard, without waiting for its detail; null when Bugsnag can't say. */
+    bugUrl(key: string): Promise<string | null>;
     /** Releases are tagged for a project (#412): what its tags say, its own override, and what counts. */
     releaseTags(projectPath: string): Promise<ReleaseTagsView>;
     /**

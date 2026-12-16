@@ -42,6 +42,7 @@ export function registerInboxHandlers(ipc: IpcRegistrar, app: Container): void {
     ipc.handle(INVOKE.bugTreatAsRegressed, (key: unknown) => app.bugFix.treatAsRegressed(asKey(key)));
     ipc.handle(INVOKE.bugDetail, (key: unknown) => app.bugFix.detail(asKey(key)));
     ipc.handle(INVOKE.bugTrend, (key: unknown) => app.bugFix.trend(asKey(key)));
+    ipc.handle(INVOKE.bugUrl, (key: unknown) => app.bugFix.url(asKey(key)));
 
     // The Issue manager page (#415): its thread, comments, Start and Stop.
     ipc.handle(INVOKE.issueManagerThread, (key: unknown) => app.issueManager.thread(asKey(key)));

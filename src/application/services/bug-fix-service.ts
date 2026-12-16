@@ -33,7 +33,8 @@
  *
  * The detail pane's trend, release and frames are read from Bugsnag on
  * demand and kept a while, one request at a time, so a page full of
- * sparklines never bursts past Bugsnag's rate limit.
+ * sparklines never bursts past Bugsnag's rate limit. The dashboard link
+ * (`url`) doesn't wait in that line: it needs only the project list.
  */
 import {bugsnagErrorUrl, fixBranch, fixPrompt} from '../../domain/inbox/fix';
 import {
@@ -144,6 +145,8 @@ export class BugFixService {
     private readonly details = new Map<string, {at: number; detail: BugDetail}>();
     private readonly trends = new Map<string, {at: number; trend: number[]}>();
     private projects: {at: number; list: BugsnagProject[]} | null = null;
+    /** The project list being read, shared by everyone who asks meanwhile. */
+    private projectsRead: Promise<void> | null = null;
     /** Bugsnag reads, one at a time. */
     private reads: Promise<unknown> = Promise.resolve();
     private interval: TimerHandle | null = null;
@@ -506,6 +509,19 @@ export class BugFixService {
     }
 
     /**
+     * The bug at `key` on the Bugsnag dashboard, for "Open in Bugsnag"; null
+     * when Bugsnag can't say. Asks only for the project list, and not behind
+     * the trends and events, which a rate limit can hold up for minutes.
+     */
+    public async url(key: string): Promise<string | null> {
+        const item = this.deps.inbox.item(key);
+        const api = this.deps.bugsnag.api();
+        if (!item || item.facts.kind !== 'bug' || !api) return null;
+        const project = await this.project(api, item.facts.projectId);
+        return bugsnagErrorUrl(project?.htmlUrl ?? null, item.facts.errorId);
+    }
+
+    /**
      * The session tray's link to the error a Fix in this worktree works on,
      * from what is kept now: the tray never waits on Bugsnag. Until the
      * Bugsnag project list is kept (it is read for the detail pane and every
@@ -559,13 +575,19 @@ export class BugFixService {
     private async project(api: BugsnagApi, projectId: string): Promise<BugsnagProject | null> {
         const now = this.deps.clock.now();
         if (!this.projects || now - this.projects.at >= PROJECTS_KEPT_MS) {
-            try {
-                this.projects = {at: now, list: await this.read(() => api.listProjects())};
-            } catch {
-                return null;
-            }
+            this.projectsRead ??= api
+                .listProjects()
+                .then((list) => {
+                    this.projects = {at: now, list};
+                })
+                // An older list still knows where its projects are.
+                .catch((err) => this.deps.log.warn('[bug-fix] projects not read:', (err as Error).message))
+                .finally(() => {
+                    this.projectsRead = null;
+                });
+            await this.projectsRead;
         }
-        return this.projects.list.find((project) => project.id === projectId) ?? null;
+        return this.projects?.list.find((project) => project.id === projectId) ?? null;
     }
 
     private projectName(projectId: string): string {
