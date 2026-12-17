@@ -77,7 +77,7 @@ export class RemoteConnectionSupervisor implements RemoteObserver {
     /** Dial the host, ready for the lifecycle to wire. */
     public spawn(sessionId: string, state: RemoteConnectionState): PtyHandle {
         const {terminals, log} = this.deps;
-        const sshArgv = buildSshArgv(state.remote, sessionId, state.kind);
+        const sshArgv = buildSshArgv(state.remote, sessionId, state.kind, state.appendSystemPrompt);
         const spawn = buildSshSpawn(sshArgv, state.shell);
         log.info(
             `[remote] session=${sessionId} attempt=${state.attempt} ssh ${sshArgv.slice(0, -1).join(' ')} <tmux attach> via ${spawn.file}`,

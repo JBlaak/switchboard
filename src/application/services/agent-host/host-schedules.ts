@@ -34,7 +34,7 @@ export interface HostSchedulesDeps {
     transcripts: TranscriptStore;
     /** Runs headless `claude` on the VM. */
     runner: CommandRunner;
-    /** The host's settings now, for its schedule folders. */
+    /** The host's settings now, for its schedule folders and the session prompt. */
     hostSettings: () => HostSettings;
     /** The VM user's home folder, for `~` in the schedule folders. */
     home: string;
@@ -62,6 +62,7 @@ export function hostScheduleService(deps: HostSchedulesDeps): ScheduleService {
         timers: deps.timers,
         log: deps.log,
         commandsDir: deps.commandsDir,
+        sessionPrompt: () => deps.hostSettings().sessionPrompt ?? '',
         runsHere: (projectPath) => isUnderAny(projectPath, dirs(), deps.home),
         extraProjects: () => dirs().map((dir) => absoluteDir(dir, deps.home)),
     });

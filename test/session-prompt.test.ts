@@ -6,6 +6,7 @@ import {SessionLauncher} from '../src/application/services/session-launcher';
 import {withSessionPrompt} from '../src/domain/launch/session-options';
 import {resolveSessionPrompt} from '../src/domain/settings/settings';
 import {fakeRenderer, fakeTerminals, fakeTimers, silentLog} from './support/fakes';
+import type {RemoteConnectionState} from '../src/application/model/active-session';
 import type {SessionLauncherDeps} from '../src/application/services/session-launcher';
 import type {SessionOptions} from '../src/domain/launch/session-options';
 
@@ -130,4 +131,43 @@ test('the stored session prompt is read trimmed, and anything but text is none',
 
     /* Then */
     assert.deepEqual(resolved, ['Be brief.', '', '', '']);
+});
+
+test('a session on a legacy ssh remote is dialled with the session prompt, a remote shell without it', async () => {
+    /* Given */
+    const dialled: (string | undefined)[] = [];
+    const launcher = new SessionLauncher({
+        registry: new SessionRegistry(),
+        shells: {list: () => [], resolve: () => ({id: 'zsh', name: 'zsh', path: '/bin/zsh'})},
+        settings: {
+            shellProfileId: () => null,
+            touchRemoteSession: (_path: string, _id: string, kind: string) => ({kind}),
+        },
+        lifecycle: {wire() {}},
+        remote: {
+            spawn: (_id: string, state: RemoteConnectionState) => {
+                dialled.push(state.appendSystemPrompt);
+                return {};
+            },
+            sendStatus() {},
+        },
+        renderer: fakeRenderer(),
+        clock: {now: () => 0},
+        log: silentLog,
+        sessionPrompt: () => 'Be brief.',
+    } as unknown as SessionLauncherDeps);
+    const open = (sessionId: string, remoteKind: string) =>
+        launcher.open({
+            sessionId,
+            projectPath: 'ssh://pi@pi.local/~/site',
+            isNew: true,
+            options: {type: 'remote', remoteKind},
+        });
+
+    /* When */
+    await open('a', 'claude');
+    await open('b', 'shell');
+
+    /* Then */
+    assert.deepEqual(dialled, ['Be brief.', undefined]);
 });

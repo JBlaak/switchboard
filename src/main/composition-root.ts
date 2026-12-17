@@ -60,6 +60,7 @@ import {ScheduleManagerService} from '../application/services/schedule-manager-s
 import {UsageCache} from '../application/services/usage-cache';
 import type {ScheduleRunStore} from '../application/ports/schedule-runs';
 import {SessionIndex} from '../application/services/session-index';
+import {HostSessionPromptService} from '../application/services/host-session-prompt-service';
 import {SessionLauncher} from '../application/services/session-launcher';
 import {SessionRestoreService} from '../application/services/session-restore-service';
 import {defaultSessionOptions, type SessionOptions} from '../domain/launch/session-options';
@@ -236,6 +237,8 @@ export interface Container {
     readonly lifecycle: SessionLifecycle;
     readonly remote: RemoteConnectionSupervisor;
     readonly launcher: SessionLauncher;
+    /** Keeps each connected VM's copy of the session prompt current. */
+    readonly hostSessionPrompt: HostSessionPromptService;
     readonly sessionRestore: SessionRestoreService;
     readonly transitions: SessionTransitionDetector;
     readonly questions: QuestionService;
@@ -645,6 +648,13 @@ export function buildContainer(): Container {
         );
     });
 
+    // What a VM starts by itself gets the session prompt too, from a copy kept on it.
+    const hostSessionPrompt = new HostSessionPromptService({
+        agents,
+        sessionPrompt: () => settings.sessionPrompt(),
+        log,
+    });
+
     // `gh`, and the filters a git checkout runs (`git-lfs`), need the login
     // shell's PATH: launched from the Finder, the app's own has no Homebrew in it.
     const toolEnv = loginShellEnv(() => shells.resolve(shellProfileId()).path, terminals.baseEnv, log);
@@ -871,6 +881,7 @@ export function buildContainer(): Container {
         timers,
         log,
         commandsDir: paths.commandsDir,
+        sessionPrompt: () => settings.sessionPrompt(),
         runner: new ClaudeCommandRunner({shells, terminals, log, shellProfileId}),
         runs: scheduleRuns,
         usage,
@@ -1883,6 +1894,7 @@ export function buildContainer(): Container {
         lifecycle,
         remote,
         launcher,
+        hostSessionPrompt,
         sessionRestore,
         transitions,
         questions,

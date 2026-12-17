@@ -319,6 +319,7 @@ function knownSettings(value: unknown): Partial<HostSettings> {
     const scheduleDirs = record.scheduleDirs === undefined ? null : scheduleDirsOf(record.scheduleDirs);
     if (scheduleDirs) known.scheduleDirs = scheduleDirs;
     if (typeof record.mergingHost === 'boolean') known.mergingHost = record.mergingHost;
+    if (typeof record.sessionPrompt === 'string') known.sessionPrompt = record.sessionPrompt;
     return known;
 }
 

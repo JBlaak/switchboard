@@ -81,6 +81,8 @@ export interface ScheduleServiceDeps {
     log: Logger;
     /** `~/.claude/commands` — where the creator command is installed. */
     commandsDir: string;
+    /** The user's session prompt (Settings → Sessions), read at each run; '' for none. */
+    sessionPrompt?: () => string;
     /**
      * Whether a project's schedules run on this machine (#276 stage 5). The
      * agent on a VM passes one that keeps only the copies in its host's
@@ -354,7 +356,7 @@ export class ScheduleService implements ScheduleEngine {
 
         const sessionId = ids.newId();
         // Before the seed: a file with a value the CLI must not be handed fails here, leaving nothing behind.
-        const args = buildScheduleArgs(sessionId, schedule);
+        const args = buildScheduleArgs(sessionId, schedule, this.deps.sessionPrompt?.());
         transcripts.seedSession(folder, sessionId, [
             {
                 type: 'user',

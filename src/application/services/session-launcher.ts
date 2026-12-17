@@ -376,6 +376,7 @@ export class SessionLauncher {
             remote: config,
             kind: record.kind,
             shell: shell.path,
+            appendSystemPrompt: options?.appendSystemPrompt,
             target: remoteTargetLabel(config),
             attempt: 0,
             timer: null,
