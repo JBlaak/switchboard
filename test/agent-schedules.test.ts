@@ -70,7 +70,13 @@ function recordingRunner(): CommandRunner & {runs: {args: readonly string[]; cwd
 const flush = () => new Promise<void>((resolve) => setImmediate(resolve));
 
 function settingsWith(scheduleDirs: string[] | undefined): () => HostSettings {
-    return () => ({instructions: 'On a VM.', copyConfig: true, baseFolder: '~/projects', scheduleDirs});
+    return () => ({
+        instructions: 'On a VM.',
+        copyConfig: true,
+        baseFolder: '~/projects',
+        scheduleDirs,
+        sessionPrompt: 'Be brief.',
+    });
 }
 
 let ids = 0;
@@ -213,6 +219,26 @@ test('the cron loop runs only the schedules in the folders, seeding each run whe
         const seed = path.join(w.projects, encodeProjectPath(run.cwd), `${sessionId}.jsonl`);
         assert.equal(JSON.parse(fs.readFileSync(seed, 'utf8')).cwd, run.cwd);
     }
+});
+
+test('a run on the VM carries the session prompt the Mac left there', async () => {
+    /* Given */
+    const w = world();
+    project(w.home, 'projects/app');
+    const {service, runner, timers} = agentService(w, ['~/projects/app']);
+    const stop = service.start();
+
+    /* When */
+    timers.tick();
+    await flush();
+
+    /* Then */
+    stop();
+    const {args} = runner.runs[0];
+    assert.match(
+        args[args.indexOf('--append-system-prompt') + 1],
+        /^Be brief\.\n\nYou are running as a scheduled task/,
+    );
 });
 
 test('a schedule folder added later is scanned on the next tick', async () => {

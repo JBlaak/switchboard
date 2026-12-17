@@ -28,7 +28,8 @@ type Pty = FakePty & {readonly resizes: [number, number][]};
 function harness({
     gitRepos = [`${HOME}/app`],
     record = memoryRecord(),
-}: {gitRepos?: string[]; record?: MemoryRecord} = {}) {
+    sessionPrompt,
+}: {gitRepos?: string[]; record?: MemoryRecord; sessionPrompt?: string} = {}) {
     const terminals = fakeTerminals([1, 2, 3]);
     const timers = fakeTimers();
     const ptys: Pty[] = [];
@@ -48,7 +49,7 @@ function harness({
             settingsFor: (id) => HOOKS.replace('s1', id),
             toolsFor: (id) => ({mcpConfig: MCP.replace('s1', id), allowedTools: [ARCHIVE_TOOL]}),
         },
-        hostSettings: () => ({instructions: INSTRUCTIONS, copyConfig: true, baseFolder: '~/projects'}),
+        hostSettings: () => ({instructions: INSTRUCTIONS, copyConfig: true, baseFolder: '~/projects', sessionPrompt}),
         git: {worktreeRoot: async (cwd) => (gitRepos.includes(cwd) ? cwd : null)},
         home: HOME,
         selfStarted: record,
@@ -643,6 +644,20 @@ test('the agent starts a claude session with no client, with the hooks, tools an
     assert.match(terminals.spawns[0].args[3], /'--session-id' 'errand-1' '--permission-mode' 'auto'/);
     assert.match(terminals.spawns[0].args[3], /'--' 'Fix the conflict'$/);
     assert.equal(host.isAlive('errand-1'), true);
+});
+
+test('a self-started session gets the session prompt, which a Mac’s own open already carries', async () => {
+    /* Given */
+    const {host, terminals, client} = harness({sessionPrompt: 'Be brief.'});
+
+    /* When */
+    await host.startSelf({sessionId: 'errand-1', dir: '~/app', errand: true});
+    await client().send(open({options: {appendSystemPrompt: 'Be brief.'}}));
+
+    /* Then */
+    const times = terminals.spawns.map((spawn) => spawn.args[3].split('Be brief.').length - 1);
+    assert.deepEqual(times, [1, 1]);
+    assert.ok(terminals.spawns[0].args[3].includes("'--append-system-prompt' 'Be brief.\n\nYou"));
 });
 
 test('a self-started session is listed as such, and a Mac can attach to what it printed', async () => {

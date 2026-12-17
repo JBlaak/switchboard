@@ -20,6 +20,7 @@
  * restart. In-process services hear every session's end through `onExit`.
  */
 import {buildClaudeCommand} from '../../../domain/launch/claude-command';
+import {withSessionPrompt} from '../../../domain/launch/session-options';
 import {claudeSessionEnv} from '../../../domain/launch/terminal-env';
 import {withHostInstructions} from '../../../domain/agent/host-instructions';
 import {shellArgs} from '../../../domain/shell/quoting';
@@ -189,6 +190,8 @@ export class SessionHost implements SessionHostPart {
         if (this.liveSession(sessionId) || this.opening.has(sessionId)) {
             return {ok: false, error: `session ${sessionId} is already running`};
         }
+        // No Mac launched this, so nothing put the session prompt in its options yet.
+        const options = withSessionPrompt(request.options, this.deps.hostSettings().sessionPrompt ?? '');
         const message: OpenSessionMessage = {
             type: 'open',
             requestId: '',
@@ -197,7 +200,7 @@ export class SessionHost implements SessionHostPart {
             dir: request.dir,
             isNew: true,
             ...SELF_STARTED_SIZE,
-            ...(request.options ? {options: request.options} : {}),
+            ...(options ? {options} : {}),
         };
         const started = this.start(message, {selfStarted: true, errand: request.errand}).finally(() =>
             this.opening.delete(sessionId),

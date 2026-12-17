@@ -10,7 +10,7 @@
  * remote-desktop behaviour. Killing the local ssh only detaches; the tmux
  * session lives on.
  */
-import {quoteArgvForShell, shellArgs} from '../shell/quoting';
+import {posixQuote, quoteArgvForShell, shellArgs} from '../shell/quoting';
 import {expandRemoteDir, normalizeRemoteDir, tmuxSessionName} from '../project/remote-target';
 import type {RemoteConfig} from '../project/remote-target';
 
@@ -26,6 +26,16 @@ import type {RemoteConfig} from '../project/remote-target';
 const AGENT_SOCK = '$HOME/.ssh/switchboard-agent.sock';
 
 /**
+ * Where the remote host keeps the text for `claude --append-system-prompt`.
+ *
+ * `claude` is typed into the pane, and a prompt of several lines (or longer
+ * than a terminal takes as one line) does not survive being typed. So it is
+ * written to this file first, and the typed command reads it.
+ */
+const PROMPT_DIR = '"$HOME/.switchboard"';
+const PROMPT_FILE = '"$HOME/.switchboard/session-prompt"';
+
+/**
  * Seconds ssh may spend on the TCP handshake before giving up.
  *
  * Short on purpose: a sleeping host should fail into the reconnect loop quickly
@@ -39,15 +49,30 @@ export interface SshSpawn {
     args: string[];
 }
 
-/** The argv for ssh itself, ending in the command to run on the remote host. */
-export function buildSshArgv(remote: RemoteConfig, sessionId: string, kind?: string): string[] {
+/**
+ * The argv for ssh itself, ending in the command to run on the remote host.
+ *
+ * `appendSystemPrompt` only counts when this connect creates the tmux session;
+ * a later one attaches to the `claude` already running.
+ */
+export function buildSshArgv(
+    remote: RemoteConfig,
+    sessionId: string,
+    kind?: string,
+    appendSystemPrompt?: string,
+): string[] {
     const name = tmuxSessionName(sessionId);
     const exportSock = `export SSH_AUTH_SOCK=${AGENT_SOCK}`;
     // send-keys types into the pane's login shell, so $HOME expands there.
-    const bootstrap =
-        kind === 'shell'
-            ? ` && tmux send-keys -t ${name} '${exportSock}' Enter`
-            : ` && tmux send-keys -t ${name} '${exportSock}; claude' Enter`;
+    const type = (line: string): string => `tmux send-keys -t ${name} '${line}' Enter`;
+    const claude = type(`${exportSock}; claude`);
+    let bootstrap = ` && ${kind === 'shell' ? type(exportSock) : claude}`;
+    if (kind !== 'shell' && appendSystemPrompt) {
+        // A host where the file can't be written still gets its session, without the prompt.
+        const write = `mkdir -p ${PROMPT_DIR} && printf %s ${posixQuote(appendSystemPrompt)} > ${PROMPT_FILE}`;
+        const prompted = type(`${exportSock}; claude --append-system-prompt "$(cat ${PROMPT_FILE})"`);
+        bootstrap = ` && { if { ${write}; } 2>/dev/null; then ${prompted}; else ${claude}; fi; }`;
+    }
     // Working directory: created if missing (mirrors how adding a local project
     // creates its folder) and set as the pane's start directory via tmux -c.
     const dir = normalizeRemoteDir(remote.dir);

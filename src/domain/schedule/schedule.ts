@@ -180,8 +180,12 @@ export const UNATTENDED_INSTRUCTIONS = [
  *
  * A plain argv with zero shell interpretation — the caller shell-quotes it when
  * building the command string.
+ *
+ * The system prompt gets the file's own text, then the user's session prompt,
+ * then the unattended instructions: last, so that nothing the session prompt
+ * says about asking questions outweighs them.
  */
-export function buildScheduleArgs(sessionId: string, schedule: Pick<Schedule, 'cli'>): string[] {
+export function buildScheduleArgs(sessionId: string, schedule: Pick<Schedule, 'cli'>, sessionPrompt = ''): string[] {
     const cli: ScheduleCli = schedule.cli || {};
     const args = [
         '--resume',
@@ -213,7 +217,8 @@ export function buildScheduleArgs(sessionId: string, schedule: Pick<Schedule, 'c
     if (CONTROL_CHARS.test(own)) {
         throw new UnsafeScheduleFieldError('Schedule field "append-system-prompt" contains unsafe characters');
     }
-    args.push('--append-system-prompt', own.trim() ? `${own}\n\n${UNATTENDED_INSTRUCTIONS}` : UNATTENDED_INSTRUCTIONS);
+    const prompts = [own, sessionPrompt.trim(), UNATTENDED_INSTRUCTIONS].filter((text) => text.trim());
+    args.push('--append-system-prompt', prompts.join('\n\n'));
 
     if (cli['add-dirs']) {
         for (const dir of String(cli['add-dirs'])

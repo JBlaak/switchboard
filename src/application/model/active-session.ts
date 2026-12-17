@@ -29,6 +29,8 @@ export interface RemoteConnectionState {
     target: string;
     kind: string;
     shell?: string;
+    /** Appended to the system prompt of the `claude` a connect starts; unused when it attaches to a running one. */
+    appendSystemPrompt?: string;
     /** Which reconnect attempt we are on; reset once a link proves stable. */
     attempt: number;
     timer: TimerHandle | null;

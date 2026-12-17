@@ -20,6 +20,7 @@ export function registerSettingsHandlers(ipc: IpcRegistrar, app: Container): voi
         if (key === GLOBAL_SETTINGS_KEY) {
             app.quickAskHotkey.apply();
             app.appIcon.apply(normaliseAppIcon(app.settings.global().appIcon));
+            app.hostSessionPrompt.settingsChanged();
         }
         return {ok: true};
     });

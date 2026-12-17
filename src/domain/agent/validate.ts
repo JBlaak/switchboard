@@ -88,6 +88,7 @@ const hostSettingsPatch = shape({
     baseFolder: optional(string),
     scheduleDirs: optional(arrayOf(nonEmptyString)),
     mergingHost: optional(boolean),
+    sessionPrompt: optional(string),
 });
 
 /**

@@ -95,6 +95,13 @@ export interface HostSettings {
      * what sets it.
      */
     mergingHost?: boolean;
+    /**
+     * The user's session prompt (Settings → Sessions), kept here by the Mac for
+     * what this host starts with no Mac involved: scheduled runs and the
+     * Merging host's fix errands. A session the Mac opens carries it in its
+     * own options instead. Absent or empty means none.
+     */
+    sessionPrompt?: string;
 }
 
 /** The tools the setup terminal installs and signs in to. */
