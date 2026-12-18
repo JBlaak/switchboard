@@ -115,7 +115,7 @@ export function sidebarFilter(page: Page, filter: 'running' | 'pinned' | 'snooze
 }
 
 export function searchBox(page: Page): Locator {
-    return page.getByPlaceholder('Search sessions...');
+    return page.getByPlaceholder('Search sessions');
 }
 
 /**
