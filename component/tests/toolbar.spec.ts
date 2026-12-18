@@ -206,7 +206,7 @@ test.describe('search', () => {
         // Typed in the page itself, so the two checks are timed against the
         // keystroke rather than against Playwright's round trips.
         const seen = await page.evaluate(async (debounceMs) => {
-            const input = document.querySelector<HTMLInputElement>('input[placeholder="Search sessions..."]')!;
+            const input = document.querySelector<HTMLInputElement>('input[placeholder="Search sessions"]')!;
             const clear = document.querySelector<HTMLElement>('button[aria-label="Clear search"]')!;
             const listed = () => document.body.innerText.includes('Fix the login redirect loop');
             // Through the prototype's setter, as typing does: a renderer that tracks

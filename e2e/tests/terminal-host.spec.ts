@@ -52,7 +52,7 @@ test.describe('terminal input', () => {
 
         /* When */
         // Focus leaves the terminal and comes back: neither is reported.
-        await page.getByPlaceholder('Search sessions...').click();
+        await page.getByPlaceholder('Search sessions').click();
         await clickTerminal(page, S.loginFix);
         await page.keyboard.type('after focus');
 

@@ -27,7 +27,7 @@ export function SearchBar(): JSX.Element {
                 ref={input}
                 id="search-input"
                 type="text"
-                placeholder="Search sessions..."
+                placeholder="Search sessions"
                 value={query}
                 onChange={(e) => typeSearch(e.target.value)}
             />

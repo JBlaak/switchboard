@@ -308,6 +308,13 @@
     --patch-manager-width: 150px;
 }
 
+/* The names under the figures read like Patch's own: sentence case, untracked. */
+.placeholder-manager .patch-mgr-label {
+    font: 600 12px/1.2 var(--sb-font-head);
+    letter-spacing: 0;
+    text-transform: none;
+}
+
 .placeholder-manager.is-bug {
     right: calc(50% + 92px);
 }
@@ -355,9 +362,7 @@
     position: absolute;
     left: 50%;
     transform: translateX(-50%);
-    font: 700 11px/1.2 var(--sb-font-head);
-    letter-spacing: 0.06em;
-    text-transform: uppercase;
+    font: 600 12px/1.2 var(--sb-font-head);
     color: #85837f;
     white-space: nowrap;
 }
