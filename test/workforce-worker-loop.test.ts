@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import type {TimerHandle, Timers} from '../src/application/ports/clock';
 import type {LookResult, WorkCandidate, WorkerJob} from '../src/application/ports/worker-job';
 import {WorkerLoop} from '../src/application/services/workforce/worker-loop';
-import {JOB_CADENCE_MS, alreadyUp, lookDue} from '../src/domain/workforce/cadence';
+import {JOB_CADENCE_MS, alreadyHad, lookDue} from '../src/domain/workforce/cadence';
 import type {JobId} from '../src/domain/workforce/catalogue';
 import type {Note, NoteInput, NoteResult} from '../src/domain/workforce/notes';
 import {EMPTY_WORKFORCE_VIEW} from '../src/domain/workforce/view';
@@ -52,6 +52,7 @@ function loop(options: {
     onBreak?: boolean;
     canLook?: boolean;
     forYou?: Note[];
+    history?: Note[];
 }) {
     const putUp: NoteInput[] = [];
     let swept = 0;
@@ -59,6 +60,7 @@ function loop(options: {
         workforce: {
             hired: () => options.hired,
             view: () => ({...EMPTY_WORKFORCE_VIEW, forYou: options.forYou ?? []}),
+            history: () => options.history ?? [],
             putUp: (input: NoteInput): NoteResult => {
                 putUp.push(input);
                 return {ok: true, note: {id: 'n'} as Note};
@@ -139,7 +141,7 @@ test('a candidate already up at the same version is not drafted again, and at mo
         kind: 'found',
         candidates: [candidate('pr:1'), candidate('pr:2'), candidate('pr:3'), candidate('pr:4')],
     }));
-    const up = [{state: 'for-you', source: {key: 'pr:1', version: 'v1'}} as Note];
+    const up = [{worker: 'reviewer', state: 'for-you', source: {key: 'pr:1', version: 'v1'}} as Note];
     const {worker} = loop({hired: ['reviewer'], jobs: [reviewer.adapter], now: {t: 0}, forYou: up});
 
     /* When */
@@ -160,16 +162,36 @@ test('managers and jobs without an adapter are left alone', async () => {
     assert.equal(putUp.length, 0);
 });
 
-test('lookDue and alreadyUp', () => {
+test('lookDue and alreadyHad', () => {
     /* Given */
     const note = {state: 'for-you', source: {key: 'a', version: '2'}} as Note;
 
     /* When */
     const dueFirst = lookDue(null, 10, 0);
     const notYet = lookDue(5, 10, 14);
-    const sameUp = alreadyUp({key: 'a', version: '2'}, [note]);
-    const newerUp = alreadyUp({key: 'a', version: '3'}, [note]);
+    const sameUp = alreadyHad({key: 'a', version: '2'}, [note]);
+    const newerUp = alreadyHad({key: 'a', version: '3'}, [note]);
+    const answered = alreadyHad({key: 'a', version: '2'}, [{...note, state: 'done', outcome: 'dropped'} as Note]);
 
     /* Then */
-    assert.deepEqual([dueFirst, notYet, sameUp, newerUp], [true, false, true, false]);
+    assert.deepEqual([dueFirst, notYet, sameUp, newerUp, answered], [true, false, true, false, true]);
+});
+
+test('a candidate the user already answered at this version is not drafted again', async () => {
+    /* Given */
+    const reviewer = fakeJob('reviewer', () => ({
+        kind: 'found',
+        candidates: [candidate('pr:1'), candidate('pr:2', 'v2')],
+    }));
+    const answered = [
+        {worker: 'reviewer', state: 'done', outcome: 'dropped', source: {key: 'pr:1', version: 'v1'}} as Note,
+        {worker: 'reviewer', state: 'done', outcome: 'dropped', source: {key: 'pr:2', version: 'v1'}} as Note,
+    ];
+    const {worker} = loop({hired: ['reviewer'], jobs: [reviewer.adapter], now: {t: 0}, history: answered});
+
+    /* When */
+    await worker.tick();
+
+    /* Then */
+    assert.deepEqual(reviewer.drafted, ['pr:2']);
 });
