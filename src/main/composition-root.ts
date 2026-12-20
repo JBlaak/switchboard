@@ -89,6 +89,7 @@ import {WorkforceService} from '../application/services/workforce/workforce-serv
 import {WorkerJobRegistry} from '../application/services/workforce/worker-job-registry';
 import {BreakService} from '../application/services/workforce/break-service';
 import {officeShown} from '../domain/workforce/hire';
+import {WorkerMemory} from '../application/services/workforce/worker-memory';
 import {IssueManagerService} from '../application/services/issue-manager-service';
 import {MergeManagerService} from '../application/services/merge-manager-service';
 import {FixErrandService} from '../application/services/fix-errand-service';
@@ -130,6 +131,7 @@ import {HeadsUpWindow} from '../infrastructure/electron/heads-up-window';
 import {hiddenForE2e} from '../infrastructure/electron/main-window';
 import {FileTranscriptStore} from '../infrastructure/fs/transcript-store';
 import {NodeFileSystem} from '../infrastructure/fs/node-file-system';
+import {FsWorkerMemoryFiles} from '../infrastructure/fs/worker-memory-files';
 import {FileTranscriptTail} from '../infrastructure/fs/transcript-tail-file';
 import {GrillService} from '../application/services/grill-service';
 import type {HookReceiver} from '../application/ports/question-hook';
@@ -157,7 +159,7 @@ import {LaneRunner} from '../application/services/lane-runner';
 import {SqliteFixErrandStore} from '../infrastructure/sqlite/fix-errand-store';
 import {gitHubRepository} from '../domain/project/repo-url';
 import {McpBlaakTasks} from '../infrastructure/blaaktasks/mcp-blaak-tasks';
-import {openDatabase} from '../infrastructure/sqlite/database';
+import {openDatabase, resolveDataDir} from '../infrastructure/sqlite/database';
 import {SqliteScheduleRunStore} from '../infrastructure/sqlite/schedule-runs';
 import {resolveClaudePaths} from '../infrastructure/fs/claude-paths';
 import {systemTimers} from '../infrastructure/system/timers';
@@ -330,6 +332,8 @@ export interface Container {
     readonly bugTriage: BugTriageService;
     /** The workforce (#568): who is hired, the notes on the board, and the workers' sessions. */
     readonly workforce: WorkforceService;
+    /** Workers' memory files (#571): prompts, learning diffs, hiring answers, tidy-ups. */
+    readonly workerMemory: WorkerMemory;
     /** Each job's adapter, once it has one (#575–#578); empty for now. */
     readonly workerJobs: WorkerJobRegistry;
     /** The workforce's breaks (#570): fed power and sleep by main's start; nothing before the office shows. */
@@ -1667,6 +1671,17 @@ export function buildContainer(): Container {
     });
     workforceBreaks.onBreakEnded(() => schedules.catchUp('break'));
     workforce.onChanged(() => workforceBreaks.officeChanged());
+    // Workers' memory (#571), in `workers/` in the data dir. It learns through
+    // the workers' look (#569).
+    // TODO(#569): pass the container's `workerLook` here once it is wired; until
+    // then learning and tidying log the error and propose nothing.
+    const workerMemory = new WorkerMemory({
+        files: new FsWorkerMemoryFiles(fs, fs.join(resolveDataDir(), 'workers')),
+        workforce,
+        look: {look: () => Promise.resolve({error: 'Worker looks are not wired yet (#569).'})},
+        log,
+    });
+    workerMemory.start();
 
     // BlaakTasks (#248): built only while a URL is set, and again when it changes.
     // Starting from a task routes with its own Ask Patch, never cancelling the
@@ -2000,6 +2015,7 @@ export function buildContainer(): Container {
         bugFix: bugFixService,
         bugTriage: bugTriageService,
         workforce,
+        workerMemory,
         workerJobs,
         workforceBreaks,
         quickAskWindow: () => quickAskWindow,

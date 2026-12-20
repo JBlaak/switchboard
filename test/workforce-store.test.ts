@@ -72,6 +72,7 @@ function note(id: string, extra: Partial<Note> = {}): Note {
         reason: null,
         changes: [],
         redrafting: false,
+        memoryDiff: null,
         ...extra,
     };
 }
@@ -158,4 +159,19 @@ test('a row that is not a note is skipped', () => {
 
     /* Then */
     assert.deepEqual(ids, ['good']);
+});
+
+test("a note's memory change survives the database, and a row from before it reads as none", () => {
+    /* Given */
+    const proposing = note('mem', {memoryDiff: {file: 'general.md', diff: '@@ -1 +1 @@\n-a\n+b\n'}});
+    const {memoryDiff: _, ...older} = note('old');
+
+    /* When */
+    const read = withStore(
+        `store.save(${JSON.stringify(proposing)}); store.save(${JSON.stringify(older)});
+         return store.current(0).map((n) => n.memoryDiff);`,
+    );
+
+    /* Then */
+    assert.deepEqual(read, [{file: 'general.md', diff: '@@ -1 +1 @@\n-a\n+b\n'}, null]);
 });
