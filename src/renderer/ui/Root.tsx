@@ -36,6 +36,8 @@ import {ScheduleManagerPage} from './schedule-manager/ScheduleManagerPage';
 import {QueueFailurePanel} from './queue-elsewhere/QueueFailurePanel';
 import {ErrandShelf} from './session-list/ErrandShelf';
 import {LandingShelf} from './session-list/LandingShelf';
+import {BoardPage} from './workforce/BoardPage';
+import {WorkforceLine} from './workforce/WorkforceLine';
 import {ErrandStrip} from './terminal/ErrandStrip';
 import type {JSX} from 'react';
 import type {Root as ReactRoot} from 'react-dom/client';
@@ -70,6 +72,9 @@ export function Root(): JSX.Element | null {
             </Portal>
             <Portal target="schedule-manager-page">
                 <ScheduleManagerPage />
+            </Portal>
+            <Portal target="board-page">
+                <BoardPage />
             </Portal>
             <Portal target="sidebar-footer">
                 <Footer />
@@ -110,6 +115,9 @@ export function Root(): JSX.Element | null {
             </Portal>
             <Portal target="sidebar-landing">
                 <LandingShelf />
+            </Portal>
+            <Portal target="sidebar-workforce">
+                <WorkforceLine />
             </Portal>
             {/* At the foot of the main area: a drop's upload note, a Land it's toast, then what an archive brings (Undo above the Mark done offer). */}
             <Portal target="main">
