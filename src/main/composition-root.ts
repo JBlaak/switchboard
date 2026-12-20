@@ -93,6 +93,7 @@ import {WorkerMemory} from '../application/services/workforce/worker-memory';
 import {WorkforceBudget} from '../application/services/workforce/workforce-budget';
 import {WorkerRuns} from '../application/services/workforce/worker-runs';
 import {WorkErrands} from '../application/services/workforce/work-errands';
+import {WorkerLoop} from '../application/services/workforce/worker-loop';
 import {HeadlessRun} from '../application/services/headless-run';
 import type {WorkerLook} from '../application/ports/worker-look';
 import type {JobId} from '../domain/workforce/catalogue';
@@ -355,6 +356,8 @@ export interface Container {
     readonly workforceBudget: WorkforceBudget;
     /** Workers' work errands, finished with `finish_work` (#569). */
     readonly workErrands: WorkErrands;
+    /** The new jobs' looks on their cadence (#575–#578); idle until a job registers its adapter. */
+    readonly workerLoop: WorkerLoop;
     /**
      * VM hosts (#276): status, install, setup checks, host settings and the setup
      * terminal. Optional only until `buildContainer` builds it.
@@ -1789,6 +1792,18 @@ export function buildContainer(): Container {
         log,
     });
 
+    // The new jobs' looks (#575–#578): one paced timer, nothing on a break.
+    const workerLoop = new WorkerLoop({
+        workforce,
+        jobs: workerJobs,
+        breakNow: () => workforceBreaks.breakNow(),
+        canLook: async (worker) => 'ok' in (await workforceBudget.canStart(worker, 'look')),
+        timers: pollPacer.timers('workers'),
+        clock,
+        log,
+    });
+    workerLoop.start();
+
     // BlaakTasks (#248): built only while a URL is set, and again when it changes.
     // Starting from a task routes with its own Ask Patch, never cancelling the
     // empty screen's request; the writes read a PR's state as the CI watch heard it.
@@ -2128,6 +2143,7 @@ export function buildContainer(): Container {
         workerRuns,
         workforceBudget,
         workErrands,
+        workerLoop,
         quickAskWindow: () => quickAskWindow,
         prepareQuickAsk: () => {
             prepareQuickAsk();
