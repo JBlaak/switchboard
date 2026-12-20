@@ -11,12 +11,14 @@
  *   this once.
  *
  * A memory change on any note shows under it. A job whose draft says more
- * than its detail line shows it under the detail (`DraftPreview`: Paz's plan).
+ * than its detail line shows it under the detail (`DraftPreview`: Paz's
+ * plan); a Correspondent's note shows the reply it sends.
  */
 import {useState} from 'react';
 import {noteActions, yesLabel} from '../../../domain/workforce/board';
 import {jobSpec} from '../../../domain/workforce/catalogue';
 import {isRunnerProposal} from '../../../domain/workforce/runner';
+import {asReplyDraft} from '../../../domain/workforce/correspondent';
 import {PatchFigure} from '../office/PatchFigure';
 import {MemoryDiffBlock} from './MemoryDiffBlock';
 import type {JSX} from 'react';
@@ -76,6 +78,7 @@ export function NoteCard({note, selected, box, busy, actions}: NoteCardProps): J
             )}
             {note.detail && <p className="wb-note-detail">{note.detail}</p>}
             {kind === 'prepared' && <DraftPreview note={note} />}
+            {note.worker === 'correspondent' && <ReplyPreview draft={note.draft} />}
 
             {kind === 'prepared' && (
                 <div className="wb-actions">
@@ -167,6 +170,17 @@ function DraftPreview({note}: {note: Note}): JSX.Element | null {
         );
     }
     return null;
+}
+
+/** The Correspondent's reply, word for word as Yes sends it (#576). */
+function ReplyPreview({draft}: {draft: unknown}): JSX.Element | null {
+    const reply = asReplyDraft(draft);
+    if (!reply) return null;
+    return (
+        <blockquote className="wb-note-reply" aria-label="Reply">
+            {reply.text}
+        </blockquote>
+    );
 }
 
 /** Change's and No, because…'s small box: ⏎ sends, Esc puts it away. */

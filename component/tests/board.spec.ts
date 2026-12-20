@@ -47,6 +47,17 @@ const REPLY = note('reply', {
     worker: 'correspondent',
     title: 'Ben asks for the staging link',
     detail: 'Reply drafted with the link from yesterday.',
+    draft: {
+        service: 'slack',
+        channel: 'C0FAKE1',
+        threadTs: '1766400000.000100',
+        threadId: null,
+        replyTo: null,
+        from: 'Ben',
+        where: '#release',
+        text: 'Here it is: https://staging.example.com',
+        messages: [],
+    },
     source: {key: 'thread:1', version: 'a'},
 });
 const STUCK = note('stuck', {
@@ -193,6 +204,17 @@ test.describe('with the office shown', () => {
         await expect(done.locator('s', {hasText: 'Replied to Ben'})).toBeVisible();
         await expect(done.locator('s', {hasText: 'Review ready for acme-web #9 · dropped'})).toBeVisible();
         await expect(done.getByRole('link', {name: 'View'})).toHaveAttribute('href', SENT.sentLink!);
+    });
+
+    test("a Correspondent's note shows the reply it sends, word for word", async ({page}) => {
+        /* When */
+        await line(page).click();
+
+        /* Then */
+        await expect(card(page, REPLY.title).getByRole('blockquote', {name: 'Reply'})).toHaveText(
+            'Here it is: https://staging.example.com',
+        );
+        await expect(card(page, REVIEW.title).getByRole('blockquote')).toHaveCount(0);
     });
 
     test('Yes hands main the note and the card moves to Done today when main pushes', async ({page, api}) => {
