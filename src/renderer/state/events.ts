@@ -373,6 +373,9 @@ export type LocalEvent =
     | {type: 'projectClosed'}
     /** The empty screen, asked for outright, whatever had the main area. */
     | {type: 'screenCleared'}
+    /** The workforce's board (#573): opened from the office's whiteboard or the sidebar line, closed back to the office. */
+    | {type: 'boardOpened'}
+    | {type: 'boardClosed'}
     // Asking Patch on the empty screen (#135); see `ask-slice`.
     /** The user typed in the box. */
     | {type: 'askTextChanged'; text: string}

@@ -9,6 +9,7 @@ import {EmptyScreenManagers} from '../patch/EmptyScreenManagers';
 import {openRow} from '../session-list/actions';
 import {openManagerPage, openMergeManagerPage} from '../inbox/actions';
 import {openScheduleManager} from '../schedule-manager/actions';
+import {openBoard} from '../workforce/board-actions';
 import {Office} from './Office';
 import {useOfficeSource} from './office-source';
 import type {JSX, RefObject} from 'react';
@@ -83,9 +84,7 @@ function EmptyScreenOffice({model, waterAfterMs}: {model: OfficeModel; waterAfte
                 reducedMotion={reducedMotion}
                 waterAfterMs={waterAfterMs}
                 onOpenDesk={openDesk}
-                onOpenBoard={() => {
-                    // The board's zoomed view is a later child of #567.
-                }}
+                onOpenBoard={openBoard}
                 onOpenSession={(sessionId) => openRow(sessionId, sessionId)}
             />
         </div>
