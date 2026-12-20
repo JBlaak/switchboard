@@ -303,6 +303,82 @@ test("a look runs with the worker's own tools and budget, and goes in the ledger
     );
 });
 
+test("a run given the job's send tool is a send: only that tool, send rules, even out of share, in the ledger as a look", async () => {
+    /* Given */
+    const budget = fakeBudget({stop: 'share', until: null});
+    const looks: unknown[] = [];
+    const runs = new WorkerRuns({
+        headless: {
+            look: async (request) => {
+                looks.push(request);
+                return doneResult({text: '{"responded": true}'});
+            },
+            draft: async () => doneResult(),
+        },
+        budget,
+        workforce: fakeWorkforce(),
+        lookCwd: '/home',
+        log: silentLog,
+    });
+    const respond = 'mcp__claude_ai_Google_Calendar__respond_to_event';
+
+    /* When */
+    const answer = await runs.look({
+        worker: 'secretary',
+        prompt: 'Respond',
+        data: 'See you there',
+        tools: [respond, 'mcp__claude_ai_Google_Calendar__delete_event'],
+    });
+
+    /* Then */
+    assert.deepEqual(answer, {ok: true, text: '{"responded": true}', costUsd: 0.02});
+    assert.deepEqual(looks[0], {
+        name: 'Patsy send',
+        prompt: 'Respond',
+        data: 'See you there',
+        model: 'haiku',
+        tools: [respond],
+        connectors: ['Google Calendar'],
+        systemPrompt: null,
+        maxBudgetUsd: 0.75,
+        cwd: '/home',
+        sending: true,
+    });
+    assert.deepEqual(
+        budget.recorded.map((e) => [e.worker, e.step]),
+        [['secretary', 'look']],
+    );
+});
+
+test("a look narrowed to the job's read tools is still gated by its share", async () => {
+    /* Given */
+    let ran = false;
+    const runs = new WorkerRuns({
+        headless: {
+            look: async () => {
+                ran = true;
+                return doneResult();
+            },
+            draft: async () => doneResult(),
+        },
+        budget: fakeBudget({stop: 'share', until: new Date(2026, 11, 21, 9).getTime()}),
+        workforce: fakeWorkforce(),
+        lookCwd: '/home',
+        log: silentLog,
+    });
+
+    /* When */
+    const answer = await runs.look({
+        worker: 'secretary',
+        prompt: 'Anything?',
+        tools: ['mcp__claude_ai_Google_Calendar__list_events'],
+    });
+
+    /* Then */
+    assert.deepEqual(answer, {error: 'Out of share till Mon'});
+    assert.equal(ran, false);
+});
+
 test('a worker out of share runs no look and says till when', async () => {
     /* Given */
     let ran = false;

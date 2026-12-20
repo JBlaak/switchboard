@@ -95,6 +95,8 @@ import {WorkerMemory} from '../application/services/workforce/worker-memory';
 import {WorkforceBudget} from '../application/services/workforce/workforce-budget';
 import {WorkerRuns} from '../application/services/workforce/worker-runs';
 import {WorkErrands} from '../application/services/workforce/work-errands';
+import {SecretaryJob} from '../application/services/workforce/secretary-job';
+import {CalendarWorkingHours} from '../application/services/workforce/calendar-working-hours';
 import {WorkerLoop} from '../application/services/workforce/worker-loop';
 import {CorrespondentJob} from '../application/services/workforce/correspondent-job';
 import {ReviewerJob} from '../application/services/workforce/reviewer-job';
@@ -1821,6 +1823,17 @@ export function buildContainer(): Container {
             workforce,
             openNotes: () => workforce.view().forYou.filter((note) => note.worker === 'correspondent'),
             workingHours: () => DEFAULT_WORKING_HOURS,
+            clock,
+            log,
+        }),
+    );
+    // Patsy, the Secretary (#577): her calendar looks, drafts and responses go
+    // through her runs; she works only once hired, as the loop walks the hired.
+    workerJobs.register(
+        new SecretaryJob({
+            runs: workerRuns,
+            hours: new CalendarWorkingHours({look: workerRuns, worker: 'secretary', clock, log}),
+            workforce,
             clock,
             log,
         }),

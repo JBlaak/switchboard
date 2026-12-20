@@ -114,6 +114,8 @@ interface WorkerRunBase {
     /** The worker's own words (its memory, its job), before the unattended rules. */
     readonly systemPrompt?: string | null;
     readonly maxBudgetUsd?: number | null;
+    /** A send after the user's Yes (`SEND_INSTRUCTIONS`); looks only. */
+    readonly sending?: boolean;
 }
 
 export interface HeadlessLook extends WorkerRunBase {
