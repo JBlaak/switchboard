@@ -9,6 +9,7 @@
  * (`GLOSSARY.md`, Workforce).
  */
 import {CORRESPONDENT_READ_TOOLS, CORRESPONDENT_SEND_TOOLS} from './correspondent';
+import {SECRETARY_READ_TOOLS, SECRETARY_SEND_TOOLS} from './secretary';
 
 /** The managers: hired exactly when their own switch is on (see `hire.ts`). */
 export type ManagerJob = 'bug' | 'issue' | 'merge' | 'schedule';
@@ -194,8 +195,8 @@ const SPECS: Readonly<Record<JobId, JobSpec>> = {
         manager: false,
         defaultShare: {kind: 'percent', percent: 2},
         never: ['Never creates, moves or deletes events', 'Never responds without your yes'],
-        allowedTools: READ_ONLY,
-        sendTools: [],
+        allowedTools: [...READ_ONLY, ...SECRETARY_READ_TOOLS],
+        sendTools: SECRETARY_SEND_TOOLS,
         hasProjects: false,
     },
     runner: {

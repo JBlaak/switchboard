@@ -7,6 +7,8 @@ import {
     connectorHealth,
     connectorToolPrefix,
     draftArgs,
+    SEND_INSTRUCTIONS,
+    WORKER_INSTRUCTIONS,
     lookArgs,
     reconnectNote,
     runTools,
@@ -251,4 +253,21 @@ test('a reconnect note names the service and where to reconnect it', () => {
     /* Then */
     assert.equal(note.title, 'Reconnect Gmail at claude.ai');
     assert.match(note.detail, /claude\.ai\/customize\/connectors/);
+});
+
+test("a send run's system prompt allows the one approved action instead of forbidding every send", () => {
+    /* Given */
+    const tools = ['ToolSearch', 'mcp__claude_ai_Google_Calendar__respond_to_event'];
+
+    /* When */
+    const send = lookArgs({prompt: 'p', tools, connectors: ['Google Calendar'], sending: true});
+    const look = lookArgs({prompt: 'p', tools, connectors: ['Google Calendar']});
+
+    /* Then */
+    const system = (args: string[]): string => args[args.indexOf('--append-system-prompt') + 1]!;
+    assert.ok(system(send).endsWith(SEND_INSTRUCTIONS));
+    assert.ok(!system(send).includes(WORKER_INSTRUCTIONS));
+    assert.ok(system(look).endsWith(WORKER_INSTRUCTIONS));
+    assert.equal(send[send.indexOf('--permission-mode') + 1], 'dontAsk');
+    assert.equal(send[send.indexOf('--allowedTools') + 1], tools.join(','));
 });
