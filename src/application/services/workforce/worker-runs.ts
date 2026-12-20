@@ -10,7 +10,7 @@
  */
 import {outOfShareLabel} from '../../../domain/workforce/budget';
 import {jobSpec} from '../../../domain/workforce/catalogue';
-import type {JobId} from '../../../domain/workforce/catalogue';
+import type {JobId, JobSpec} from '../../../domain/workforce/catalogue';
 import type {LedgerStep} from '../../../domain/workforce/ledger';
 import type {NoteInput, NoteResult} from '../../../domain/workforce/notes';
 import {DRAFT_MODEL, LOOK_MODEL, jobConnectors, reconnectNote} from '../../../domain/workforce/runs';
@@ -55,6 +55,12 @@ export type WorkerDraftResult =
       }
     | {readonly error: string; readonly sessionId?: string | null; readonly worktree?: string | null};
 
+/** A look's tools: the job's own, or the narrower set asked for, of its tools and send tools only. */
+function lookTools(spec: JobSpec, asked: readonly string[] | undefined): readonly string[] {
+    if (!asked) return spec.allowedTools;
+    return asked.filter((tool) => spec.allowedTools.includes(tool) || spec.sendTools.includes(tool));
+}
+
 export class WorkerRuns implements WorkerLook {
     /** Connectors whose reconnect note is up, by `worker:connector`: put up once until they read again. */
     private readonly reconnecting = new Set<string>();
@@ -75,7 +81,7 @@ export class WorkerRuns implements WorkerLook {
                 prompt: request.prompt,
                 data: request.data ?? null,
                 model: request.model ?? LOOK_MODEL,
-                tools: spec.allowedTools,
+                tools: lookTools(spec, request.tools),
                 connectors: jobConnectors(worker),
                 systemPrompt: this.deps.systemPrompt?.(worker, null) ?? null,
                 maxBudgetUsd: this.deps.budget.remainingUsd(worker),

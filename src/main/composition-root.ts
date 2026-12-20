@@ -91,11 +91,13 @@ import {RunnerJob} from '../application/services/workforce/runner-job';
 import {BreakService} from '../application/services/workforce/break-service';
 import {officeShown} from '../domain/workforce/hire';
 import type {JobId} from '../domain/workforce/catalogue';
+import {DEFAULT_WORKING_HOURS} from '../domain/workforce/working-hours';
 import {WorkerMemory} from '../application/services/workforce/worker-memory';
 import {WorkforceBudget} from '../application/services/workforce/workforce-budget';
 import {WorkerRuns} from '../application/services/workforce/worker-runs';
 import {WorkErrands} from '../application/services/workforce/work-errands';
 import {WorkerLoop} from '../application/services/workforce/worker-loop';
+import {CorrespondentJob} from '../application/services/workforce/correspondent-job';
 import {HeadlessRun} from '../application/services/headless-run';
 import type {WorkerLook} from '../application/ports/worker-look';
 import {jobSpec} from '../domain/workforce/catalogue';
@@ -1807,6 +1809,21 @@ export function buildContainer(): Container {
         clock,
         log,
     });
+
+    // The new jobs (#575–#578), each only working once hired (#579).
+    // Pattie · Correspondent (#576): working hours are the default weekdays
+    // 09:00–17:00 until the Secretary's calendar read (#577) can give the
+    // calendar's own.
+    workerJobs.register(
+        new CorrespondentJob({
+            runs: workerRuns,
+            workforce,
+            openNotes: () => workforce.view().forYou.filter((note) => note.worker === 'correspondent'),
+            workingHours: () => DEFAULT_WORKING_HOURS,
+            clock,
+            log,
+        }),
+    );
 
     // The new jobs' looks (#575–#578): one paced timer, nothing on a break.
     const workerLoop = new WorkerLoop({
