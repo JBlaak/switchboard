@@ -9,6 +9,7 @@
  */
 import {DESK_SEATS, JOB_NAMES, OFFICE_JOBS, SOFA_SEATS} from './scene';
 import type {OfficeJob, Point} from './scene';
+import type {WorkforceView as CoreView} from '../workforce/view';
 
 /** What a worker is doing, as the office poses it. */
 export type WorkerState = 'idle' | 'busy' | 'note';
@@ -69,20 +70,37 @@ export interface WorkforceView {
 }
 
 /** The office's model: hired workers only, posed `note` while they have a note up. */
+/** The core's view, as the office reads it: every hired worker at its desk, the notes by who put them up. */
+export function officeViewOfCore(core: CoreView): WorkforceView {
+    return {
+        officeShown: core.officeShown,
+        workers: core.workers.map((worker) => ({
+            id: worker.job,
+            job: worker.job,
+            name: worker.name,
+            hired: true,
+            statusLine: worker.status,
+            activity: 'idle' as const,
+        })),
+        notes: core.forYou.map((note) => ({workerId: note.worker})),
+        break: core.break.on
+            ? {on: true, reason: core.break.reason === 'by-hand' ? 'hand' : 'battery', until: core.break.until}
+            : NO_BREAK,
+    };
+}
+
 export function officeModelOf(view: WorkforceView, idleSessions: readonly OfficeSofaSession[]): OfficeModel {
     if (!view.officeShown) return HIDDEN_OFFICE;
     const withNotes = new Set(view.notes.map((note) => note.workerId));
     const workers = view.workers
         .filter((worker) => worker.hired)
-        .map(
-            (worker): OfficeWorker => ({
-                id: worker.id,
-                job: worker.job,
-                name: worker.name,
-                status: worker.statusLine,
-                state: worker.activity === 'working' ? 'busy' : withNotes.has(worker.id) ? 'note' : 'idle',
-            }),
-        )
+        .map((worker): OfficeWorker => ({
+            id: worker.id,
+            job: worker.job,
+            name: worker.name,
+            status: worker.statusLine,
+            state: worker.activity === 'working' ? 'busy' : withNotes.has(worker.id) ? 'note' : 'idle',
+        }))
         .sort((a, b) => OFFICE_JOBS.indexOf(a.job) - OFFICE_JOBS.indexOf(b.job));
     return {
         shown: true,
