@@ -409,3 +409,35 @@ test('the line goes when the office does', async ({page, api}) => {
     /* Then */
     await expect(line(page)).toHaveCount(0);
 });
+
+test.describe("Paz's proposal", () => {
+    const PROPOSAL = note('chore', {
+        worker: 'runner',
+        title: 'I can do this: Rename the config flag',
+        detail: 'Rename the flag and its uses (in acme-web)',
+        draft: {
+            taskId: 't1',
+            taskTitle: 'Rename the config flag',
+            projectPath: '/fixture/acme-web',
+            what: 'Rename the flag and its uses',
+            plan: ['Rename it in config.ts', 'Update the tests'],
+        },
+        source: {key: 'task:t1', version: 'a'},
+    });
+    test.use({
+        answers: {
+            workforceView: {...VIEW, forYou: [PROPOSAL], notesCount: 1},
+            scheduleManagerFacts: FACTS,
+        },
+    });
+
+    test('shows his plan under the detail, with Start', async ({page}) => {
+        /* When */
+        await line(page).click();
+
+        /* Then */
+        const plan = card(page, PROPOSAL.title).getByRole('list', {name: 'The plan'});
+        await expect(plan.getByRole('listitem')).toHaveText(['Rename it in config.ts', 'Update the tests']);
+        await expect(card(page, PROPOSAL.title).getByRole('button', {name: 'Start'})).toBeVisible();
+    });
+});

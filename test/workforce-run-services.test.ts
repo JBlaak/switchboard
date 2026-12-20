@@ -9,6 +9,7 @@ import type {HeadlessResult} from '../src/application/services/headless-run';
 import {WorkErrands} from '../src/application/services/workforce/work-errands';
 import {WorkerRuns} from '../src/application/services/workforce/worker-runs';
 import type {Gate} from '../src/domain/workforce/budget';
+import {jobSpec} from '../src/domain/workforce/catalogue';
 import type {JobId} from '../src/domain/workforce/catalogue';
 import {FINISH_WORK_QUALIFIED_NAME} from '../src/domain/workforce/finish-work';
 import type {WorkErrand} from '../src/domain/workforce/finish-work';
@@ -433,7 +434,7 @@ function errands(options: {gate?: Gate; started?: boolean} = {}) {
     return {service, store, budget, workforce, starts, archived};
 }
 
-test("work starts in dontAsk with the job's tools and finish_work, tagged as the worker's", async () => {
+test("work starts in dontAsk with the job's work tools and finish_work, tagged as the worker's", async () => {
     /* Given */
     const e = errands();
 
@@ -450,14 +451,7 @@ test("work starts in dontAsk with the job's tools and finish_work, tagged as the
     assert.ok(started.ok);
     const options = e.starts[0].options as {permissionMode: string; allowedTools: string[]; initialPrompt: string};
     assert.equal(options.permissionMode, 'dontAsk');
-    assert.deepEqual(options.allowedTools, [
-        'Read',
-        'Grep',
-        'Glob',
-        'ToolSearch',
-        'Bash(npm test:*)',
-        FINISH_WORK_QUALIFIED_NAME,
-    ]);
+    assert.deepEqual(options.allowedTools, [...jobSpec('runner').workTools!, FINISH_WORK_QUALIFIED_NAME]);
     assert.match(options.initialPrompt, /<<<SWITCHBOARD-DATA-BEGIN>>>\ntask notes/);
     assert.deepEqual(e.workforce.tagged, [[e.starts[0].sessionId, 'runner']]);
     assert.equal(e.service.isWork(e.starts[0].sessionId), true);
