@@ -52,12 +52,42 @@ export interface JobSpec {
      * they do today and have none here.
      */
     readonly allowedTools: readonly string[];
+    /**
+     * The tools its work errand gets after your yes (`WorkErrands`), when they
+     * differ from its looks' and drafts': only a job whose yes does the work
+     * itself (Paz writes, commits, pushes his branch and opens a draft PR).
+     * Absent: the errand gets `allowedTools`.
+     */
+    readonly workTools?: readonly string[];
     /** Whether it works per repository, so its memory has a file per project (#571). */
     readonly hasProjects: boolean;
 }
 
 /** What a drafting run may use: read the code and run its tests, nothing that writes or sends. */
 const READ_AND_TEST: readonly string[] = ['Read', 'Grep', 'Glob', 'ToolSearch', 'Bash(npm test:*)'];
+/**
+ * What Paz's work errand may use, in his own worktree on his own branch:
+ * read, edit, run the tests, commit, push that branch only (exactly
+ * `git push -u origin HEAD`, so no other branch and no force) and open a
+ * draft pull request. Nothing marks a pull request ready, merges or lands.
+ */
+const RUNNER_WORK: readonly string[] = [
+    'Read',
+    'Grep',
+    'Glob',
+    'ToolSearch',
+    'Edit',
+    'Write',
+    'Bash(npm test:*)',
+    'Bash(npm run:*)',
+    'Bash(git status:*)',
+    'Bash(git diff:*)',
+    'Bash(git log:*)',
+    'Bash(git add:*)',
+    'Bash(git commit:*)',
+    'Bash(git push -u origin HEAD)',
+    'Bash(gh pr create --draft:*)',
+];
 /** What a run reading the user's messages and calendar may use: read only, through the connectors it finds. */
 const READ_ONLY: readonly string[] = ['Read', 'Grep', 'Glob', 'ToolSearch'];
 
@@ -144,7 +174,9 @@ const SPECS: Readonly<Record<JobId, JobSpec>> = {
             'Never lands',
             'Never marks a pull request ready',
         ],
-        allowedTools: READ_AND_TEST,
+        // His looks only read the task and the projects he knows: he proposes, he starts nothing.
+        allowedTools: READ_ONLY,
+        workTools: RUNNER_WORK,
         hasProjects: true,
     },
 };

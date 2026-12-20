@@ -87,6 +87,7 @@ import {InboxSettingsService} from '../application/services/inbox-settings-servi
 import {InboxService} from '../application/services/inbox-service';
 import {WorkforceService} from '../application/services/workforce/workforce-service';
 import {WorkerJobRegistry} from '../application/services/workforce/worker-job-registry';
+import {RunnerJob} from '../application/services/workforce/runner-job';
 import {BreakService} from '../application/services/workforce/break-service';
 import {officeShown} from '../domain/workforce/hire';
 import type {JobId} from '../domain/workforce/catalogue';
@@ -1881,6 +1882,26 @@ export function buildContainer(): Container {
         timers: pollPacer.timers('tasks'),
         log,
     });
+
+    // Paz, the Task runner (#578): proposes chores from the task list in known
+    // local projects; Yes starts his work errand. Only looks once hired.
+    workerJobs.register(
+        new RunnerJob({
+            tasks: {
+                list: (query) => tasks.list(query),
+                get: (taskId) => tasks.get(taskId),
+                started: (taskId) => tasks.taskSessions(taskId).sessions.length > 0,
+                repoOf: (taskId) => tasks.services()?.links.repoOf(taskId) ?? null,
+                sessionStarted: (taskId, sessionId, projectPath) =>
+                    tasks.sessionStarted(taskId, sessionId, projectPath),
+            },
+            projects: () => routeCandidates(projects.list(false)),
+            runs: workerRuns,
+            errands: workErrands,
+            workforce,
+            log,
+        }),
+    );
 
     // Scheduled runs archive themselves once read (the Schedule manager): the
     // same archive as the sidebar's. Hoisted, since the scheduler is built

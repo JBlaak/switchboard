@@ -10,11 +10,13 @@
  * - A memory tidy-up: only its memory change, answered by Keep, Edit or Only
  *   this once.
  *
- * A memory change on any note shows under it.
+ * A memory change on any note shows under it. A job whose draft says more
+ * than its detail line shows it under the detail (`DraftPreview`: Paz's plan).
  */
 import {useState} from 'react';
 import {noteActions, yesLabel} from '../../../domain/workforce/board';
 import {jobSpec} from '../../../domain/workforce/catalogue';
+import {isRunnerProposal} from '../../../domain/workforce/runner';
 import {PatchFigure} from '../office/PatchFigure';
 import {MemoryDiffBlock} from './MemoryDiffBlock';
 import type {JSX} from 'react';
@@ -73,6 +75,7 @@ export function NoteCard({note, selected, box, busy, actions}: NoteCardProps): J
                 <h3 className="wb-note-title">{note.title}</h3>
             )}
             {note.detail && <p className="wb-note-detail">{note.detail}</p>}
+            {kind === 'prepared' && <DraftPreview note={note} />}
 
             {kind === 'prepared' && (
                 <div className="wb-actions">
@@ -150,6 +153,20 @@ export function NoteCard({note, selected, box, busy, actions}: NoteCardProps): J
             )}
         </article>
     );
+}
+
+/** A job's draft, when the card shows more of it than the detail line: Paz's plan. */
+function DraftPreview({note}: {note: Note}): JSX.Element | null {
+    if (note.worker === 'runner' && isRunnerProposal(note.draft) && note.draft.plan.length > 0) {
+        return (
+            <ol className="wb-note-plan" aria-label="The plan">
+                {note.draft.plan.map((step, i) => (
+                    <li key={i}>{step}</li>
+                ))}
+            </ol>
+        );
+    }
+    return null;
 }
 
 /** Change's and No, because…'s small box: ⏎ sends, Esc puts it away. */
