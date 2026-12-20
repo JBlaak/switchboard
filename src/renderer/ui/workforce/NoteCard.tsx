@@ -1,0 +1,206 @@
+/**
+ * A note on the board (#573): the worker's figure, name and job, the title
+ * (which opens the worker's session, when the note has one), the detail, and
+ * its answers.
+ *
+ * - Prepared: Yes (as its job says it: Post review, Send reply…), Change
+ *   (a small box: what to change), No, because… (a box with the reason) and
+ *   Take over.
+ * - Needs you: Open (its session) · Take over · Dismiss.
+ * - A memory tidy-up: only its memory change, answered by Keep, Edit or Only
+ *   this once.
+ *
+ * A memory change on any note shows under it.
+ */
+import {useState} from 'react';
+import {noteActions, yesLabel} from '../../../domain/workforce/board';
+import {jobSpec} from '../../../domain/workforce/catalogue';
+import {PatchFigure} from '../office/PatchFigure';
+import {MemoryDiffBlock} from './MemoryDiffBlock';
+import type {JSX} from 'react';
+import type {Note} from '../../../domain/workforce/notes';
+import type {MemoryDiffActions} from './MemoryDiffBlock';
+
+export type NoteBox = 'change' | 'no';
+
+export interface NoteCardActions extends MemoryDiffActions {
+    select(noteId: string): void;
+    yes(noteId: string): void;
+    openBox(noteId: string, box: NoteBox | null): void;
+    change(noteId: string, instruction: string): void;
+    no(noteId: string, reason: string): void;
+    takeOver(noteId: string): void;
+    dismiss(noteId: string): void;
+    open(sessionId: string): void;
+}
+
+export interface NoteCardProps {
+    note: Note;
+    selected: boolean;
+    box: NoteBox | null;
+    busy: boolean;
+    actions: NoteCardActions;
+}
+
+export function NoteCard({note, selected, box, busy, actions}: NoteCardProps): JSX.Element {
+    const spec = jobSpec(note.worker);
+    const kind = noteActions(note);
+    const act = (run: () => void) => () => {
+        if (!busy) run();
+    };
+    return (
+        <article
+            className={'wb-note' + (selected ? ' is-selected' : '') + (kind === 'needs-you' ? ' is-needs-you' : '')}
+            data-note-id={note.id}
+            aria-label={note.title}
+            aria-current={selected || undefined}
+            aria-busy={busy || undefined}
+            onMouseDown={() => actions.select(note.id)}>
+            <header className="wb-note-who">
+                <PatchFigure kind={note.worker} size={34} shadow={false} />
+                <span className="wb-note-name">
+                    <span>{spec.name}</span>
+                    <span>{spec.title}</span>
+                </span>
+                {kind === 'needs-you' && <span className="wb-pill is-needs-you">Needs you</span>}
+                {note.redrafting && <span className="wb-pill">Redrafting…</span>}
+            </header>
+            {note.sessionId ? (
+                <button type="button" className="wb-note-title is-link" onClick={() => actions.open(note.sessionId!)}>
+                    {note.title}
+                </button>
+            ) : (
+                <h3 className="wb-note-title">{note.title}</h3>
+            )}
+            {note.detail && <p className="wb-note-detail">{note.detail}</p>}
+
+            {kind === 'prepared' && (
+                <div className="wb-actions">
+                    <button
+                        type="button"
+                        className="sw-btn is-primary"
+                        aria-disabled={busy || note.redrafting}
+                        onClick={act(() => !note.redrafting && actions.yes(note.id))}>
+                        {yesLabel(note.worker)}
+                    </button>
+                    <button
+                        type="button"
+                        className="sw-btn"
+                        aria-expanded={box === 'change'}
+                        aria-disabled={busy}
+                        onClick={act(() => actions.openBox(note.id, box === 'change' ? null : 'change'))}>
+                        Change
+                    </button>
+                    <button
+                        type="button"
+                        className="sw-btn"
+                        aria-expanded={box === 'no'}
+                        aria-disabled={busy}
+                        onClick={act(() => actions.openBox(note.id, box === 'no' ? null : 'no'))}>
+                        No, because…
+                    </button>
+                    <button
+                        type="button"
+                        className="sw-btn is-ghost"
+                        aria-disabled={busy}
+                        onClick={act(() => actions.takeOver(note.id))}>
+                        Take over
+                    </button>
+                </div>
+            )}
+            {kind === 'needs-you' && (
+                <div className="wb-actions">
+                    {note.sessionId && (
+                        <button
+                            type="button"
+                            className="sw-btn is-primary"
+                            onClick={() => actions.open(note.sessionId!)}>
+                            Open
+                        </button>
+                    )}
+                    <button
+                        type="button"
+                        className="sw-btn"
+                        aria-disabled={busy}
+                        onClick={act(() => actions.takeOver(note.id))}>
+                        Take over
+                    </button>
+                    <button
+                        type="button"
+                        className="sw-btn is-ghost"
+                        aria-disabled={busy}
+                        onClick={act(() => actions.dismiss(note.id))}>
+                        Dismiss
+                    </button>
+                </div>
+            )}
+
+            {box && (
+                <AnswerBox
+                    key={box}
+                    box={box}
+                    busy={busy}
+                    onSend={(text) => (box === 'change' ? actions.change(note.id, text) : actions.no(note.id, text))}
+                    onClose={() => actions.openBox(note.id, null)}
+                />
+            )}
+
+            {note.memoryDiff && (
+                <MemoryDiffBlock note={note} memoryDiff={note.memoryDiff} busy={busy} actions={actions} />
+            )}
+        </article>
+    );
+}
+
+/** Change's and No, because…'s small box: ⏎ sends, Esc puts it away. */
+function AnswerBox({
+    box,
+    busy,
+    onSend,
+    onClose,
+}: {
+    box: NoteBox;
+    busy: boolean;
+    onSend(text: string): void;
+    onClose(): void;
+}): JSX.Element {
+    const [text, setText] = useState('');
+    const label = box === 'change' ? 'What to change' : 'No, because…';
+    const send = (): void => {
+        if (busy) return;
+        if (box === 'change' && !text.trim()) return;
+        onSend(text);
+    };
+    return (
+        <div className="wb-box">
+            <label>
+                <span>{label}</span>
+                <input
+                    type="text"
+                    value={text}
+                    autoFocus
+                    placeholder={box === 'change' ? 'Shorter, and mention the release date' : 'Why not, so it learns'}
+                    onChange={(e) => setText(e.target.value)}
+                    onKeyDown={(e) => {
+                        if (e.key === 'Enter') {
+                            e.preventDefault();
+                            send();
+                        } else if (e.key === 'Escape') {
+                            e.preventDefault();
+                            e.stopPropagation();
+                            onClose();
+                        }
+                    }}
+                />
+            </label>
+            <div className="wb-actions">
+                <button type="button" className="sw-btn is-primary" aria-disabled={busy} onClick={send}>
+                    {box === 'change' ? 'Send the change' : 'Drop it'}
+                </button>
+                <button type="button" className="sw-btn is-ghost" onClick={onClose}>
+                    Cancel
+                </button>
+            </div>
+        </div>
+    );
+}
