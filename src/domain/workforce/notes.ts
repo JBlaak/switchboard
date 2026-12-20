@@ -1,0 +1,232 @@
+/**
+ * A note's life (#568, decision #559): the items workers put on the board.
+ *
+ * A note is either prepared work waiting for the user's yes (`prepared`: a
+ * drafted review, reply or fix) or something stuck that needs the user
+ * (`needs-you`). It stays **for you** until it is answered, then it is
+ * **done** with how it ended:
+ *
+ * - `sent`: Yes; the worker sent exactly the stored draft, `sentLink` is
+ *   what it sent (a review, a message), when there is one to link to.
+ * - `dropped`: No, because…; `reason` is the user's.
+ * - `taken-over`: Take over; its session moved to the user's own list.
+ * - `stale`: its source moved on (a PR merged, a thread answered elsewhere):
+ *   "no longer needed".
+ * - `dismissed`: a Needs you note put away; it comes back when its source
+ *   changes (`placeNote`).
+ *
+ * Change keeps the note for you: the instruction is stored and the worker
+ * redrafts the same note (`redrafting` until it does).
+ *
+ * Done today is the done notes answered since local midnight: it clears at
+ * the first look after midnight, and the notes themselves stay in SQLite for
+ * the desks' history. Times are epoch ms.
+ */
+import type {JobId} from './catalogue';
+
+export type NoteKind = 'prepared' | 'needs-you';
+export type NoteState = 'for-you' | 'done';
+export type NoteOutcome = 'sent' | 'dropped' | 'taken-over' | 'stale' | 'dismissed';
+
+/**
+ * What a note is about, for staleness and for not putting the same work up
+ * twice: `key` names the thing (`pr:owner/repo#12`, a thread), `version`
+ * what it was when the note was made (a head commit, the last message), or
+ * null when the job does not track one.
+ */
+export interface SourceRef {
+    readonly key: string;
+    readonly version: string | null;
+}
+
+/** One Change the user asked for. */
+export interface NoteChange {
+    readonly instruction: string;
+    readonly at: number;
+}
+
+export interface Note {
+    readonly id: string;
+    readonly worker: JobId;
+    readonly kind: NoteKind;
+    readonly title: string;
+    readonly detail: string;
+    /**
+     * The prepared work, as the job shaped it (a review's comments and
+     * verdict, a reply's text): opaque here, JSON in the store. Yes hands
+     * exactly this to the job's `send`.
+     */
+    readonly draft: unknown;
+    readonly source: SourceRef | null;
+    /** The worker's session that made it, if it ran in one. */
+    readonly sessionId: string | null;
+    readonly createdAt: number;
+    /** When it was answered or went stale; null while it is for you. */
+    readonly answeredAt: number | null;
+    readonly state: NoteState;
+    /** How it ended; null while it is for you. */
+    readonly outcome: NoteOutcome | null;
+    /** What was sent, on `sent`, when there is a page for it. */
+    readonly sentLink: string | null;
+    /** The user's No, because…, or "no longer needed" on `stale`. */
+    readonly reason: string | null;
+    /** Every Change asked for, oldest first. */
+    readonly changes: readonly NoteChange[];
+    /** A Change was asked for and the worker has not redrafted yet. */
+    readonly redrafting: boolean;
+}
+
+/** What a worker puts up. */
+export interface NoteInput {
+    readonly worker: JobId;
+    readonly kind: NoteKind;
+    readonly title: string;
+    readonly detail: string;
+    readonly draft: unknown;
+    readonly source: SourceRef | null;
+    readonly sessionId: string | null;
+}
+
+/** What `stale` notes say. */
+export const NO_LONGER_NEEDED = 'No longer needed';
+
+export type NoteResult = {readonly ok: true; readonly note: Note} | {readonly error: string};
+
+/**
+ * Where a put-up note goes, against the notes there are:
+ *
+ * - `new`: nothing about its source yet (or its source moved on since an
+ *   answered one): a new note;
+ * - `updated`: a note about the same source is still for you: it takes the
+ *   new content and keeps its id and place;
+ * - `unchanged`: the same source, at the same version, was answered already:
+ *   nothing goes up, so a No is not asked again;
+ * - a dismissed Needs you note whose source changed comes back (`updated`).
+ */
+export type Placement =
+    | {readonly kind: 'new'; readonly note: Note}
+    | {readonly kind: 'updated'; readonly note: Note}
+    | {readonly kind: 'unchanged'; readonly note: Note};
+
+export function placeNote(existing: readonly Note[], input: NoteInput, id: string, now: number): Placement {
+    const same = input.source
+        ? existing
+              .filter((note) => note.worker === input.worker && note.source?.key === input.source!.key)
+              .sort((a, b) => b.createdAt - a.createdAt)[0]
+        : undefined;
+    const content = {
+        kind: input.kind,
+        title: input.title,
+        detail: input.detail,
+        draft: input.draft,
+        source: input.source,
+        sessionId: input.sessionId ?? same?.sessionId ?? null,
+    };
+    if (same?.state === 'for-you') return {kind: 'updated', note: {...same, ...content, redrafting: false}};
+    if (same && same.source?.version === input.source?.version) return {kind: 'unchanged', note: same};
+    if (same?.outcome === 'dismissed') {
+        return {
+            kind: 'updated',
+            note: {...same, ...content, state: 'for-you', outcome: null, answeredAt: null, redrafting: false},
+        };
+    }
+    return {
+        kind: 'new',
+        note: {
+            id,
+            worker: input.worker,
+            ...content,
+            createdAt: now,
+            answeredAt: null,
+            state: 'for-you',
+            outcome: null,
+            sentLink: null,
+            reason: null,
+            changes: [],
+            redrafting: false,
+        },
+    };
+}
+
+function forYou(note: Note): string | null {
+    return note.state === 'for-you' ? null : 'That note was answered already.';
+}
+
+function done(note: Note, outcome: NoteOutcome, now: number, extra: Partial<Note> = {}): Note {
+    return {...note, ...extra, state: 'done', outcome, answeredAt: now, redrafting: false};
+}
+
+/** Yes went through: the worker sent the draft, `link` is what it sent. */
+export function sent(note: Note, link: string | null, now: number): NoteResult {
+    const refused = forYou(note) ?? (note.kind === 'prepared' ? null : 'A Needs you note has nothing to send.');
+    return refused ? {error: refused} : {ok: true, note: done(note, 'sent', now, {sentLink: link})};
+}
+
+/** Whether Yes may go to the worker now: a prepared note, for you, not being redrafted. */
+export function canSend(note: Note): string | null {
+    if (note.state !== 'for-you') return 'That note was answered already.';
+    if (note.kind !== 'prepared') return 'A Needs you note has nothing to send.';
+    if (note.redrafting) return 'It is being redrafted; wait for the new draft.';
+    return null;
+}
+
+/** Change: the instruction is kept and the note stays for you while the worker redrafts. */
+export function changed(note: Note, instruction: string, now: number): NoteResult {
+    const text = instruction.trim();
+    if (!text) return {error: 'Say what to change.'};
+    const refused = forYou(note) ?? (note.kind === 'prepared' ? null : 'A Needs you note has no draft to change.');
+    if (refused) return {error: refused};
+    return {ok: true, note: {...note, changes: [...note.changes, {instruction: text, at: now}], redrafting: true}};
+}
+
+/** The worker redrafted after a Change: the same note, its new draft. */
+export function redrafted(note: Note, draft: unknown, detail: string | null): NoteResult {
+    const refused = forYou(note);
+    if (refused) return {error: refused};
+    return {ok: true, note: {...note, draft, detail: detail ?? note.detail, redrafting: false}};
+}
+
+/** No, because…: dropped, with the user's reason. */
+export function dropped(note: Note, reason: string, now: number): NoteResult {
+    const refused = forYou(note);
+    if (refused) return {error: refused};
+    return {ok: true, note: done(note, 'dropped', now, {reason: reason.trim() || null})};
+}
+
+/** Take over: done, and its session is the user's from now on. */
+export function takenOver(note: Note, now: number): NoteResult {
+    const refused = forYou(note);
+    return refused ? {error: refused} : {ok: true, note: done(note, 'taken-over', now)};
+}
+
+/** Dismiss, for a Needs you note only: put away until its source changes. */
+export function dismissed(note: Note, now: number): NoteResult {
+    const refused = forYou(note) ?? (note.kind === 'needs-you' ? null : 'Only a Needs you note can be dismissed.');
+    return refused ? {error: refused} : {ok: true, note: done(note, 'dismissed', now)};
+}
+
+/** Its source moved on: done as "no longer needed". */
+export function wentStale(note: Note, now: number): NoteResult {
+    const refused = forYou(note);
+    return refused ? {error: refused} : {ok: true, note: done(note, 'stale', now, {reason: NO_LONGER_NEEDED})};
+}
+
+/** Local midnight before `now`. */
+export function startOfDay(now: number): number {
+    const day = new Date(now);
+    day.setHours(0, 0, 0, 0);
+    return day.getTime();
+}
+
+/** The notes for you, newest first. */
+export function notesForYou(notes: readonly Note[]): Note[] {
+    return notes.filter((note) => note.state === 'for-you').sort((a, b) => b.createdAt - a.createdAt);
+}
+
+/** Done today: answered since local midnight, newest first. Earlier ones are only history. */
+export function doneToday(notes: readonly Note[], now: number): Note[] {
+    const since = startOfDay(now);
+    return notes
+        .filter((note) => note.state === 'done' && note.answeredAt !== null && note.answeredAt >= since)
+        .sort((a, b) => b.answeredAt! - a.answeredAt!);
+}
