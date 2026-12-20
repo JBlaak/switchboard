@@ -23,8 +23,8 @@
  *
  * And `POST /mcp/<launchId>` serves the session Switchboard's own MCP server,
  * with `archive_session` and, where they are given, `show_page` and `land`;
- * to a fix errand (#437), `finish_errand` as well, and to a bug's triage
- * errand, `finish_triage`.
+ * to a fix errand (#437), `finish_errand` as well, to a bug's triage
+ * errand, `finish_triage`, and to a worker's work errand (#569), `finish_work`.
  *
  * Loopback only, on a random port, behind a per-run secret: any local process
  * can reach 127.0.0.1, and without the token one could answer a session's
@@ -46,6 +46,7 @@ import {archiveToolReply, type ArchiveToolOutcome, type McpTool} from '../../dom
 import {pageTool, type PageInput} from '../../domain/session/page-tool';
 import {finishErrandTool} from '../../domain/merge-manager/errands';
 import {finishTriageTool} from '../../domain/inbox/triage';
+import {finishWorkTool} from '../../domain/workforce/finish-work';
 import {landTool, type LandInput} from '../../domain/merge-manager/land-tool';
 import {parseQuestionHookInput, QUESTION_HOOK_TOKEN_HEADER} from '../../domain/questions/question';
 import type {Logger} from '../../application/ports/logger';
@@ -101,6 +102,11 @@ export interface QuestionHookServerDeps {
      * is not offered.
      */
     triageTool?: {isTriage(launchId: string): boolean; finish(launchId: string, args: unknown): ArchiveToolOutcome};
+    /**
+     * Workers' work errands (#569): `finish_work` is offered to a session only
+     * while it is one. Without it (the agent on a VM) the tool is not offered.
+     */
+    workTool?: {isWork(launchId: string): boolean; finish(launchId: string, args: unknown): ArchiveToolOutcome};
     /**
      * Where each session's Bash calls, prompts, turn ends and subagent stops
      * go, for the Touch ID panel's "why". Without one (the agent on a VM)
@@ -291,11 +297,13 @@ export class QuestionHookServer implements QuestionHookEndpoint {
         const errands = this.deps.errandTool;
         const land = this.deps.landTool;
         const triage = this.deps.triageTool;
+        const work = this.deps.workTool;
         const extra: McpTool<ArchiveToolOutcome | Promise<ArchiveToolOutcome>>[] = [
             ...(page ? [pageTool((input) => page.show(launchId, input))] : []),
             ...(land ? [landTool((input) => land.land(launchId, input))] : []),
             ...(errands?.isErrand(launchId) ? [finishErrandTool((args) => errands.finish(launchId, args))] : []),
             ...(triage?.isTriage(launchId) ? [finishTriageTool((args) => triage.finish(launchId, args))] : []),
+            ...(work?.isWork(launchId) ? [finishWorkTool((args) => work.finish(launchId, args))] : []),
         ];
         const call: {pending?: Promise<ArchiveToolOutcome>; failure?: string} = {};
         const hold = (outcome: ArchiveToolOutcome | Promise<ArchiveToolOutcome>, failure: string) => {
