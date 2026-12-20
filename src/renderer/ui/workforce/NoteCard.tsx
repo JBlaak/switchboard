@@ -12,7 +12,8 @@
  *
  * A memory change on any note shows under it. A job whose draft says more
  * than its detail line shows it under the detail (`DraftPreview`: Paz's
- * plan); a Correspondent's note shows the reply it sends.
+ * plan); a Correspondent's note shows the reply it sends, and the Reviewer's
+ * its review.
  */
 import {useState} from 'react';
 import {noteActions, yesLabel} from '../../../domain/workforce/board';
@@ -21,6 +22,8 @@ import {isRunnerProposal} from '../../../domain/workforce/runner';
 import {asReplyDraft} from '../../../domain/workforce/correspondent';
 import {PatchFigure} from '../office/PatchFigure';
 import {MemoryDiffBlock} from './MemoryDiffBlock';
+import {ReviewDraftPreview} from './ReviewDraftPreview';
+import {isReviewDraft} from '../../../domain/workforce/reviewer';
 import type {JSX} from 'react';
 import type {Note} from '../../../domain/workforce/notes';
 import type {MemoryDiffActions} from './MemoryDiffBlock';
@@ -79,6 +82,7 @@ export function NoteCard({note, selected, box, busy, actions}: NoteCardProps): J
             {note.detail && <p className="wb-note-detail">{note.detail}</p>}
             {kind === 'prepared' && <DraftPreview note={note} />}
             {note.worker === 'correspondent' && <ReplyPreview draft={note.draft} />}
+            {note.worker === 'reviewer' && isReviewDraft(note.draft) && <ReviewDraftPreview draft={note.draft} />}
 
             {kind === 'prepared' && (
                 <div className="wb-actions">
