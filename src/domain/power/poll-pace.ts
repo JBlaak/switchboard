@@ -61,7 +61,8 @@ export type PollerName =
     | 'tasks'
     | 'session-work'
     | 'pull-request-page'
-    | 'vm-schedules';
+    | 'vm-schedules'
+    | 'workers';
 
 /** The polls a break leaves running: the Merge manager's lanes, its remote reads and fix errands. */
 export const BREAK_EXEMPT: readonly PollerName[] = ['merge-manager'];

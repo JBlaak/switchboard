@@ -13,7 +13,7 @@ import {test, expect} from '../support/test';
 import {EMPTY_WORKFORCE_VIEW} from '../../src/domain/workforce/view';
 import {FIXTURE_NOW} from '../../e2e/support/fixture-home';
 import type {Note} from '../../src/domain/workforce/notes';
-import type {WorkforceView} from '../../src/domain/workforce/view';
+import type {WorkerView, WorkforceView} from '../../src/domain/workforce/view';
 import type {ScheduleManagerFacts, ScheduleSummary} from '../../src/domain/schedule/manager';
 import type {Page} from '@playwright/test';
 
@@ -76,11 +76,25 @@ const DROPPED = note('dropped', {
     },
 });
 
+const WEEK: Pick<WorkerView, 'share' | 'used' | 'outOfShare' | 'outOfShareUntil'> = {
+    share: {kind: 'percent', percent: 5},
+    used: {kind: 'percent', percent: 0},
+    outOfShare: null,
+    outOfShareUntil: null,
+};
+
 const VIEW: WorkforceView = {
     workers: [
-        {job: 'merge', name: 'Pax', title: 'Merge manager', manager: true, status: '1 note for you'},
-        {job: 'reviewer', name: 'Patricia', title: 'Reviewer', manager: false, status: '1 note for you'},
-        {job: 'correspondent', name: 'Pattie', title: 'Correspondent', manager: false, status: '1 note for you'},
+        {job: 'merge', name: 'Pax', title: 'Merge manager', manager: true, status: '1 note for you', ...WEEK},
+        {job: 'reviewer', name: 'Patricia', title: 'Reviewer', manager: false, status: '1 note for you', ...WEEK},
+        {
+            job: 'correspondent',
+            name: 'Pattie',
+            title: 'Correspondent',
+            manager: false,
+            status: '1 note for you',
+            ...WEEK,
+        },
     ],
     forYou: [REVIEW, REPLY, STUCK],
     doneToday: [DROPPED, SENT],
