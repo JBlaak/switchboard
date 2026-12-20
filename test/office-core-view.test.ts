@@ -25,7 +25,7 @@ describe('officeViewOfCore', () => {
             workers: [
                 {job: 'merge', name: 'Pax', title: 'Merge manager', manager: true, status: 'Landing #556'},
                 {job: 'reviewer', name: 'Patricia', title: 'Reviewer', manager: false, status: 'Reading #812'},
-            ] as WorkforceView['workers'],
+            ] as unknown as WorkforceView['workers'],
             forYou: [{worker: 'reviewer'} as Note],
         };
 

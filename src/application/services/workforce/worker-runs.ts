@@ -1,0 +1,192 @@
+/**
+ * Workers' headless runs (#569): a look or a draft for one worker, gated by
+ * its share and the workforce cap, run with exactly its job's tools, its
+ * cost put in the ledger, and its connectors' health turned into a
+ * "Reconnect <service> at claude.ai" Needs you note, once.
+ *
+ * This is the `WorkerLook` port (memory diffs #571, desk questions #574) and
+ * what the jobs (#575–#578) draft with. A step already going is never
+ * stopped by a gate: only new ones are refused.
+ */
+import {outOfShareLabel} from '../../../domain/workforce/budget';
+import {jobSpec} from '../../../domain/workforce/catalogue';
+import type {JobId} from '../../../domain/workforce/catalogue';
+import type {LedgerStep} from '../../../domain/workforce/ledger';
+import type {NoteInput, NoteResult} from '../../../domain/workforce/notes';
+import {DRAFT_MODEL, LOOK_MODEL, jobConnectors, reconnectNote} from '../../../domain/workforce/runs';
+import type {ConnectorStatus} from '../../../domain/workforce/runs';
+import type {Logger} from '../../ports/logger';
+import type {WorkerLook, WorkerLookRequest, WorkerLookResult} from '../../ports/worker-look';
+import type {HeadlessResult, HeadlessRun} from '../headless-run';
+import type {WorkforceBudget} from './workforce-budget';
+
+export interface WorkerRunsDeps {
+    headless: Pick<HeadlessRun, 'look' | 'draft'>;
+    budget: Pick<WorkforceBudget, 'canStart' | 'record' | 'readWeek' | 'remainingUsd'>;
+    /** The board: reconnect notes go up here; drafts' sessions are tagged as the worker's. */
+    workforce: {putUp(input: NoteInput): NoteResult; tagSession(sessionId: string, worker: JobId): void};
+    /** Where looks run: they read nothing from it. */
+    lookCwd: string;
+    log: Logger;
+    /** The worker's own words for its runs' system prompt (its memory, #571); none when absent. */
+    systemPrompt?: (worker: JobId, projectPath: string | null) => string | null;
+}
+
+/** A draft for one worker (`WorkerRuns.draft`). */
+export interface WorkerDraftRequest {
+    readonly worker: JobId;
+    /** A new draft in a scratch worktree of this project, or a Change continuing the draft's session. */
+    readonly start:
+        | {readonly kind: 'new'; readonly projectPath: string; readonly task: string; readonly data?: string | null}
+        | {readonly kind: 'continue'; readonly sessionId: string; readonly cwd: string};
+    readonly instruction: string;
+    /** Defaults to Sonnet. */
+    readonly model?: string;
+}
+
+export type WorkerDraftResult =
+    | {
+          readonly ok: true;
+          readonly text: string;
+          readonly sessionId: string | null;
+          readonly worktree: string | null;
+          readonly costUsd: number | null;
+          readonly connectors: Record<string, ConnectorStatus>;
+      }
+    | {readonly error: string; readonly sessionId?: string | null; readonly worktree?: string | null};
+
+export class WorkerRuns implements WorkerLook {
+    /** Connectors whose reconnect note is up, by `worker:connector`: put up once until they read again. */
+    private readonly reconnecting = new Set<string>();
+
+    constructor(private readonly deps: WorkerRunsDeps) {}
+
+    /** A look: one-off `-p` with the worker's tools, Haiku unless asked otherwise. */
+    public async look(request: WorkerLookRequest): Promise<WorkerLookResult> {
+        const {worker} = request;
+        const refused = await this.refused(worker, 'look');
+        if (refused) return {error: refused};
+        const spec = jobSpec(worker);
+        const weekBefore = (await this.deps.budget.readWeek()).percent;
+        let result: HeadlessResult;
+        try {
+            result = await this.deps.headless.look({
+                name: `${spec.name} look`,
+                prompt: request.prompt,
+                data: request.data ?? null,
+                model: request.model ?? LOOK_MODEL,
+                tools: spec.allowedTools,
+                connectors: jobConnectors(worker),
+                systemPrompt: this.deps.systemPrompt?.(worker, null) ?? null,
+                maxBudgetUsd: this.deps.budget.remainingUsd(worker),
+                cwd: this.deps.lookCwd,
+            });
+        } catch (err) {
+            return {error: (err as Error).message || 'The look could not run.'};
+        }
+        await this.ended(worker, 'look', request.model ?? LOOK_MODEL, result, weekBefore);
+        if (result.status !== 'done' || result.text === null) return {error: result.reason ?? 'The look said nothing.'};
+        return {ok: true, text: result.text, costUsd: result.cost?.costUsd ?? null};
+    }
+
+    /** A draft: a seeded session in a scratch worktree (or the draft's own again for a Change). */
+    public async draft(request: WorkerDraftRequest): Promise<WorkerDraftResult> {
+        const {worker} = request;
+        const refused = await this.refused(worker, 'draft');
+        if (refused) return {error: refused};
+        const spec = jobSpec(worker);
+        const projectPath = request.start.kind === 'new' ? request.start.projectPath : request.start.cwd;
+        const weekBefore = (await this.deps.budget.readWeek()).percent;
+        let result: HeadlessResult;
+        try {
+            result = await this.deps.headless.draft({
+                job: worker,
+                name: `${spec.name} draft`,
+                start: request.start,
+                instruction: request.instruction,
+                model: request.model ?? DRAFT_MODEL,
+                tools: spec.allowedTools,
+                connectors: jobConnectors(worker),
+                systemPrompt: this.deps.systemPrompt?.(worker, projectPath) ?? null,
+                maxBudgetUsd: this.deps.budget.remainingUsd(worker),
+            });
+        } catch (err) {
+            return {error: (err as Error).message || 'The draft could not run.'};
+        }
+        if (result.sessionId) this.deps.workforce.tagSession(result.sessionId, worker);
+        await this.ended(worker, 'draft', request.model ?? DRAFT_MODEL, result, weekBefore);
+        if (result.status !== 'done' || result.text === null) {
+            return {
+                error: result.reason ?? 'The draft said nothing.',
+                sessionId: result.sessionId,
+                worktree: result.worktree,
+            };
+        }
+        return {
+            ok: true,
+            text: result.text,
+            sessionId: result.sessionId,
+            worktree: result.worktree,
+            costUsd: result.cost?.costUsd ?? null,
+            connectors: result.connectors,
+        };
+    }
+
+    /** Why the worker may not start this step, in words for the caller; null when it may. */
+    private async refused(worker: JobId, step: 'look' | 'draft'): Promise<string | null> {
+        const gate = await this.deps.budget.canStart(worker, step);
+        if ('ok' in gate) return null;
+        const label = outOfShareLabel(gate.until);
+        return gate.stop === 'cap' ? `${label}: the workforce cap is reached` : label;
+    }
+
+    /** Record the run's cost and act on its connectors. */
+    private async ended(
+        worker: JobId,
+        step: LedgerStep,
+        model: string,
+        result: HeadlessResult,
+        weekBefore: number | null,
+    ): Promise<void> {
+        if (result.cost) {
+            const weekAfter = (await this.deps.budget.readWeek()).percent;
+            const main = [...result.cost.models].sort((a, b) => b.costUsd - a.costUsd)[0]?.model ?? model;
+            this.deps.budget.record({
+                worker,
+                step,
+                model: main,
+                costUsd: result.cost.costUsd,
+                startedAt: result.startedAt,
+                endedAt: result.endedAt,
+                sessionId: result.sessionId,
+                weekBefore,
+                weekAfter,
+                quiet: result.quiet,
+            });
+        }
+        this.connectorsRead(worker, result.connectors);
+    }
+
+    private connectorsRead(worker: JobId, connectors: Record<string, ConnectorStatus>): void {
+        for (const [connector, status] of Object.entries(connectors)) {
+            const key = `${worker}:${connector}`;
+            if (status === 'ok') {
+                this.reconnecting.delete(key);
+                continue;
+            }
+            if (status !== 'needs-auth' || this.reconnecting.has(key)) continue;
+            this.reconnecting.add(key);
+            const note = reconnectNote(connector);
+            const put = this.deps.workforce.putUp({
+                worker,
+                kind: 'needs-you',
+                title: note.title,
+                detail: note.detail,
+                draft: null,
+                source: {key: `connector:${connector}`, version: 'needs-auth'},
+                sessionId: null,
+            });
+            if ('error' in put) this.deps.log.warn(`[workforce] reconnect note for ${connector}: ${put.error}`);
+        }
+    }
+}

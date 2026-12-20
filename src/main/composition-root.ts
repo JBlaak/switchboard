@@ -90,6 +90,12 @@ import {WorkerJobRegistry} from '../application/services/workforce/worker-job-re
 import {BreakService} from '../application/services/workforce/break-service';
 import {officeShown} from '../domain/workforce/hire';
 import {WorkerMemory} from '../application/services/workforce/worker-memory';
+import {WorkforceBudget} from '../application/services/workforce/workforce-budget';
+import {WorkerRuns} from '../application/services/workforce/worker-runs';
+import {WorkErrands} from '../application/services/workforce/work-errands';
+import {HeadlessRun} from '../application/services/headless-run';
+import type {WorkerLook} from '../application/ports/worker-look';
+import type {JobId} from '../domain/workforce/catalogue';
 import {IssueManagerService} from '../application/services/issue-manager-service';
 import {MergeManagerService} from '../application/services/merge-manager-service';
 import {FixErrandService} from '../application/services/fix-errand-service';
@@ -149,6 +155,9 @@ import {SqliteTaskLinkStore} from '../infrastructure/sqlite/task-link-store';
 import {SqliteQueueErrandStore} from '../infrastructure/sqlite/queue-errand-store';
 import {SqliteInboxStore} from '../infrastructure/sqlite/inbox-store';
 import {SqliteWorkforceStore} from '../infrastructure/sqlite/workforce-store';
+import {SqliteWorkerLedger} from '../infrastructure/sqlite/worker-ledger';
+import {SqliteWorkErrandStore} from '../infrastructure/sqlite/work-errand-store';
+import {WORKFORCE_HIRED_KEY, hiredJobs} from '../domain/workforce/hire';
 import {SqliteLandedStore} from '../infrastructure/sqlite/landed-store';
 import {SqliteLaneSavings} from '../infrastructure/sqlite/lane-savings';
 import {MergeManagerPageService} from '../application/services/merge-manager-page-service';
@@ -338,6 +347,14 @@ export interface Container {
     readonly workerJobs: WorkerJobRegistry;
     /** The workforce's breaks (#570): fed power and sleep by main's start; nothing before the office shows. */
     readonly workforceBreaks: BreakService;
+    /** A worker's cheap model call (#569): one-off look mode, gated by its share, its cost in the ledger. */
+    readonly workerLook: WorkerLook;
+    /** Workers' looks and drafts (#569), for the jobs (#575–#578); `workerLook` is this. */
+    readonly workerRuns: WorkerRuns;
+    /** Shares, the workforce cap and the ledger (#569). */
+    readonly workforceBudget: WorkforceBudget;
+    /** Workers' work errands, finished with `finish_work` (#569). */
+    readonly workErrands: WorkErrands;
     /**
      * VM hosts (#276): status, install, setup checks, host settings and the setup
      * terminal. Optional only until `buildContainer` builds it.
@@ -490,6 +507,7 @@ export function buildContainer(): Container {
                 if (change.kind === 'needs-attention') {
                     fixErrands.needsAttention(sessionId);
                     bugTriage?.needsAttention(sessionId);
+                    workErrands.needsAttention(sessionId);
                 }
                 bugFix?.cliStateChanged(sessionId, session, change);
             },
@@ -500,6 +518,7 @@ export function buildContainer(): Container {
                 sessionRestore.ended(sessionId, session);
                 fixErrands.sessionEnded(sessionId);
                 bugTriage?.sessionEnded(sessionId);
+                workErrands.sessionEnded(sessionId);
             },
         },
     });
@@ -545,6 +564,11 @@ export function buildContainer(): Container {
             finish: (launchId, args) => fixErrands.finish(launchId, args),
         },
         // A bug's triage errand finishing itself (`finish_triage`), offered to triages only.
+        // A worker's work errand finishing itself (`finish_work`, #569), offered to work errands only.
+        workTool: {
+            isWork: (launchId) => workErrands.isWork(launchId),
+            finish: (launchId, args) => workErrands.finish(launchId, args),
+        },
         triageTool: {
             isTriage: (launchId) => bugTriage?.isTriage(launchId) ?? false,
             finish: (launchId, args) =>
@@ -886,6 +910,21 @@ export function buildContainer(): Container {
     });
     const shellProfileId = (): string => settings.shellProfileId(null);
 
+    // Headless `claude` runs (#569): the Schedule manager's runs and the
+    // workers' looks and drafts, one runner, so each knows whether it ran
+    // alone (what the ledger learns the week's rate from).
+    const scheduleRunner = new ClaudeCommandRunner({shells, terminals, log, shellProfileId});
+    const headless = new HeadlessRun({
+        runner: scheduleRunner,
+        timers,
+        clock,
+        log,
+        ids,
+        transcripts,
+        git: localWorkspace,
+        othersBusy: () =>
+            registry.snapshot().some(([, live]) => !live.exited && !live.isPlainTerminal && live.cliBusy.busy),
+    });
     const scheduleRuns = new SqliteScheduleRunStore(database.db);
     const schedules = new ScheduleService({
         fs,
@@ -897,7 +936,29 @@ export function buildContainer(): Container {
         log,
         commandsDir: paths.commandsDir,
         sessionPrompt: () => settings.sessionPrompt(),
-        runner: new ClaudeCommandRunner({shells, terminals, log, shellProfileId}),
+        runner: scheduleRunner,
+        headless,
+        // Once the office exists, Pa's share gates its scheduled runs instead of each file's week cap (#569).
+        budgetGate: {
+            applies: () => workforceBudget.scheduleShareApplies(),
+            check: () => workforceBudget.scheduleCheck(),
+        },
+        onRunEnded: (run) => {
+            if (!run.cost) return;
+            workforceBudget.record({
+                id: run.runId,
+                worker: 'schedule',
+                step: 'schedule',
+                model: run.model,
+                costUsd: run.cost.costUsd,
+                startedAt: run.startedAt,
+                endedAt: run.endedAt,
+                sessionId: run.sessionId,
+                weekBefore: run.weekBefore,
+                weekAfter: run.weekAfter,
+                quiet: run.quiet,
+            });
+        },
         runs: scheduleRuns,
         usage,
         git: localWorkspace,
@@ -1630,6 +1691,9 @@ export function buildContainer(): Container {
     archiveTool.onTurnEnded((sessionIds, archiving, currentId) =>
         bugTriageService.turnEnded(sessionIds, archiving, currentId),
     );
+    archiveTool.onTurnEnded((sessionIds, archiving, currentId) =>
+        workErrands.turnEnded(sessionIds, archiving, currentId),
+    );
 
     // The workforce (#568). Managers are hired by their own switches, read as
     // they stand: the inbox's set-up managers and any schedule turned on (kept
@@ -1649,11 +1713,30 @@ export function buildContainer(): Container {
         timers,
         log,
     });
+    const managerSwitches = () => ({...inbox.summary().configured, schedule: anyScheduleOn()});
+    // Shares, the workforce cap and the ledger (#569). Read from the hire state
+    // directly, as the workforce service is built after it.
+    const workforceBudget = new WorkforceBudget({
+        ledger: new SqliteWorkerLedger(database.db),
+        settings,
+        usage,
+        clock,
+        ids,
+        log,
+        hired: () => hiredJobs(managerSwitches(), settings.get(WORKFORCE_HIRED_KEY)),
+        scheduleWeekCaps: () =>
+            schedules
+                .all()
+                .filter((entry) => entry.settings.enabled && !entry.isNew)
+                .map((entry) => entry.settings.weekCap),
+        changed: () => workforce.weeksChanged(),
+    });
     const workforce = new WorkforceService({
         store: new SqliteWorkforceStore(database.db),
         settings,
-        switches: () => ({...inbox.summary().configured, schedule: anyScheduleOn()}),
+        switches: managerSwitches,
         jobs: workerJobs,
+        weekOf: (job) => workforceBudget.week(job),
         archive: (sessionId) => archiveSession(sessionId),
         renderer,
         clock,
@@ -1671,17 +1754,40 @@ export function buildContainer(): Container {
     });
     workforceBreaks.onBreakEnded(() => schedules.catchUp('break'));
     workforce.onChanged(() => workforceBreaks.officeChanged());
+    // Workers' looks and drafts (#569): gated, costed, their connectors watched.
+    let memoryPrompt: ((worker: JobId) => string) | null = null;
+    const workerRuns = new WorkerRuns({
+        headless,
+        systemPrompt: (worker) => memoryPrompt?.(worker) ?? null,
+        budget: workforceBudget,
+        workforce,
+        lookCwd: paths.homeDir,
+        log,
+    });
     // Workers' memory (#571), in `workers/` in the data dir. It learns through
-    // the workers' look (#569).
-    // TODO(#569): pass the container's `workerLook` here once it is wired; until
-    // then learning and tidying log the error and propose nothing.
+    // the workers' look (#569), and every worker run gets its general memory;
+    // a job that knows its repository adds that repository's file itself.
     const workerMemory = new WorkerMemory({
         files: new FsWorkerMemoryFiles(fs, fs.join(resolveDataDir(), 'workers')),
         workforce,
-        look: {look: () => Promise.resolve({error: 'Worker looks are not wired yet (#569).'})},
+        look: workerRuns,
         log,
     });
     workerMemory.start();
+    memoryPrompt = (worker) => workerMemory.promptBlock(worker, null);
+    // Workers' work errands (#569): errand sessions finished with finish_work.
+    const workErrands = new WorkErrands({
+        store: new SqliteWorkErrandStore(database.db),
+        sessions: errandSessions,
+        archive: archiveTool,
+        worktrees: headless,
+        budget: workforceBudget,
+        workforce,
+        transcripts,
+        ids,
+        clock,
+        log,
+    });
 
     // BlaakTasks (#248): built only while a URL is set, and again when it changes.
     // Starting from a task routes with its own Ask Patch, never cancelling the
@@ -2018,6 +2124,10 @@ export function buildContainer(): Container {
         workerMemory,
         workerJobs,
         workforceBreaks,
+        workerLook: workerRuns,
+        workerRuns,
+        workforceBudget,
+        workErrands,
         quickAskWindow: () => quickAskWindow,
         prepareQuickAsk: () => {
             prepareQuickAsk();
