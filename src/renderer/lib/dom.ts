@@ -44,3 +44,5 @@ export const mergeManagerPanel = el('merge-manager-page');
 export const scheduleManagerPanel = el('schedule-manager-page');
 /** The workforce's board (#573). */
 export const boardPanel = el('board-page');
+/** A worker's desk (#574). */
+export const deskPanel = el('desk-page');

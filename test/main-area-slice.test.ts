@@ -323,3 +323,20 @@ test("the Schedule manager takes the main area, a schedule's page is its own rou
     assert.deepEqual(overview.mainArea.route, {kind: 'scheduleManager', key: null});
     assert.deepEqual(closed.mainArea.route, {kind: 'session', sessionId: 'a'});
 });
+
+test("a worker's desk goes back to where it was opened: the board, or the office", () => {
+    /* Given */
+    const state = onScreen('a');
+
+    /* When */
+    const fromBoard = run(state, {type: 'boardOpened'}, {type: 'deskOpened', worker: 'reviewer', from: 'board'});
+    const backToBoard = run(fromBoard, {type: 'deskClosed'});
+    const fromOffice = run(state, {type: 'deskOpened', worker: 'merge', from: 'office'});
+    const backToOffice = run(fromOffice, {type: 'deskClosed'});
+
+    /* Then */
+    assert.deepEqual(fromBoard.mainArea.route, {kind: 'desk', worker: 'reviewer', from: 'board'});
+    assert.equal(highlightedSession(fromBoard.mainArea), null);
+    assert.deepEqual(backToBoard.mainArea.route, {kind: 'board'});
+    assert.deepEqual(backToOffice.mainArea.route, {kind: 'empty'});
+});

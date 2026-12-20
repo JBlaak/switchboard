@@ -10,6 +10,8 @@
  * test/office-model.test.ts).
  */
 import {test, expect} from '../support/test';
+import {EMPTY_WORKFORCE_VIEW} from '../../src/domain/workforce/view';
+import type {WorkerView} from '../../src/domain/workforce/view';
 import type {Page} from '@playwright/test';
 
 /** Turn the office preview on (or to its break view) and load the window again. */
@@ -45,15 +47,46 @@ test('with the office shown, it takes the family’s place with a desk for each 
     await expect(office(page).getByTestId('office-break-sign')).toHaveCount(0);
 });
 
-test('a manager’s desk opens its page', async ({page}) => {
-    /* Given */
-    await preview(page, '1');
+test.describe('with the workforce core saying the office is shown', () => {
+    const worker = (job: 'merge' | 'reviewer', name: string, title: string): WorkerView => ({
+        job,
+        name,
+        title,
+        manager: job === 'merge',
+        status: 'Nothing for you',
+        share: job === 'merge' ? {kind: 'no-limit'} : {kind: 'percent', percent: 5},
+        used: null,
+        outOfShare: null,
+        outOfShareUntil: null,
+    });
+    test.use({
+        answers: {
+            workforceView: {
+                ...EMPTY_WORKFORCE_VIEW,
+                workers: [worker('merge', 'Pax', 'Merge manager'), worker('reviewer', 'Patricia', 'Reviewer')],
+                officeShown: true,
+            },
+            workforceMemoryFiles: [],
+            workforceHistory: [],
+        },
+    });
 
-    /* When */
-    await office(page).getByRole('button', {name: /^Pax: /}).click();
+    test('a manager’s desk opens its desk page, which links to its own page (#574)', async ({page}) => {
+        /* When */
+        await office(page)
+            .getByRole('button', {name: /^Pax: /})
+            .click();
 
-    /* Then */
-    await expect(page.locator('#merge-manager-page')).toBeVisible();
+        /* Then */
+        const desk = page.getByRole('region', {name: "Pax's desk"});
+        await expect(desk).toBeVisible();
+
+        /* When */
+        await desk.getByRole('button', {name: 'Open the Merge manager'}).click();
+
+        /* Then */
+        await expect(page.locator('#merge-manager-page')).toBeVisible();
+    });
 });
 
 test('on a break the office dims, everyone sleeps but the Merge manager, and the board says so', async ({page}) => {

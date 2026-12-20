@@ -389,6 +389,26 @@ test('notes of a worker let go leave the board', () => {
     assert.equal(service.view().notesCount, 0);
 });
 
+test('Let go takes its notes off the board as no longer needed and archives its sessions, and only its own', () => {
+    /* Given */
+    const {service, archived} = world({hired: ['reviewer', 'runner']});
+    const review = ok(service.putUp(input()));
+    const task = ok(
+        service.putUp(input({worker: 'runner', sessionId: 'runner-session', source: {key: 'task:1', version: 'a'}})),
+    );
+    service.tagSession('older-draft', 'reviewer');
+
+    /* When */
+    service.letGo('reviewer');
+
+    /* Then */
+    assert.equal(service.isHired('reviewer'), false);
+    assert.equal(service.note(review.id)!.state, 'done');
+    assert.equal(service.note(review.id)!.outcome, 'stale');
+    assert.equal(service.note(task.id)!.state, 'for-you');
+    assert.deepEqual(archived.sort(), ['older-draft', 'worker-session']);
+});
+
 test('the view carries the break, and a change of break is pushed and told to listeners', () => {
     /* Given */
     const store = new MemoryWorkforceStore();

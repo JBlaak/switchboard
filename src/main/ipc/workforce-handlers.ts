@@ -1,15 +1,18 @@
 /**
  * The workforce (#568): its view, a worker's history, answering a note,
  * starting or ending a break (#570), and a note's memory change and a
- * worker's memory files (#571).
+ * worker's memory files (#571), and a worker's desk (#574): its share, Look
+ * now, talking to it and Let go.
  * Hiring has no handler yet: the hire buttons ship last (#579). Changes are
  * pushed by the service itself (`workforceChanged`).
  */
 import {INVOKE} from '../../ipc/channels';
-import {isJobId} from '../../domain/workforce/catalogue';
+import {storedShares} from '../../domain/workforce/budget';
+import {isJobId, isNewJob, jobSpec} from '../../domain/workforce/catalogue';
 import type {Container} from '../composition-root';
 import type {IpcRegistrar} from './support/registrar';
-import type {JobId} from '../../domain/workforce/catalogue';
+import type {JobId, Share} from '../../domain/workforce/catalogue';
+import type {DeskActionResult, TalkTurn} from '../../domain/workforce/desk';
 
 export function registerWorkforceHandlers(ipc: IpcRegistrar, app: Container): void {
     ipc.handle(INVOKE.workforceView, () => app.workforce.view());
@@ -41,6 +44,46 @@ export function registerWorkforceHandlers(ipc: IpcRegistrar, app: Container): vo
     ipc.handle(INVOKE.workforceMemoryWrite, (worker: unknown, file: unknown, text: unknown) =>
         app.workerMemory.write(asJob(worker), asText(file, 'file'), typeof text === 'string' ? text : ''),
     );
+    // A worker's desk (#574).
+    ipc.handle(INVOKE.workforceSetShare, (worker: unknown, share: unknown): DeskActionResult => {
+        const job = asJob(worker);
+        if (!app.workforce.isHired(job)) return {error: `${jobSpec(job).name} is not hired.`};
+        app.workforceBudget.setShare(job, asShare(share));
+        return {ok: true};
+    });
+    ipc.handle(INVOKE.workforceLookNow, async (worker: unknown): Promise<DeskActionResult> => {
+        const job = asJob(worker);
+        if (!isNewJob(job)) return {error: `${jobSpec(job).name} looks on its own page.`};
+        if (!app.workforce.isHired(job)) return {error: `${jobSpec(job).name} is not hired.`};
+        if (app.workforceBreaks.breakNow()) return {error: 'The workforce is on a break.'};
+        await app.workerLoop.lookNow(job);
+        return {ok: true};
+    });
+    ipc.handle(INVOKE.workforceTalk, (worker: unknown, message: unknown, earlier: unknown) =>
+        app.workerMemory.talk(asJob(worker), typeof message === 'string' ? message : '', asTurns(earlier)),
+    );
+    ipc.handle(INVOKE.workforceLetGo, (worker: unknown): DeskActionResult => {
+        const job = asJob(worker);
+        if (!isNewJob(job)) return {error: `${jobSpec(job).name} works as long as its switch is on.`};
+        app.workforce.letGo(job);
+        return {ok: true};
+    });
+}
+
+function asShare(value: unknown): Share {
+    // The stored shares' own check, on one entry.
+    const share = storedShares({reviewer: value}).reviewer;
+    if (!share) throw new Error('a share is a percent, no-limit or today');
+    return share;
+}
+
+function asTurns(value: unknown): TalkTurn[] {
+    if (!Array.isArray(value)) return [];
+    return value.flatMap((turn: unknown): TalkTurn[] => {
+        const t = turn as {from?: unknown; text?: unknown} | null;
+        if (!t || (t.from !== 'you' && t.from !== 'worker') || typeof t.text !== 'string') return [];
+        return [{from: t.from, text: t.text}];
+    });
 }
 
 function asText(value: unknown, what: string): string {
