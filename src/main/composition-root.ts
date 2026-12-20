@@ -93,6 +93,8 @@ import {WorkerMemory} from '../application/services/workforce/worker-memory';
 import {WorkforceBudget} from '../application/services/workforce/workforce-budget';
 import {WorkerRuns} from '../application/services/workforce/worker-runs';
 import {WorkErrands} from '../application/services/workforce/work-errands';
+import {SecretaryJob} from '../application/services/workforce/secretary-job';
+import {CalendarWorkingHours} from '../application/services/workforce/calendar-working-hours';
 import {WorkerLoop} from '../application/services/workforce/worker-loop';
 import {HeadlessRun} from '../application/services/headless-run';
 import type {WorkerLook} from '../application/ports/worker-look';
@@ -1791,6 +1793,18 @@ export function buildContainer(): Container {
         clock,
         log,
     });
+
+    // Patsy, the Secretary (#577): her calendar looks, drafts and responses go
+    // through her runs; she works only once hired, as the loop walks the hired.
+    workerJobs.register(
+        new SecretaryJob({
+            runs: workerRuns,
+            hours: new CalendarWorkingHours({look: workerRuns, worker: 'secretary', clock, log}),
+            workforce,
+            clock,
+            log,
+        }),
+    );
 
     // The new jobs' looks (#575–#578): one paced timer, nothing on a break.
     const workerLoop = new WorkerLoop({

@@ -14,6 +14,7 @@
  *   was sent.
  */
 import {isMemoryNote} from './notes';
+import {secretaryYesLabel} from './secretary';
 import type {BreakState} from './break';
 import type {JobId} from './catalogue';
 import type {Note} from './notes';
@@ -32,6 +33,12 @@ export function yesLabel(job: JobId): string {
         default:
             return 'Yes';
     }
+}
+
+/** A note's Yes: its job's, unless the draft says otherwise (a Secretary prep note is only Done). */
+export function noteYesLabel(note: Pick<Note, 'worker' | 'draft'>): string {
+    if (note.worker === 'secretary') return secretaryYesLabel(note.draft) ?? yesLabel(note.worker);
+    return yesLabel(note.worker);
 }
 
 /** What answers a note on the board: a prepared note's four, a Needs you note's three, or a memory change's. */

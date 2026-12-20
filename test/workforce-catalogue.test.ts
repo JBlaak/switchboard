@@ -179,3 +179,14 @@ test('hiring and letting go rewrite the stored list', () => {
     assert.deepEqual(fewer, ['reviewer']);
     assert.equal(WORKFORCE_HIRED_KEY, 'workforce.hired');
 });
+
+test('the Secretary looks with calendar read tools and responds with only respond_to_event', () => {
+    /* When */
+    const spec = jobSpec('secretary');
+
+    /* Then */
+    assert.ok(spec.allowedTools.includes('mcp__claude_ai_Google_Calendar__list_events'));
+    assert.ok(spec.allowedTools.includes('mcp__claude_ai_Google_Calendar__get_event'));
+    assert.ok(!spec.allowedTools.some((tool) => /respond_to_event|create_event|update_event|delete_event/.test(tool)));
+    assert.deepEqual(spec.sendTools, ['mcp__claude_ai_Google_Calendar__respond_to_event']);
+});

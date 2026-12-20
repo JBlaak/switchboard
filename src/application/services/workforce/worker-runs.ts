@@ -10,7 +10,7 @@
  */
 import {outOfShareLabel} from '../../../domain/workforce/budget';
 import {jobSpec} from '../../../domain/workforce/catalogue';
-import type {JobId} from '../../../domain/workforce/catalogue';
+import type {JobId, JobSpec} from '../../../domain/workforce/catalogue';
 import type {LedgerStep} from '../../../domain/workforce/ledger';
 import type {NoteInput, NoteResult} from '../../../domain/workforce/notes';
 import {DRAFT_MODEL, LOOK_MODEL, jobConnectors, reconnectNote} from '../../../domain/workforce/runs';
@@ -55,31 +55,46 @@ export type WorkerDraftResult =
       }
     | {readonly error: string; readonly sessionId?: string | null; readonly worktree?: string | null};
 
+/** A look's tools: the job's own, or the narrower set asked for, of its tools and send tools only. */
+function lookTools(spec: JobSpec, asked: readonly string[] | undefined): readonly string[] {
+    if (!asked) return spec.allowedTools;
+    return asked.filter((tool) => spec.allowedTools.includes(tool) || spec.sendTools.includes(tool));
+}
+
 export class WorkerRuns implements WorkerLook {
     /** Connectors whose reconnect note is up, by `worker:connector`: put up once until they read again. */
     private readonly reconnecting = new Set<string>();
 
     constructor(private readonly deps: WorkerRunsDeps) {}
 
-    /** A look: one-off `-p` with the worker's tools, Haiku unless asked otherwise. */
+    /**
+     * A look: one-off `-p` with the worker's tools, Haiku unless asked
+     * otherwise. A run given one of the job's send tools is a send: the send
+     * rules instead of the unattended ones, and no share gate.
+     */
     public async look(request: WorkerLookRequest): Promise<WorkerLookResult> {
         const {worker} = request;
-        const refused = await this.refused(worker, 'look');
-        if (refused) return {error: refused};
         const spec = jobSpec(worker);
+        const tools = lookTools(spec, request.tools);
+        // A run with one of the job's send tools sends an approved note: the
+        // user's Yes, so never stopped by the share, and told it may send.
+        const sending = tools.some((tool) => spec.sendTools.includes(tool));
+        const refused = sending ? null : await this.refused(worker, 'look');
+        if (refused) return {error: refused};
         const weekBefore = (await this.deps.budget.readWeek()).percent;
         let result: HeadlessResult;
         try {
             result = await this.deps.headless.look({
-                name: `${spec.name} look`,
+                name: `${spec.name} ${sending ? 'send' : 'look'}`,
                 prompt: request.prompt,
                 data: request.data ?? null,
                 model: request.model ?? LOOK_MODEL,
-                tools: spec.allowedTools,
+                tools,
                 connectors: jobConnectors(worker),
                 systemPrompt: this.deps.systemPrompt?.(worker, null) ?? null,
                 maxBudgetUsd: this.deps.budget.remainingUsd(worker),
                 cwd: this.deps.lookCwd,
+                ...(sending ? {sending: true} : {}),
             });
         } catch (err) {
             return {error: (err as Error).message || 'The look could not run.'};

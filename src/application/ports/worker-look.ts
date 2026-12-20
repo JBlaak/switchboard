@@ -15,6 +15,13 @@ export interface WorkerLookRequest {
     readonly data?: string;
     /** Defaults to the worker's look model (Haiku). */
     readonly model?: string;
+    /**
+     * Narrower tools for this run than the job's `allowedTools`: a send run
+     * names the one send tool it needs (`JobSpec.sendTools`). Anything that is
+     * neither the job's tool nor its send tool is dropped. Absent: the job's
+     * `allowedTools`, never its send tools.
+     */
+    readonly tools?: readonly string[];
 }
 
 export type WorkerLookResult =

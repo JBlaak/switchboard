@@ -13,10 +13,11 @@
  * A memory change on any note shows under it.
  */
 import {useState} from 'react';
-import {noteActions, yesLabel} from '../../../domain/workforce/board';
+import {noteActions, noteYesLabel} from '../../../domain/workforce/board';
 import {jobSpec} from '../../../domain/workforce/catalogue';
 import {PatchFigure} from '../office/PatchFigure';
 import {MemoryDiffBlock} from './MemoryDiffBlock';
+import {SecretaryDraft} from './SecretaryDraft';
 import type {JSX} from 'react';
 import type {Note} from '../../../domain/workforce/notes';
 import type {MemoryDiffActions} from './MemoryDiffBlock';
@@ -73,6 +74,7 @@ export function NoteCard({note, selected, box, busy, actions}: NoteCardProps): J
                 <h3 className="wb-note-title">{note.title}</h3>
             )}
             {note.detail && <p className="wb-note-detail">{note.detail}</p>}
+            {note.worker === 'secretary' && <SecretaryDraft draft={note.draft} />}
 
             {kind === 'prepared' && (
                 <div className="wb-actions">
@@ -81,7 +83,7 @@ export function NoteCard({note, selected, box, busy, actions}: NoteCardProps): J
                         className="sw-btn is-primary"
                         aria-disabled={busy || note.redrafting}
                         onClick={act(() => !note.redrafting && actions.yes(note.id))}>
-                        {yesLabel(note.worker)}
+                        {noteYesLabel(note)}
                     </button>
                     <button
                         type="button"
