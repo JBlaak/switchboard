@@ -58,6 +58,24 @@ export interface JobSpec {
 
 /** What a drafting run may use: read the code and run its tests, nothing that writes or sends. */
 const READ_AND_TEST: readonly string[] = ['Read', 'Grep', 'Glob', 'ToolSearch', 'Bash(npm test:*)'];
+/**
+ * The Reviewer's draft (#575): read and test, plus checking out the PR head
+ * in its scratch worktree, reading the PR with `gh`'s read-only commands, and
+ * the user's installed review skills. No `gh` write, no `gh api`: posting is
+ * only ever `send`, after the user's yes.
+ */
+const REVIEWER_TOOLS: readonly string[] = [
+    ...READ_AND_TEST,
+    'Skill',
+    'Bash(git fetch:*)',
+    'Bash(git checkout:*)',
+    'Bash(git diff:*)',
+    'Bash(git log:*)',
+    'Bash(git show:*)',
+    'Bash(gh pr view:*)',
+    'Bash(gh pr diff:*)',
+    'Bash(gh pr checks:*)',
+];
 /** What a run reading the user's messages and calendar may use: read only, through the connectors it finds. */
 const READ_ONLY: readonly string[] = ['Read', 'Grep', 'Glob', 'ToolSearch'];
 
@@ -109,7 +127,7 @@ const SPECS: Readonly<Record<JobId, JobSpec>> = {
         manager: false,
         defaultShare: {kind: 'percent', percent: 5},
         never: ['Never approves a pull request', 'Never merges', 'Never comments without your yes'],
-        allowedTools: READ_AND_TEST,
+        allowedTools: REVIEWER_TOOLS,
         hasProjects: true,
     },
     correspondent: {

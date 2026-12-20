@@ -10,13 +10,16 @@
  * - A memory tidy-up: only its memory change, answered by Keep, Edit or Only
  *   this once.
  *
- * A memory change on any note shows under it.
+ * A memory change on any note shows under it. A job whose draft needs more
+ * than its detail line draws it here too (the Reviewer's review).
  */
 import {useState} from 'react';
 import {noteActions, yesLabel} from '../../../domain/workforce/board';
 import {jobSpec} from '../../../domain/workforce/catalogue';
 import {PatchFigure} from '../office/PatchFigure';
 import {MemoryDiffBlock} from './MemoryDiffBlock';
+import {ReviewDraftPreview} from './ReviewDraftPreview';
+import {isReviewDraft} from '../../../domain/workforce/reviewer';
 import type {JSX} from 'react';
 import type {Note} from '../../../domain/workforce/notes';
 import type {MemoryDiffActions} from './MemoryDiffBlock';
@@ -73,6 +76,7 @@ export function NoteCard({note, selected, box, busy, actions}: NoteCardProps): J
                 <h3 className="wb-note-title">{note.title}</h3>
             )}
             {note.detail && <p className="wb-note-detail">{note.detail}</p>}
+            {note.worker === 'reviewer' && isReviewDraft(note.draft) && <ReviewDraftPreview draft={note.draft} />}
 
             {kind === 'prepared' && (
                 <div className="wb-actions">

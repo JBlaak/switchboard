@@ -94,6 +94,7 @@ import {WorkforceBudget} from '../application/services/workforce/workforce-budge
 import {WorkerRuns} from '../application/services/workforce/worker-runs';
 import {WorkErrands} from '../application/services/workforce/work-errands';
 import {WorkerLoop} from '../application/services/workforce/worker-loop';
+import {ReviewerJob} from '../application/services/workforce/reviewer-job';
 import {HeadlessRun} from '../application/services/headless-run';
 import type {WorkerLook} from '../application/ports/worker-look';
 import type {JobId} from '../domain/workforce/catalogue';
@@ -1803,6 +1804,19 @@ export function buildContainer(): Container {
         log,
     });
     workerLoop.start();
+    // Patricia · Reviewer (#575): PRs waiting on your review, drafted in a
+    // scratch worktree of their local checkout, posted only on your yes.
+    workerJobs.register(
+        new ReviewerJob({
+            github,
+            runs: workerRuns,
+            memory: workerMemory,
+            workforce,
+            projectFor: checkoutOf,
+            clock,
+            log,
+        }),
+    );
 
     // BlaakTasks (#248): built only while a URL is set, and again when it changes.
     // Starting from a task routes with its own Ask Patch, never cancelling the

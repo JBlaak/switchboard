@@ -42,6 +42,11 @@ export interface WorkerDraftRequest {
     readonly instruction: string;
     /** Defaults to Sonnet. */
     readonly model?: string;
+    /**
+     * The worker's memory for this run, in place of its general memory: a job
+     * that knows its repository passes `WorkerMemory.promptBlock(worker, repo)`.
+     */
+    readonly systemPrompt?: string | null;
 }
 
 export type WorkerDraftResult =
@@ -107,7 +112,7 @@ export class WorkerRuns implements WorkerLook {
                 model: request.model ?? DRAFT_MODEL,
                 tools: spec.allowedTools,
                 connectors: jobConnectors(worker),
-                systemPrompt: this.deps.systemPrompt?.(worker, projectPath) ?? null,
+                systemPrompt: request.systemPrompt ?? this.deps.systemPrompt?.(worker, projectPath) ?? null,
                 maxBudgetUsd: this.deps.budget.remainingUsd(worker),
             });
         } catch (err) {

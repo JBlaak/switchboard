@@ -409,3 +409,57 @@ test('the line goes when the office does', async ({page, api}) => {
     /* Then */
     await expect(line(page)).toHaveCount(0);
 });
+
+test.describe("Patricia's drafted review (#575)", () => {
+    const DRAFTED = note('31', {
+        title: 'Review ready · #31 · Add dark mode',
+        detail: 'acme/web · by jane · Request changes · 2 comments',
+        source: {key: 'review:acme/web#31', version: 'abc123'},
+        draft: {
+            kind: 'review',
+            repository: 'acme/web',
+            number: 31,
+            url: 'https://github.com/acme/web/pull/31',
+            author: 'jane',
+            headSha: 'abc123',
+            worktree: null,
+            summary: 'The toggle is not **persisted** across restarts.',
+            verdict: 'REQUEST_CHANGES',
+            comments: [
+                {path: 'src/theme.ts', line: 14, side: 'RIGHT', body: 'Read the stored choice here.'},
+                {path: 'src/old.ts', line: 3, side: 'LEFT', body: 'Was removing this on purpose?'},
+            ],
+        },
+    });
+    test.use({answers: {workforceView: {...VIEW, forYou: [DRAFTED, REVIEW, REPLY], notesCount: 3}}});
+
+    test('the note shows the verdict, the summary and each inline comment under its file and line', async ({page}) => {
+        /* When */
+        await line(page).click();
+
+        /* Then */
+        const review = card(page, DRAFTED.title).getByRole('region', {name: 'Drafted review'});
+        await expect(review).toContainText('Request changes');
+        await expect(review.getByRole('link', {name: 'acme/web#31'})).toHaveAttribute(
+            'href',
+            'https://github.com/acme/web/pull/31',
+        );
+        await expect(review.locator('strong', {hasText: 'persisted'})).toBeVisible();
+        const comments = review.getByRole('listitem');
+        await expect(comments).toHaveCount(2);
+        await expect(comments.nth(0)).toContainText('src/theme.ts:14');
+        await expect(comments.nth(0)).toContainText('Read the stored choice here.');
+        await expect(comments.nth(1)).toContainText('src/old.ts:3 (old)');
+        await expect(card(page, DRAFTED.title).getByRole('button', {name: 'Post review'})).toBeVisible();
+    });
+
+    test("another job's note, and a review note without a review draft, show no review", async ({page}) => {
+        /* When */
+        await line(page).click();
+
+        /* Then */
+        await expect(card(page, REPLY.title).getByRole('region', {name: 'Drafted review'})).toHaveCount(0);
+        await expect(card(page, REVIEW.title).getByRole('region', {name: 'Drafted review'})).toHaveCount(0);
+        await expect(card(page, REVIEW.title).getByRole('button', {name: 'Post review'})).toBeVisible();
+    });
+});
