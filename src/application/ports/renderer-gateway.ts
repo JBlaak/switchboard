@@ -23,6 +23,7 @@ import type {ShownPage} from '../../domain/session/page-tool';
 import type {InboxSummary} from '../../domain/inbox/model';
 import type {MergeManagerState} from '../../domain/merge-manager/model';
 import type {ScheduleManagerFacts} from '../../domain/schedule/manager';
+import type {WorkforceView} from '../../domain/workforce/view';
 
 export interface RendererGateway {
     /** True while there is a window listening; every send is a no-op without one. */
@@ -130,6 +131,10 @@ export interface RendererGateway {
     // ── The Schedule manager ──
     /** A run started or ended, a schedule was saved, seen, turned on or off, or the wake changed: the whole overview. */
     scheduleManagerChanged(facts: ScheduleManagerFacts): void;
+
+    // ── The workforce (#568) ──
+    /** Who is hired, the notes, Done today, the office or the workers' sessions changed: the whole view. */
+    workforceChanged(view: WorkforceView): void;
 
     // ── GitHub's GraphQL budget ──
     /** Expensive GitHub reads are held back until this time for the budget, or no longer (null). */
