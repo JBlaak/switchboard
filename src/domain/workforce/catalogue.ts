@@ -1,0 +1,174 @@
+/**
+ * The workforce's jobs (#568, for #567): every worker Switchboard knows,
+ * what it is called, its share of the week by default, what it never does,
+ * the tools a headless run of it may use, and whether it works per project.
+ *
+ * One worker per job, so a job id is also its worker's id. The four managers
+ * (Bug, Issue, Merge, Schedule) were there before the workforce; the four new
+ * jobs (Reviewer, Correspondent, Secretary, Task runner) only work once hired
+ * (`GLOSSARY.md`, Workforce).
+ */
+
+/** The managers: hired exactly when their own switch is on (see `hire.ts`). */
+export type ManagerJob = 'bug' | 'issue' | 'merge' | 'schedule';
+
+/** The new jobs: hired through Settings › Workforce only. */
+export type NewJob = 'reviewer' | 'correspondent' | 'secretary' | 'runner';
+
+/** A worker's job, which is also its id. */
+export type JobId = ManagerJob | NewJob;
+
+export const MANAGER_JOBS: readonly ManagerJob[] = ['bug', 'issue', 'merge', 'schedule'];
+export const NEW_JOBS: readonly NewJob[] = ['reviewer', 'correspondent', 'secretary', 'runner'];
+/** Every job, in the order Settings › Workforce lists them. */
+export const JOBS: readonly JobId[] = [...MANAGER_JOBS, ...NEW_JOBS];
+
+/**
+ * A worker's share of the week.
+ *
+ * - `percent`: about this percent of the week's all-models limit.
+ * - `no-limit`: never stops, not even at the workforce cap (the Merge manager).
+ * - `today`: a manager spending what it spends today, which nothing meters
+ *   yet; the ledger (#569) turns it into a share (Pa's schedules' week cap
+ *   becomes Pa's).
+ */
+export type Share =
+    {readonly kind: 'percent'; readonly percent: number} | {readonly kind: 'no-limit'} | {readonly kind: 'today'};
+
+export interface JobSpec {
+    readonly job: JobId;
+    /** The worker's Patch name: "Patricia". */
+    readonly name: string;
+    /** What the job is called: "Reviewer", "Bug manager". */
+    readonly title: string;
+    /** A manager, or a new job. */
+    readonly manager: boolean;
+    readonly defaultShare: Share;
+    /** What it never does, in words, for its desk. Its runs' tool limits follow from it (#557). */
+    readonly never: readonly string[];
+    /**
+     * The tools a headless run of it gets, exactly, as `--allowedTools` takes
+     * them. A placeholder until the runs land (#569): the managers run as
+     * they do today and have none here.
+     */
+    readonly allowedTools: readonly string[];
+    /** Whether it works per repository, so its memory has a file per project (#571). */
+    readonly hasProjects: boolean;
+}
+
+/** What a drafting run may use: read the code and run its tests, nothing that writes or sends. */
+const READ_AND_TEST: readonly string[] = ['Read', 'Grep', 'Glob', 'ToolSearch', 'Bash(npm test:*)'];
+/** What a run reading the user's messages and calendar may use: read only, through the connectors it finds. */
+const READ_ONLY: readonly string[] = ['Read', 'Grep', 'Glob', 'ToolSearch'];
+
+const SPECS: Readonly<Record<JobId, JobSpec>> = {
+    bug: {
+        job: 'bug',
+        name: 'Patrick',
+        title: 'Bug manager',
+        manager: true,
+        defaultShare: {kind: 'today'},
+        never: ['Never marks an error fixed in Bugsnag without your yes'],
+        allowedTools: [],
+        hasProjects: true,
+    },
+    issue: {
+        job: 'issue',
+        name: 'Patience',
+        title: 'Issue manager',
+        manager: true,
+        defaultShare: {kind: 'today'},
+        never: ['Never closes or comments on an issue without your yes'],
+        allowedTools: [],
+        hasProjects: true,
+    },
+    merge: {
+        job: 'merge',
+        name: 'Pax',
+        title: 'Merge manager',
+        manager: true,
+        defaultShare: {kind: 'no-limit'},
+        never: ['Never lands a pull request you did not hand it', 'Never approves a pull request'],
+        allowedTools: [],
+        hasProjects: true,
+    },
+    schedule: {
+        job: 'schedule',
+        name: 'Pa',
+        title: 'Schedule manager',
+        manager: true,
+        defaultShare: {kind: 'today'},
+        never: ['Never runs a schedule you did not turn on'],
+        allowedTools: [],
+        hasProjects: true,
+    },
+    reviewer: {
+        job: 'reviewer',
+        name: 'Patricia',
+        title: 'Reviewer',
+        manager: false,
+        defaultShare: {kind: 'percent', percent: 5},
+        never: ['Never approves a pull request', 'Never merges', 'Never comments without your yes'],
+        allowedTools: READ_AND_TEST,
+        hasProjects: true,
+    },
+    correspondent: {
+        job: 'correspondent',
+        name: 'Pattie',
+        title: 'Correspondent',
+        manager: false,
+        defaultShare: {kind: 'percent', percent: 2},
+        never: ['Never sends, reacts, labels, archives or marks as read', 'Never starts a new thread'],
+        allowedTools: READ_ONLY,
+        hasProjects: false,
+    },
+    secretary: {
+        job: 'secretary',
+        name: 'Patsy',
+        title: 'Secretary',
+        manager: false,
+        defaultShare: {kind: 'percent', percent: 2},
+        never: ['Never creates, moves or deletes events', 'Never responds without your yes'],
+        allowedTools: READ_ONLY,
+        hasProjects: false,
+    },
+    runner: {
+        job: 'runner',
+        name: 'Paz',
+        title: 'Task runner',
+        manager: false,
+        defaultShare: {kind: 'percent', percent: 8},
+        never: [
+            'Never pushes outside his own branch',
+            "Never force-pushes someone else's branch",
+            'Never lands',
+            'Never marks a pull request ready',
+        ],
+        allowedTools: READ_AND_TEST,
+        hasProjects: true,
+    },
+};
+
+/** The job's spec. */
+export function jobSpec(job: JobId): JobSpec {
+    return SPECS[job];
+}
+
+/** Every job's spec, in `JOBS` order. */
+export function catalogue(): JobSpec[] {
+    return JOBS.map((job) => SPECS[job]);
+}
+
+export function isJobId(value: unknown): value is JobId {
+    return typeof value === 'string' && (JOBS as readonly string[]).includes(value);
+}
+
+export function isNewJob(value: unknown): value is NewJob {
+    return typeof value === 'string' && (NEW_JOBS as readonly string[]).includes(value);
+}
+
+/** "Patricia · Reviewer". */
+export function workerLabel(job: JobId): string {
+    const spec = SPECS[job];
+    return `${spec.name} · ${spec.title}`;
+}
