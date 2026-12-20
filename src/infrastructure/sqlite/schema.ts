@@ -213,12 +213,34 @@ const TABLES = [
     note TEXT,
     PRIMARY KEY (schedule_key, version)
   )`,
+    // The workforce's notes (#568): one row per note, kept as JSON and read and
+    // written whole, never deleted (Done today clears by time; the desks read
+    // the history). state is `for-you` or `done`; answered_at is NULL while it
+    // is for you. Epoch ms.
+    `CREATE TABLE IF NOT EXISTS worker_notes (
+    id TEXT PRIMARY KEY,
+    worker TEXT NOT NULL,
+    state TEXT NOT NULL,
+    note TEXT NOT NULL,
+    created_at INTEGER NOT NULL,
+    answered_at INTEGER,
+    updated_at INTEGER NOT NULL
+  )`,
+    // The sessions a worker runs (#568), kept out of the session list until
+    // taken over, which drops the row. Epoch ms.
+    `CREATE TABLE IF NOT EXISTS worker_sessions (
+    session_id TEXT PRIMARY KEY,
+    worker TEXT NOT NULL,
+    tagged_at INTEGER NOT NULL
+  )`,
 ];
 
 const INDEXES = [
     'CREATE INDEX IF NOT EXISTS idx_lane_savings_at ON lane_savings(at)',
     'CREATE INDEX IF NOT EXISTS idx_schedule_runs_key ON schedule_runs(schedule_key)',
     'CREATE INDEX IF NOT EXISTS idx_schedule_runs_status ON schedule_runs(status)',
+    'CREATE INDEX IF NOT EXISTS idx_worker_notes_state ON worker_notes(state, answered_at)',
+    'CREATE INDEX IF NOT EXISTS idx_worker_notes_worker ON worker_notes(worker, created_at)',
     'CREATE INDEX IF NOT EXISTS idx_session_cache_folder ON session_cache(folder)',
     'CREATE INDEX IF NOT EXISTS idx_session_cache_slug ON session_cache(slug)',
     'CREATE INDEX IF NOT EXISTS idx_search_map_type_id ON search_map(type, id)',

@@ -235,6 +235,7 @@ export function fakeRenderer(): FakeRenderer {
         mergeManagerChanged: record('mergeManagerChanged'),
         pullRequestsMerged: record('pullRequestsMerged'),
         scheduleManagerChanged: record('scheduleManagerChanged'),
+        workforceChanged: record('workforceChanged'),
         githubBudgetHeld: record('githubBudgetHeld'),
     };
 }

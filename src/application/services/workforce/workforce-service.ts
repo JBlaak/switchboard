@@ -1,0 +1,341 @@
+/**
+ * The workforce (#568, for #567): who is hired, the notes on the board and
+ * what answering one does, and which sessions are workers'.
+ *
+ * **Hired.** Managers follow their own switches (`switches`, read on every
+ * look, nothing stored); the new jobs follow the `workforce.hired` settings
+ * entry, which only hiring writes (#579). `managersChanged` is called when a
+ * switch may have moved, and pushes only when that changed something.
+ *
+ * **Notes.** Put up by a hired worker (`putUp`), kept in the store and
+ * answered here:
+ *
+ * - Yes hands the note, its stored draft unchanged, to the job's `send`; on
+ *   success the note is done/sent with the link, and its session archives.
+ *   A failed send leaves the note for you.
+ * - Change stores the instruction and hands it to the job's `redraft`; the
+ *   same note stays for you until `redrafted` brings the new draft.
+ * - No, because… drops it with the reason; Take over ends it and gives its
+ *   session back to the user's list; Dismiss puts a Needs you note away;
+ *   `markStale` (or `sweepStale`, asking each job) ends it as no longer
+ *   needed.
+ *
+ * After No because, Change and Take over a `learn` event goes to whoever
+ * listens (the memory, #571), with what the user said.
+ *
+ * Every change is pushed whole (`workforceChanged`) when it differs from the
+ * last push. Notes answered before today are only kept in the store.
+ */
+import {isNewJob, jobSpec} from '../../../domain/workforce/catalogue';
+import {WORKFORCE_HIRED_KEY, hiredJobs, withHire} from '../../../domain/workforce/hire';
+import {
+    canSend,
+    changed,
+    dismissed,
+    dropped,
+    placeNote,
+    redrafted,
+    sent,
+    startOfDay,
+    takenOver,
+    wentStale,
+} from '../../../domain/workforce/notes';
+import {workforceView} from '../../../domain/workforce/view';
+import type {JobId, NewJob} from '../../../domain/workforce/catalogue';
+import type {ManagerSwitches} from '../../../domain/workforce/hire';
+import type {Note, NoteInput, NoteResult} from '../../../domain/workforce/notes';
+import type {WorkforceView} from '../../../domain/workforce/view';
+import type {Clock} from '../../ports/clock';
+import type {IdGenerator} from '../../ports/ids';
+import type {Logger} from '../../ports/logger';
+import type {RendererGateway} from '../../ports/renderer-gateway';
+import type {WorkforceStore} from '../../ports/workforce-store';
+import type {SettingsService} from '../settings-service';
+import type {WorkerJobRegistry} from './worker-job-registry';
+
+/** What the user's answer can teach a worker (#571). */
+export interface LearnEvent {
+    readonly worker: JobId;
+    readonly noteId: string;
+    readonly cause: 'dropped' | 'changed' | 'taken-over';
+    /** The reason or the instruction; null for Take over or an empty reason. */
+    readonly said: string | null;
+}
+
+export interface WorkforceServiceDeps {
+    store: WorkforceStore;
+    settings: Pick<SettingsService, 'get' | 'set'>;
+    /** The managers' switches as they stand now. */
+    switches: () => ManagerSwitches;
+    jobs: WorkerJobRegistry;
+    /** Archive a session as the sidebar does. */
+    archive: (sessionId: string) => void;
+    renderer: Pick<RendererGateway, 'workforceChanged'>;
+    clock: Clock;
+    ids: IdGenerator;
+    log: Logger;
+}
+
+export class WorkforceService {
+    private readonly notes = new Map<string, Note>();
+    private readonly sessions: Map<string, JobId>;
+    /** Notes whose Yes is with the job now, so a second press sends nothing twice. */
+    private readonly sending = new Set<string>();
+    private readonly learners = new Set<(event: LearnEvent) => void>();
+    /** The view last pushed, or as it stood at launch: the renderer asks for that one itself (`view`). */
+    private pushed = '';
+
+    constructor(private readonly deps: WorkforceServiceDeps) {
+        for (const note of deps.store.current(startOfDay(deps.clock.now()))) this.notes.set(note.id, note);
+        this.sessions = deps.store.workerSessions();
+        this.pushed = JSON.stringify(this.view());
+    }
+
+    // ── Reading ──
+
+    /** Every hired worker, managers first. */
+    public hired(): JobId[] {
+        return hiredJobs(this.deps.switches(), this.deps.settings.get(WORKFORCE_HIRED_KEY));
+    }
+
+    public isHired(job: JobId): boolean {
+        return this.hired().includes(job);
+    }
+
+    /** What the renderer's `workforce` slice holds. */
+    public view(): WorkforceView {
+        const now = this.deps.clock.now();
+        this.forgetBefore(startOfDay(now));
+        return workforceView(this.hired(), [...this.notes.values()], [...this.sessions.keys()], now);
+    }
+
+    public note(id: string): Note | null {
+        return this.notes.get(id) ?? null;
+    }
+
+    /** A worker's notes, newest first: its desk's history, older days included. */
+    public history(worker: JobId, limit = 100): Note[] {
+        return this.deps.store.history(worker, limit);
+    }
+
+    /** Whether a worker runs this session, so it stays out of the session list. */
+    public workerOf(sessionId: string): JobId | null {
+        return this.sessions.get(sessionId) ?? null;
+    }
+
+    // ── Hiring ──
+
+    /** Hire a new job. No UI reaches this before #579. */
+    public hire(job: NewJob): void {
+        this.setHired(job, true);
+    }
+
+    /** Let a new job go. Clearing its notes and sessions comes with its desk (#574, #579). */
+    public letGo(job: NewJob): void {
+        this.setHired(job, false);
+    }
+
+    /** A manager's switch may have moved: push if who is hired changed. */
+    public managersChanged(): void {
+        this.push();
+    }
+
+    // ── Notes ──
+
+    /** A hired worker puts a note up, or brings one about the same source up to date. */
+    public putUp(input: NoteInput): NoteResult {
+        if (!this.isHired(input.worker)) return {error: `${jobSpec(input.worker).name} is not hired.`};
+        const placed = placeNote([...this.notes.values()], input, this.deps.ids.newId(), this.deps.clock.now());
+        if (placed.kind !== 'unchanged') this.write(placed.note);
+        if (placed.note.sessionId && placed.note.state === 'for-you') {
+            this.tagSession(placed.note.sessionId, placed.note.worker);
+        }
+        this.push();
+        return {ok: true, note: placed.note};
+    }
+
+    /** Yes: the job sends exactly the stored draft; on success the note is done and its session archives. */
+    public async yes(id: string): Promise<NoteResult> {
+        const note = this.notes.get(id);
+        if (!note) return {error: 'That note is gone.'};
+        const refused = canSend(note);
+        if (refused) return {error: refused};
+        const job = this.deps.jobs.get(note.worker);
+        if (!job) return {error: `${jobSpec(note.worker).name} cannot send anything yet.`};
+        if (this.sending.has(id)) return {error: 'It is being sent.'};
+        this.sending.add(id);
+        let result;
+        try {
+            result = await job.send(note);
+        } catch (err) {
+            result = {error: (err as Error).message || 'Sending failed.'};
+        } finally {
+            this.sending.delete(id);
+        }
+        if ('error' in result) {
+            this.deps.log.warn(`[workforce] ${note.worker} could not send note ${id}: ${result.error}`);
+            return {error: result.error};
+        }
+        // Sent is sent, even if the note went stale while it was on its way.
+        const current = this.notes.get(id) ?? note;
+        const done = sent({...current, state: 'for-you', outcome: null}, result.link, this.deps.clock.now());
+        if ('error' in done) return done;
+        this.write(done.note);
+        if (done.note.sessionId) this.archive(done.note.sessionId);
+        this.push();
+        return done;
+    }
+
+    /** Change: keep the instruction and the note; the job redrafts it. */
+    public change(id: string, instruction: string): NoteResult {
+        const note = this.notes.get(id);
+        if (!note) return {error: 'That note is gone.'};
+        const job = this.deps.jobs.get(note.worker);
+        if (!job) return {error: `${jobSpec(note.worker).name} cannot redraft anything yet.`};
+        const result = changed(note, instruction, this.deps.clock.now());
+        if ('error' in result) return result;
+        this.write(result.note);
+        this.push();
+        const said = result.note.changes[result.note.changes.length - 1].instruction;
+        this.learn({worker: note.worker, noteId: id, cause: 'changed', said});
+        job.redraft(result.note, said).catch((err) =>
+            this.deps.log.error(`[workforce] ${note.worker} could not redraft note ${id}:`, (err as Error).message),
+        );
+        return result;
+    }
+
+    /** The job's new draft after a Change. */
+    public redrafted(id: string, draft: unknown, detail: string | null = null): NoteResult {
+        return this.apply(id, (note) => redrafted(note, draft, detail));
+    }
+
+    /** No, because…: dropped, and the reason goes to the worker's memory. */
+    public no(id: string, reason: string): NoteResult {
+        const result = this.apply(id, (note) => dropped(note, reason, this.deps.clock.now()));
+        if ('ok' in result) {
+            this.learn({worker: result.note.worker, noteId: id, cause: 'dropped', said: result.note.reason});
+        }
+        return result;
+    }
+
+    /** Take over: the note ends and its session joins the user's list. */
+    public takeOver(id: string): NoteResult {
+        const result = this.apply(
+            id,
+            (note) => takenOver(note, this.deps.clock.now()),
+            (note) => {
+                if (note.sessionId) this.untagSession(note.sessionId);
+            },
+        );
+        if ('ok' in result) this.learn({worker: result.note.worker, noteId: id, cause: 'taken-over', said: null});
+        return result;
+    }
+
+    /** Dismiss a Needs you note until its source changes. */
+    public dismiss(id: string): NoteResult {
+        return this.apply(id, (note) => dismissed(note, this.deps.clock.now()));
+    }
+
+    /** Its source moved on: no longer needed. */
+    public markStale(id: string): NoteResult {
+        return this.apply(id, (note) => wentStale(note, this.deps.clock.now()));
+    }
+
+    /** Ask each note's job whether its source moved on, and drop the ones that did. */
+    public async sweepStale(): Promise<void> {
+        for (const note of [...this.notes.values()]) {
+            if (note.state !== 'for-you' || !note.source || this.sending.has(note.id)) continue;
+            const job = this.deps.jobs.get(note.worker);
+            if (!job) continue;
+            try {
+                if (await job.isStale(note)) this.markStale(note.id);
+            } catch (err) {
+                this.deps.log.warn(
+                    `[workforce] ${note.worker} could not check note ${note.id}:`,
+                    (err as Error).message,
+                );
+            }
+        }
+    }
+
+    // ── Sessions ──
+
+    /** A worker's session: kept out of the session list. */
+    public tagSession(sessionId: string, worker: JobId): void {
+        if (this.sessions.get(sessionId) === worker) return;
+        this.sessions.set(sessionId, worker);
+        this.deps.store.tagSession(sessionId, worker);
+        this.push();
+    }
+
+    // ── Listening ──
+
+    /** Hear what answers can teach the workers; answers the unsubscribe. */
+    public onLearn(listener: (event: LearnEvent) => void): () => void {
+        this.learners.add(listener);
+        return () => this.learners.delete(listener);
+    }
+
+    // ── Inside ──
+
+    private apply(id: string, step: (note: Note) => NoteResult, after?: (note: Note) => void): NoteResult {
+        const note = this.notes.get(id);
+        if (!note) return {error: 'That note is gone.'};
+        const result = step(note);
+        if ('error' in result) return result;
+        this.write(result.note);
+        after?.(result.note);
+        this.push();
+        return result;
+    }
+
+    private setHired(job: NewJob, hired: boolean): void {
+        if (!isNewJob(job)) return;
+        this.deps.settings.set(WORKFORCE_HIRED_KEY, withHire(this.deps.settings.get(WORKFORCE_HIRED_KEY), job, hired));
+        this.deps.log.info(`[workforce] ${job} ${hired ? 'hired' : 'let go'}`);
+        this.push();
+    }
+
+    private untagSession(sessionId: string): void {
+        if (!this.sessions.delete(sessionId)) return;
+        this.deps.store.untagSession(sessionId);
+    }
+
+    private write(note: Note): void {
+        this.notes.set(note.id, note);
+        this.deps.store.save(note);
+    }
+
+    private archive(sessionId: string): void {
+        try {
+            this.deps.archive(sessionId);
+        } catch (err) {
+            this.deps.log.warn(`[workforce] could not archive session ${sessionId}:`, (err as Error).message);
+        }
+    }
+
+    private learn(event: LearnEvent): void {
+        for (const listener of this.learners) {
+            try {
+                listener(event);
+            } catch (err) {
+                this.deps.log.error('[workforce] a learn listener failed:', (err as Error).message);
+            }
+        }
+    }
+
+    /** Done notes answered before `since` are history: only the store keeps them. */
+    private forgetBefore(since: number): void {
+        for (const [id, note] of this.notes) {
+            if (note.state === 'done' && (note.answeredAt ?? 0) < since) this.notes.delete(id);
+        }
+    }
+
+    private push(): void {
+        const view = this.view();
+        const text = JSON.stringify(view);
+        if (text === this.pushed) return;
+        this.pushed = text;
+        this.deps.renderer.workforceChanged(view);
+    }
+}
