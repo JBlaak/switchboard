@@ -107,6 +107,9 @@ import type {LandResult} from '../application/services/merge-manager-service';
 import type {TryAgainResult} from '../application/services/fix-errand-service';
 import type {GitHubWrite} from '../application/ports/github-cli';
 import type {BugDetail, FixPreparation} from '../application/services/bug-fix-service';
+import type {JobId} from '../domain/workforce/catalogue';
+import type {Note, NoteResult} from '../domain/workforce/notes';
+import type {WorkforceView} from '../domain/workforce/view';
 
 export type {AgentHostStatus, AgentHostsResult, VmHostView};
 export type {Editor, WorkspaceActionResult, WorkspaceEditorInfo, WorkspaceTarget} from '../domain/workspace/model';
@@ -342,6 +345,20 @@ export interface SwitchboardApi {
     scheduleManagerDraftFromSession(sessionId: string): Promise<ScheduleDraftResult>;
     /** Set this Mac's repeating wake to `HH:MM` every day (asks for an admin password), or clear it (null). */
     scheduleManagerSetWake(at: string | null): Promise<ScheduleActionResult>;
+    /** The workforce (#568), as `onWorkforceChanged` pushes it: hired workers, notes for you, Done today, the office. */
+    workforceView(): Promise<WorkforceView>;
+    /** A worker's notes, newest first, older days included: its desk's history. */
+    workforceHistory(worker: JobId): Promise<Note[]>;
+    /** Yes: the worker sends exactly the note's draft; the note is done and its session archives. */
+    workforceYes(noteId: string): Promise<NoteResult>;
+    /** Change: the worker redrafts the same note with the instruction. */
+    workforceChange(noteId: string, instruction: string): Promise<NoteResult>;
+    /** No, because…: the note is dropped with the reason. */
+    workforceNo(noteId: string, reason: string): Promise<NoteResult>;
+    /** Take over: the note ends and its session joins your session list. */
+    workforceTakeOver(noteId: string): Promise<NoteResult>;
+    /** Dismiss a Needs you note until its source changes. */
+    workforceDismiss(noteId: string): Promise<NoteResult>;
     /** Hand merging off to a VM (#442), the one offered first when none is named. */
     mergeManagerHandOff(vmKey?: string): Promise<HandOffResult>;
     /** Bring merging back from the VM: it finishes its step and stops its errands. */
@@ -799,6 +816,8 @@ export interface SwitchboardApi {
     onPullRequestsMerged(cb: (repositories: readonly string[]) => void): Unsubscribe;
     /** The Schedule manager's overview changed: a run started or ended, a schedule was saved, seen, turned on or off. */
     onScheduleManagerChanged(cb: (facts: ScheduleManagerFacts) => void): Unsubscribe;
+    /** The workforce changed: who is hired, a note put up or answered, a worker's session taken over. */
+    onWorkforceChanged(cb: (view: WorkforceView) => void): Unsubscribe;
     /** Expensive GitHub reads are held back until this time for the GraphQL budget, or no longer (null). */
     onGithubBudgetHeld(cb: (until: number | null) => void): Unsubscribe;
     /** The Mac went on battery (true) or back on mains power (false). */

@@ -23,6 +23,8 @@ import {inboxReducer, initialInboxState} from './inbox-slice';
 import {initialIssueManagerState, issueManagerReducer} from './issue-manager-slice';
 import {initialMergeManagerState, mergeManagerReducer, rekeyMergeManager} from './merge-manager-slice';
 import {initialScheduleManagerState, scheduleManagerReducer} from './schedule-manager-slice';
+import {initialWorkforceState, rekeyWorkforce, workforceReducer} from './workforce-slice';
+import type {WorkforceState} from './workforce-slice';
 import type {ScheduleManagerSliceState} from './schedule-manager-slice';
 import {initialScheduleCreateState, scheduleCreateReducer} from './schedule-create-slice';
 import type {ScheduleCreateState} from './schedule-create-slice';
@@ -141,6 +143,8 @@ export interface RendererState {
     readonly github: GithubState;
     /** A project's Ship status page: main's answer, its switch, Hide shipped, the unfolded features and the cursor. */
     readonly shipStatus: ShipStatusState;
+    /** The workforce (#568): hired workers, notes, Done today, the office, the workers' sessions. */
+    readonly workforce: WorkforceState;
 }
 
 export function initialRendererState(activeSessionId: string | null = null): RendererState {
@@ -187,6 +191,7 @@ export function initialRendererState(activeSessionId: string | null = null): Ren
         bugPage: initialBugPageState,
         github: initialGithubState,
         shipStatus: initialShipStatusState,
+        workforce: initialWorkforceState,
     };
 }
 
@@ -241,6 +246,7 @@ export function rootReducer(state: RendererState, event: RendererEvent): Rendere
     const bugPage = bugPageReducer(state.bugPage, event);
     const github = githubReducer(state.github, event);
     const shipStatus = shipStatusReducer(state.shipStatus, event);
+    const workforce = workforceReducer(state.workforce, event);
 
     return settle(state, {
         view,
@@ -285,6 +291,7 @@ export function rootReducer(state: RendererState, event: RendererEvent): Rendere
         bugPage,
         github,
         shipStatus,
+        workforce,
     });
 }
 
@@ -371,6 +378,8 @@ export function rekeyState(state: RendererState, oldId: string, newId: string): 
         github: state.github,
         // Keyed by project path and GitHub keys, which a re-key leaves alone.
         shipStatus: state.shipStatus,
+        // A worker's session stays the worker's, out of the list, under its new id.
+        workforce: rekeyWorkforce(state.workforce, oldId, newId),
     });
 }
 

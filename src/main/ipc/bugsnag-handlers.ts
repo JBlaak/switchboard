@@ -16,17 +16,20 @@ export function registerBugsnagHandlers(ipc: IpcRegistrar, app: Container): void
         if (typeof token !== 'string') throw new Error('a token is text');
         const view = await app.bugsnag.saveToken(token);
         app.inbox.settingsChanged();
+        app.workforce.managersChanged();
         return view;
     });
     ipc.handle(INVOKE.bugsnagRemoveToken, () => {
         const view = app.bugsnag.removeToken();
         app.inbox.settingsChanged();
+        app.workforce.managersChanged();
         return view;
     });
     ipc.handle(INVOKE.bugsnagSetProject, (id: unknown, change: unknown, name: unknown) => {
         if (typeof id !== 'string' || id === '') throw new Error('a Bugsnag project id is text');
         app.bugsnag.setProject(id, asChange(change), typeof name === 'string' ? name : undefined);
         app.inbox.settingsChanged();
+        app.workforce.managersChanged();
         return {ok: true};
     });
     ipc.handle(INVOKE.bugsnagSetTrending, (trending: unknown) => app.bugsnag.setTrending(trending));

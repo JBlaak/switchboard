@@ -85,6 +85,8 @@ import {UpdateService} from '../application/services/update-service';
 import {WeatherService} from '../application/services/weather-service';
 import {InboxSettingsService} from '../application/services/inbox-settings-service';
 import {InboxService} from '../application/services/inbox-service';
+import {WorkforceService} from '../application/services/workforce/workforce-service';
+import {WorkerJobRegistry} from '../application/services/workforce/worker-job-registry';
 import {IssueManagerService} from '../application/services/issue-manager-service';
 import {MergeManagerService} from '../application/services/merge-manager-service';
 import {FixErrandService} from '../application/services/fix-errand-service';
@@ -142,6 +144,7 @@ import {SqliteSettingsStore} from '../infrastructure/sqlite/settings-store';
 import {SqliteTaskLinkStore} from '../infrastructure/sqlite/task-link-store';
 import {SqliteQueueErrandStore} from '../infrastructure/sqlite/queue-errand-store';
 import {SqliteInboxStore} from '../infrastructure/sqlite/inbox-store';
+import {SqliteWorkforceStore} from '../infrastructure/sqlite/workforce-store';
 import {SqliteLandedStore} from '../infrastructure/sqlite/landed-store';
 import {SqliteLaneSavings} from '../infrastructure/sqlite/lane-savings';
 import {MergeManagerPageService} from '../application/services/merge-manager-page-service';
@@ -323,6 +326,10 @@ export interface Container {
     readonly bugFix: BugFixService;
     /** The Bug manager page's quick triage (T): a read-only errand session per bug that reports a verdict. */
     readonly bugTriage: BugTriageService;
+    /** The workforce (#568): who is hired, the notes on the board, and the workers' sessions. */
+    readonly workforce: WorkforceService;
+    /** Each job's adapter, once it has one (#575–#578); empty for now. */
+    readonly workerJobs: WorkerJobRegistry;
     /**
      * VM hosts (#276): status, install, setup checks, host settings and the setup
      * terminal. Optional only until `buildContainer` builds it.
@@ -1614,6 +1621,30 @@ export function buildContainer(): Container {
         bugTriageService.turnEnded(sessionIds, archiving, currentId),
     );
 
+    // The workforce (#568). Managers are hired by their own switches, read as
+    // they stand: the inbox's set-up managers and any schedule turned on (kept
+    // from the scheduler's last change, since reading it scans the files). The
+    // new jobs by the `workforce.hired` setting, which nothing writes yet.
+    let scheduleOn: boolean | null = null;
+    const anyScheduleOn = (): boolean =>
+        (scheduleOn ??= schedules.all().some((entry) => entry.settings.enabled && !entry.isNew));
+    const workerJobs = new WorkerJobRegistry();
+    const workforce = new WorkforceService({
+        store: new SqliteWorkforceStore(database.db),
+        settings,
+        switches: () => ({...inbox.summary().configured, schedule: anyScheduleOn()}),
+        jobs: workerJobs,
+        archive: (sessionId) => archiveSession(sessionId),
+        renderer,
+        clock,
+        ids,
+        log,
+    });
+    schedules.onChanged(() => {
+        scheduleOn = null;
+        workforce.managersChanged();
+    });
+
     // BlaakTasks (#248): built only while a URL is set, and again when it changes.
     // Starting from a task routes with its own Ask Patch, never cancelling the
     // empty screen's request; the writes read a PR's state as the CI watch heard it.
@@ -1945,6 +1976,8 @@ export function buildContainer(): Container {
         issueManager,
         bugFix: bugFixService,
         bugTriage: bugTriageService,
+        workforce,
+        workerJobs,
         quickAskWindow: () => quickAskWindow,
         prepareQuickAsk: () => {
             prepareQuickAsk();

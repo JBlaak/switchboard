@@ -11,6 +11,7 @@ import type {PushEvent, RendererEvent} from '../src/renderer/state/events';
 import type {RendererState} from '../src/renderer/state/root';
 import type {PendingQuestions} from '../src/domain/questions/question';
 import {NO_INBOX_FRESHNESS} from '../src/domain/inbox/freshness';
+import {EMPTY_WORKFORCE_VIEW} from '../src/domain/workforce/view';
 
 /** Freeze a state all the way down, so a reducer that mutates its input throws. */
 function deepFreeze<T>(value: T): T {
@@ -124,6 +125,7 @@ const SAMPLES: {[K in PushEvent['type']]: Extract<PushEvent, {type: K}>} = {
         type: 'scheduleManagerChanged',
         facts: {schedules: [], recentRuns: [], wakeAt: null, suggestedWakeAt: null, week: null},
     },
+    workforceChanged: {type: 'workforceChanged', view: {...EMPTY_WORKFORCE_VIEW, workerSessions: ['s1']}},
     githubBudgetHeld: {type: 'githubBudgetHeld', until: 5},
     powerChanged: {type: 'powerChanged', onBattery: true},
 };
