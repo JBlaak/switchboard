@@ -1,5 +1,6 @@
 /**
- * The workforce (#568): its view, a worker's history, and answering a note.
+ * The workforce (#568): its view, a worker's history, answering a note, and
+ * starting or ending a break (#570).
  * Hiring has no handler yet: the hire buttons ship last (#579). Changes are
  * pushed by the service itself (`workforceChanged`).
  */
@@ -21,6 +22,14 @@ export function registerWorkforceHandlers(ipc: IpcRegistrar, app: Container): vo
     );
     ipc.handle(INVOKE.workforceTakeOver, (noteId: unknown) => app.workforce.takeOver(asText(noteId, 'note')));
     ipc.handle(INVOKE.workforceDismiss, (noteId: unknown) => app.workforce.dismiss(asText(noteId, 'note')));
+    ipc.handle(INVOKE.workforceStartBreak, () => {
+        app.workforceBreaks.startBreak();
+        return app.workforceBreaks.state();
+    });
+    ipc.handle(INVOKE.workforceBackToWork, () => {
+        app.workforceBreaks.backToWork();
+        return app.workforceBreaks.state();
+    });
 }
 
 function asText(value: unknown, what: string): string {

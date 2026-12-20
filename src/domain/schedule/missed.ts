@@ -6,7 +6,8 @@
  * wake the scheduler asks once per schedule for the latest such time, and
  * either runs it now or records it missed, by the schedule's `missed:`
  * setting. Only the latest: a Mac closed for a week owes a nightly schedule
- * one run, not seven.
+ * one run, not seven. A workforce break (#570) skips the tick the same way,
+ * and its end looks back once like a wake.
  */
 import {latestCronTime} from './cron';
 import type {MissedPolicy} from './manager';
@@ -14,8 +15,8 @@ import type {MissedPolicy} from './manager';
 /** How far back a missed time is still owed. */
 export const MISSED_WINDOW_MS = 7 * 24 * 60 * 60_000;
 
-/** Why the scheduler is looking back: Switchboard started, or the Mac woke. */
-export type CatchUpCause = 'start' | 'wake';
+/** Why the scheduler is looking back: Switchboard started, the Mac woke, or a workforce break ended. */
+export type CatchUpCause = 'start' | 'wake' | 'break';
 
 export interface MissedQuestion {
     cron: string;
@@ -47,14 +48,19 @@ export function clockTime(at: number): string {
     return `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
 }
 
-/** Why a time was missed: "the Mac was asleep at 03:00", "Switchboard was not running at 03:00". */
+/** Why a time was missed: "the Mac was asleep at 03:00", "the workers were on a break at 03:00". */
 export function missedReason(cause: CatchUpCause, dueAt: number): string {
-    return cause === 'wake'
-        ? `the Mac was asleep at ${clockTime(dueAt)}`
-        : `Switchboard was not running at ${clockTime(dueAt)}`;
+    switch (cause) {
+        case 'wake':
+            return `the Mac was asleep at ${clockTime(dueAt)}`;
+        case 'break':
+            return `the workers were on a break at ${clockTime(dueAt)}`;
+        case 'start':
+            return `Switchboard was not running at ${clockTime(dueAt)}`;
+    }
 }
 
-/** A missed time run now: "the Mac was asleep at 03:00, ran on wake". */
+/** A missed time run now: "the Mac was asleep at 03:00, ran on wake", "…, ran after the break". */
 export function catchUpReason(cause: CatchUpCause, dueAt: number): string {
-    return `${missedReason(cause, dueAt)}, ran on ${cause}`;
+    return `${missedReason(cause, dueAt)}, ran ${cause === 'break' ? 'after the break' : `on ${cause}`}`;
 }

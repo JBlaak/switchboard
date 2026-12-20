@@ -125,6 +125,8 @@ export const INVOKE = {
     workforceNo: 'workforce:no',
     workforceTakeOver: 'workforce:take-over',
     workforceDismiss: 'workforce:dismiss',
+    workforceStartBreak: 'workforce:start-break',
+    workforceBackToWork: 'workforce:back-to-work',
     mergeManagerDismissAway: 'merge-manager:dismiss-away',
     inboxPolledAt: 'inbox:polled-at',
     bugPrepareFix: 'bug:prepare-fix',

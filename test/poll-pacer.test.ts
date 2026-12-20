@@ -321,3 +321,69 @@ test('timeouts are the host’s, unpaced', (t) => {
     /* Then */
     assert.equal(fired, true);
 });
+
+// ── Workforce breaks (#570) ──
+
+test('on a break every poll stops but the Merge manager’s', (t) => {
+    /* Given */
+    const h = setUp(t);
+    h.every('merge-manager', MINUTE);
+    h.every('inbox', MINUTE);
+    h.every('pr-watch', MINUTE);
+
+    /* When */
+    h.pacer.breakChanged(true);
+    h.tick(10 * MINUTE);
+
+    /* Then */
+    assert.deepEqual([h.runs('merge-manager'), h.runs('inbox'), h.runs('pr-watch')], [10, 0, 0]);
+});
+
+test('on a break attention refreshes nothing it stopped', (t) => {
+    /* Given */
+    const h = setUp(t);
+    h.every('pr-watch', MINUTE);
+    h.every('merge-manager', MINUTE);
+    h.pacer.breakChanged(true);
+    h.tick(MINUTE / 2);
+
+    /* When */
+    h.pacer.windowFocused();
+
+    /* Then */
+    assert.deepEqual([h.runs('pr-watch'), h.runs('merge-manager')], [0, 1]);
+});
+
+test('when a break ends, a poll whose interval passed runs once at once', (t) => {
+    /* Given */
+    const h = setUp(t);
+    h.every('inbox', 5 * MINUTE);
+    h.pacer.breakChanged(true);
+    h.tick(60 * MINUTE);
+
+    /* When */
+    h.pacer.breakChanged(false);
+    const atOnce = h.runs('inbox');
+    h.tick(4 * MINUTE);
+
+    /* Then */
+    assert.equal(atOnce, 1);
+    assert.equal(h.runs('inbox'), 1);
+});
+
+test('when a short break ends, a poll not yet due carries on at its pace', (t) => {
+    /* Given */
+    const h = setUp(t);
+    h.every('inbox', 5 * MINUTE);
+    h.pacer.breakChanged(true);
+    h.tick(2 * MINUTE);
+
+    /* When */
+    h.pacer.breakChanged(false);
+    const atOnce = h.runs('inbox');
+    h.tick(3 * MINUTE);
+
+    /* Then */
+    assert.equal(atOnce, 0);
+    assert.equal(h.runs('inbox'), 1);
+});
