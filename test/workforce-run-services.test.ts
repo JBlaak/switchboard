@@ -291,7 +291,7 @@ test("a look runs with the worker's own tools and budget, and goes in the ledger
         prompt: 'Anything?',
         data: null,
         model: 'haiku',
-        tools: ['Read', 'Grep', 'Glob', 'ToolSearch', 'Bash(npm test:*)'],
+        tools: jobSpec('reviewer').allowedTools,
         connectors: [],
         systemPrompt: null,
         maxBudgetUsd: 0.75,
@@ -410,6 +410,44 @@ test("a draft's session is tagged as the worker's, and a failed draft says why",
     /* Then */
     assert.deepEqual(answer, {error: 'its 30 min limit', sessionId: 'd1', worktree: null});
     assert.deepEqual(workforce.tagged, [['d1', 'reviewer']]);
+});
+
+test("a draft that brings its own memory block runs with it instead of the worker's general memory", async () => {
+    /* Given */
+    const drafts: {systemPrompt?: string | null}[] = [];
+    const runs = new WorkerRuns({
+        headless: {
+            look: async () => doneResult(),
+            draft: async (request) => {
+                drafts.push(request);
+                return doneResult();
+            },
+        },
+        budget: fakeBudget(),
+        workforce: fakeWorkforce(),
+        lookCwd: '/home',
+        log: silentLog,
+        systemPrompt: () => 'General memory',
+    });
+
+    /* When */
+    await runs.draft({
+        worker: 'reviewer',
+        start: {kind: 'new', projectPath: '/repo', task: 'Review'},
+        instruction: 'Draft',
+        systemPrompt: 'General and acme/web memory',
+    });
+    await runs.draft({
+        worker: 'reviewer',
+        start: {kind: 'new', projectPath: '/repo', task: 'Review'},
+        instruction: 'Draft',
+    });
+
+    /* Then */
+    assert.deepEqual(
+        drafts.map((d) => d.systemPrompt),
+        ['General and acme/web memory', 'General memory'],
+    );
 });
 
 // ── Work errands ──
