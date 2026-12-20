@@ -1,0 +1,74 @@
+/**
+ * The office on the empty screen (#572): shown in place of the Patch family
+ * only once the office is shown, with a desk per hired worker, and the break
+ * view.
+ *
+ * Until the workforce core (#568) says the office is shown, only the
+ * development preview (`localStorage['sb.office-preview']`) shows it, with a
+ * demo workforce; these use that switch. Where everything stands, how a
+ * Patch walks and who sits where are unit tested (test/office-walk.test.ts,
+ * test/office-model.test.ts).
+ */
+import {test, expect} from '../support/test';
+import type {Page} from '@playwright/test';
+
+/** Turn the office preview on (or to its break view) and load the window again. */
+async function preview(page: Page, value: '1' | 'break'): Promise<void> {
+    await page.evaluate((v) => localStorage.setItem('sb.office-preview', v), value);
+    await page.reload();
+    await expect(page.locator('#sidebar')).toBeVisible();
+}
+
+const office = (page: Page) => page.getByTestId('office');
+
+test('without a new hire the empty screen keeps the Patch family', async ({page}) => {
+    /* Then */
+    await expect(page.getByTestId('patch-family')).toBeVisible();
+    await expect(page.getByTestId('patch-managers')).toBeAttached();
+    await expect(office(page)).toHaveCount(0);
+});
+
+test('with the office shown, it takes the family’s place with a desk for each hired worker', async ({page}) => {
+    /* When */
+    await preview(page, '1');
+
+    /* Then */
+    await expect(office(page)).toBeVisible();
+    await expect(page.getByTestId('patch-family')).toHaveCount(0);
+    await expect(office(page)).toHaveAttribute('data-break', 'off');
+    for (const name of ['Pax', 'Patrick', 'Patience', 'Pa', 'Patricia', 'Pattie', 'Paz']) {
+        await expect(office(page).getByRole('button', {name: new RegExp(`^${name}: `)})).toBeVisible();
+    }
+    // Patsy is not hired in the preview: her desk is free.
+    await expect(office(page).getByText('Patsy · not hired')).toBeVisible();
+    await expect(office(page).getByRole('button', {name: /^The board: 2 notes for you$/})).toBeVisible();
+    await expect(office(page).getByTestId('office-break-sign')).toHaveCount(0);
+});
+
+test('a manager’s desk opens its page', async ({page}) => {
+    /* Given */
+    await preview(page, '1');
+
+    /* When */
+    await office(page).getByRole('button', {name: /^Pax: /}).click();
+
+    /* Then */
+    await expect(page.locator('#merge-manager-page')).toBeVisible();
+});
+
+test('on a break the office dims, everyone sleeps but the Merge manager, and the board says so', async ({page}) => {
+    /* When */
+    await preview(page, 'break');
+
+    /* Then */
+    await expect(office(page)).toHaveAttribute('data-break', 'on');
+    await expect(office(page)).toHaveClass(/is-still/);
+    await expect(office(page).getByTestId('office-break-sign')).toContainText('On a break');
+    await expect(office(page).getByTestId('office-break-sign')).toContainText('till 08:00');
+    await expect(office(page).getByText('Asleep at their desks')).toBeVisible();
+    await expect(office(page).getByTestId('office-seat-merge').locator('[data-face="awake"]')).toHaveCount(1);
+    await expect(office(page).getByTestId('office-seat-reviewer').locator('[data-face="asleep"]')).toHaveCount(1);
+    // Nothing loops: no ambient life, and no Patch breathes.
+    await expect(office(page).locator('.office-bubble, .office-steam, .office-mote')).toHaveCount(0);
+    await expect(office(page).locator('.office-breathe, .office-busy, .office-doze')).toHaveCount(0);
+});

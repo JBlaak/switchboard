@@ -163,7 +163,7 @@ const targets = [
         format: 'iife',
         jsx: 'automatic',
         define: {'process.env.NODE_ENV': JSON.stringify(watch ? 'development' : 'production')},
-        loader: {'.png': 'dataurl', '.ttf': 'dataurl', '.woff': 'dataurl', '.woff2': 'dataurl'},
+        loader: {'.png': 'dataurl', '.jpg': 'dataurl', '.ttf': 'dataurl', '.woff': 'dataurl', '.woff2': 'dataurl'},
     },
     {
         // The Quick Ask pop-up, a window of its own: the same kind of bundle as

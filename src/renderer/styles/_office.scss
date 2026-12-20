@@ -1,0 +1,623 @@
+/* ========== THE OFFICE ==========
+   The office on the empty screen (#572, ui/office). The scene is laid out in
+   the painting's 1440×900 px and scaled to fit (Office.tsx); every Patch and
+   slice carries its floor y as its z-index. Every loop here follows
+   `--loop-state`, which the office sets to paused while it is still (window
+   unseen, a break), and none runs with reduced motion. */
+
+.office-host {
+    position: absolute;
+    inset: 0;
+}
+
+.office {
+    position: absolute;
+    inset: 0;
+    overflow: hidden;
+    /* The painting's own surround, so the room sits in it edge to edge. */
+    background: #27313a;
+    font-family: var(--sb-font-body);
+}
+
+.office.is-still {
+    --loop-state: paused;
+}
+
+.office.is-break {
+    background: #181d2c;
+}
+
+.office-stage {
+    position: absolute;
+    left: 50%;
+    top: 50%;
+    transform-origin: 50% 50%;
+}
+
+.office-painting {
+    position: absolute;
+    left: 0;
+    top: 0;
+    display: block;
+    z-index: 0;
+    user-select: none;
+    -webkit-user-drag: none;
+}
+
+.office.is-break .office-painting {
+    filter: saturate(0.75);
+}
+
+.office-slice {
+    position: absolute;
+    pointer-events: none;
+
+    img {
+        display: block;
+    }
+}
+
+/* A seated Patch, the sofa's dozers: the whole figure is the button. */
+.office-seat,
+.office-dozer {
+    position: absolute;
+    padding: 0;
+    border: 0;
+    background: none;
+    cursor: pointer;
+
+    &:focus-visible {
+        outline: 2px solid var(--sb-accent, #8fd8bf);
+        outline-offset: 2px;
+        border-radius: 12px;
+    }
+}
+
+.office-pose {
+    display: block;
+    transform-origin: 50% 91%;
+}
+
+.office-figure-art {
+    display: block;
+}
+
+.office-breathe {
+    animation: office-breathe 3.4s ease-in-out infinite;
+    animation-play-state: var(--loop-state, running);
+}
+
+.office-busy {
+    animation: office-busy 0.46s ease-in-out infinite;
+    animation-play-state: var(--loop-state, running);
+}
+
+.office-doze {
+    animation: office-breathe 5s ease-in-out infinite;
+    animation-play-state: var(--loop-state, running);
+}
+
+@keyframes office-breathe {
+    0%,
+    100% {
+        transform: scale(1, 1);
+    }
+
+    50% {
+        transform: scale(1.03, 0.97);
+    }
+}
+
+@keyframes office-busy {
+    0%,
+    100% {
+        transform: rotate(-2.5deg);
+    }
+
+    50% {
+        transform: rotate(2.5deg) translateY(-2px);
+    }
+}
+
+.office-sway {
+    transform-origin: 50% 100%;
+    animation: office-sway 4.6s ease-in-out infinite alternate;
+    animation-play-state: var(--loop-state, running);
+}
+
+@keyframes office-sway {
+    from {
+        transform: rotate(-1.4deg);
+    }
+
+    to {
+        transform: rotate(1.4deg);
+    }
+}
+
+/* ── A walker (Walker.tsx): its element stands at the desk, the Web
+   Animations move it. ── */
+
+.office-walker {
+    position: absolute;
+    pointer-events: none;
+}
+
+.office-walker-shadow {
+    position: absolute;
+    left: -21px;
+    top: -6px;
+    width: 42px;
+    height: 10px;
+    border-radius: 50%;
+    background: rgba(0, 0, 0, 0.33);
+}
+
+.office-walker-face {
+    position: absolute;
+    left: 0;
+    top: 0;
+}
+
+.office-walker-hop {
+    position: absolute;
+    transform-origin: 50% 91%;
+}
+
+.office-paper {
+    position: absolute;
+    left: 77px;
+    top: 24px;
+    width: 14px;
+    height: 17px;
+    background: #fff;
+    border-radius: 2px;
+    box-shadow: 0 1px 2px rgba(0, 0, 0, 0.3);
+    transform: rotate(-12deg);
+
+    &::after {
+        content: '';
+        position: absolute;
+        left: 3px;
+        right: 3px;
+        top: 4px;
+        height: 6px;
+        border-top: 1.5px solid #ee8b8b;
+        border-bottom: 1.5px solid #ccc;
+    }
+}
+
+.office-cup {
+    position: absolute;
+    left: 80px;
+    top: 30px;
+    width: 11px;
+    height: 14px;
+    background: #f4f3ef;
+    clip-path: polygon(0 0, 100% 0, 82% 100%, 18% 100%);
+    opacity: 0;
+}
+
+/* ── Tags ── */
+
+.office-tag-anchor {
+    position: absolute;
+    z-index: 3000;
+    cursor: default;
+}
+
+.office-tag {
+    position: absolute;
+    transform: translateX(-50%);
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    padding: 4px 12px;
+    border-radius: 10px;
+    line-height: 1.2;
+    white-space: nowrap;
+    background: rgba(255, 253, 246, 0.94);
+    color: #2a1d17;
+    box-shadow: 0 2px 6px rgba(0, 0, 0, 0.2);
+}
+
+.office-tag-name {
+    font-family: var(--sb-font-head);
+    font-weight: 600;
+    font-size: 12.5px;
+}
+
+.office-tag-line {
+    font-size: 11px;
+    font-weight: 500;
+    opacity: 0.85;
+}
+
+.office-tag.is-note {
+    background: #f0cf7e;
+    box-shadow:
+        0 0 0 1px rgba(120, 84, 20, 0.35),
+        0 2px 6px rgba(0, 0, 0, 0.2);
+}
+
+.office-tag.is-you {
+    background: #8fd8bf;
+    box-shadow:
+        0 0 0 1px rgba(120, 84, 20, 0.35),
+        0 2px 6px rgba(0, 0, 0, 0.2);
+}
+
+.office-tag.is-working {
+    background: #2f2420;
+    color: #bdeedd;
+}
+
+.office-tag.is-off {
+    background: rgba(255, 253, 246, 0.7);
+    color: #6b5e55;
+}
+
+.office-tag.is-break {
+    background: rgba(40, 46, 70, 0.92);
+    color: #c9cfe6;
+    box-shadow: 0 2px 6px rgba(0, 0, 0, 0.3);
+}
+
+/* ── The board ── */
+
+.office-board {
+    position: absolute;
+    left: 1034px;
+    top: 266px;
+    width: 102px;
+    height: 100px;
+    padding: 0;
+    border: 0;
+    background: none;
+    cursor: pointer;
+    transform-origin: 0 0;
+    transform: skewY(22deg);
+    z-index: 300;
+
+    &:focus-visible {
+        outline: 2px solid var(--sb-accent, #8fd8bf);
+    }
+}
+
+.office.is-break .office-board {
+    z-index: 2600;
+}
+
+.office-sticky {
+    position: absolute;
+    width: 24px;
+    height: 22px;
+    background: #f6c79c;
+    box-shadow: 0 1px 2px rgba(0, 0, 0, 0.25);
+
+    &:nth-child(3n + 2) {
+        background: #ddd0f2;
+    }
+
+    &:nth-child(4n + 3) {
+        background: #f7b9b9;
+    }
+}
+
+.office-break-sign {
+    position: absolute;
+    left: 6px;
+    top: 8px;
+    width: 90px;
+    height: 66px;
+    box-sizing: border-box;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    background: #fff7df;
+    border: 2px solid #c9a66b;
+    border-radius: 3px;
+    box-shadow: 0 2px 3px rgba(0, 0, 0, 0.35);
+    color: #4b3a2a;
+    font-family: 'Patrick Hand', 'Chalkboard SE', 'Marker Felt', cursive;
+    line-height: 1.05;
+    text-align: center;
+
+    svg {
+        margin: 2px 0;
+    }
+}
+
+.office-break-sign-title {
+    font-size: 15px;
+}
+
+.office-break-sign-line {
+    font-size: 11.5px;
+}
+
+/* ── The break's lights ── */
+
+.office-dim {
+    position: absolute;
+    inset: 0;
+    z-index: 2500;
+    pointer-events: none;
+
+    &.is-lamp {
+        z-index: 2501;
+        mix-blend-mode: screen;
+    }
+
+    &.is-dusk {
+        z-index: 2502;
+        mix-blend-mode: screen;
+    }
+}
+
+.office-z,
+.office-z-pair {
+    position: absolute;
+    font-family: 'Patrick Hand', 'Chalkboard SE', 'Marker Felt', cursive;
+    pointer-events: none;
+}
+
+.office-z {
+    color: #e9f6f0;
+    font-size: 18px;
+    text-shadow: 0 1px 3px rgba(0, 0, 0, 0.5);
+    z-index: 2500;
+}
+
+.office-z-pair {
+    z-index: 2700;
+
+    .office-z {
+        left: 0;
+        top: 0;
+        color: #dfe6ff;
+        font-size: 19px;
+        text-shadow: 0 1px 3px rgba(0, 0, 0, 0.6);
+    }
+
+    .office-z.is-small {
+        left: 12px;
+        top: -16px;
+        font-size: 15px;
+        opacity: 0.7;
+    }
+}
+
+.office-z.is-drifting {
+    opacity: 0;
+    animation: office-z 3s ease-out infinite;
+    animation-play-state: var(--loop-state, running);
+}
+
+@keyframes office-z {
+    0% {
+        opacity: 0;
+        transform: translate(0, 0);
+    }
+
+    30% {
+        opacity: 1;
+    }
+
+    100% {
+        opacity: 0;
+        transform: translate(16px, -30px);
+    }
+}
+
+/* ── Ambient life (Ambient.tsx) ── */
+
+.office-bottle {
+    position: absolute;
+    left: 1255px;
+    top: 401px;
+    width: 31px;
+    height: 46px;
+    border-radius: 9px 9px 6px 6px;
+    overflow: hidden;
+    z-index: 530;
+    pointer-events: none;
+}
+
+.office-bubble {
+    position: absolute;
+    bottom: -6px;
+    width: 4px;
+    height: 4px;
+    border-radius: 50%;
+    border: 1px solid rgba(255, 255, 255, 0.85);
+    background: rgba(255, 255, 255, 0.25);
+    animation: office-bubble 2.6s ease-in infinite;
+    animation-play-state: var(--loop-state, running);
+}
+
+.office-glug {
+    position: absolute;
+    inset: 0;
+
+    .office-bubble {
+        width: 8px;
+        height: 8px;
+        animation-duration: 1s;
+    }
+}
+
+@keyframes office-bubble {
+    0% {
+        transform: translate(0, 0);
+        opacity: 0;
+    }
+
+    10% {
+        opacity: 1;
+    }
+
+    100% {
+        transform: translate(3px, -44px);
+        opacity: 0.2;
+    }
+}
+
+.office-steam {
+    position: absolute;
+    width: 10px;
+    height: 10px;
+    border-radius: 50%;
+    background: radial-gradient(circle, rgba(255, 255, 255, 0.75), rgba(255, 255, 255, 0) 70%);
+    z-index: 400;
+    pointer-events: none;
+    opacity: 0;
+    animation: office-steam 2.8s ease-out infinite;
+    animation-play-state: var(--loop-state, running);
+}
+
+@keyframes office-steam {
+    0% {
+        opacity: 0;
+        transform: translate(0, 0) scale(0.6);
+    }
+
+    25% {
+        opacity: 0.9;
+    }
+
+    100% {
+        opacity: 0;
+        transform: translate(6px, -34px) scale(1.8);
+    }
+}
+
+.office-mote {
+    position: absolute;
+    width: 3px;
+    height: 3px;
+    border-radius: 50%;
+    background: #fff6d8;
+    box-shadow: 0 0 4px #ffe9a8;
+    z-index: 2400;
+    pointer-events: none;
+    opacity: 0;
+    animation: office-mote 7s ease-in-out infinite;
+    animation-play-state: var(--loop-state, running);
+}
+
+@keyframes office-mote {
+    0%,
+    100% {
+        transform: translate(0, 0);
+        opacity: 0;
+    }
+
+    20% {
+        opacity: 0.9;
+    }
+
+    50% {
+        transform: translate(10px, -14px);
+        opacity: 0.5;
+    }
+
+    80% {
+        opacity: 0.85;
+    }
+}
+
+.office-sheet {
+    position: absolute;
+    left: 1172px;
+    top: 432px;
+    width: 22px;
+    height: 10px;
+    background: #fbfbf8;
+    box-shadow: 0 1px 1px rgba(0, 0, 0, 0.25);
+    transform-origin: 0 0;
+    z-index: 520;
+    pointer-events: none;
+    opacity: 0;
+    animation: office-sheet 11s ease-out infinite;
+    animation-play-state: var(--loop-state, running);
+}
+
+@keyframes office-sheet {
+    0%,
+    55% {
+        transform: translate(8px, -5px) skewY(26deg);
+        opacity: 0;
+    }
+
+    58% {
+        opacity: 1;
+    }
+
+    70%,
+    92% {
+        transform: translate(-5px, 3px) skewY(26deg);
+        opacity: 1;
+    }
+
+    100% {
+        transform: translate(-5px, 3px) skewY(26deg);
+        opacity: 0;
+    }
+}
+
+/* Pax's laptop: code lines, scrolling while Pax works. */
+.office-screen {
+    position: absolute;
+    left: 932px;
+    top: 451px;
+    width: 33px;
+    height: 34px;
+    z-index: 505;
+    pointer-events: none;
+    clip-path: polygon(13% 0, 100% 33%, 88% 100%, 0 66%);
+    background: repeating-linear-gradient(180deg, rgba(150, 240, 200, 0.75) 0 2px, transparent 2px 5px);
+    background-size: 100% 20px;
+    opacity: 0.8;
+}
+
+.office-screen.is-busy {
+    animation: office-code 1.4s steps(4) infinite;
+    animation-play-state: var(--loop-state, running);
+}
+
+.office-screen.is-break {
+    z-index: 2503;
+    opacity: 1;
+    background: repeating-linear-gradient(180deg, rgba(150, 240, 200, 0.8) 0 2px, transparent 2px 5px);
+}
+
+@keyframes office-code {
+    from {
+        background-position: 0 0;
+    }
+
+    to {
+        background-position: 0 -20px;
+    }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .office-breathe,
+    .office-busy,
+    .office-doze,
+    .office-sway,
+    .office-bubble,
+    .office-steam,
+    .office-mote,
+    .office-sheet,
+    .office-screen.is-busy,
+    .office-z.is-drifting {
+        animation: none;
+    }
+
+    .office-z.is-drifting {
+        opacity: 0.8;
+    }
+}
