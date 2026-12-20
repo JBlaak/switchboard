@@ -21,7 +21,9 @@
  *   needed.
  *
  * After No because, Change and Take over a `learn` event goes to whoever
- * listens (the memory, #571), with what the user said.
+ * listens (the memory, #571), with what the user said. The memory puts its
+ * proposed change back on the note (`proposeMemory`) and clears it once
+ * answered (`memoryAnswered`); Yes never sends a memory note.
  *
  * Every change is pushed whole (`workforceChanged`) when it differs from the
  * last push. Notes answered before today are only kept in the store.
@@ -33,17 +35,19 @@ import {
     changed,
     dismissed,
     dropped,
+    memoryAnswered,
     placeNote,
     redrafted,
     sent,
     startOfDay,
     takenOver,
     wentStale,
+    withMemoryDiff,
 } from '../../../domain/workforce/notes';
 import {workforceView} from '../../../domain/workforce/view';
 import type {JobId, NewJob} from '../../../domain/workforce/catalogue';
 import type {ManagerSwitches} from '../../../domain/workforce/hire';
-import type {Note, NoteInput, NoteResult} from '../../../domain/workforce/notes';
+import type {MemoryDiff, Note, NoteInput, NoteResult} from '../../../domain/workforce/notes';
 import type {WorkforceView} from '../../../domain/workforce/view';
 import type {Clock} from '../../ports/clock';
 import type {IdGenerator} from '../../ports/ids';
@@ -256,6 +260,18 @@ export class WorkforceService {
                 );
             }
         }
+    }
+
+    // ── Memory (#571) ──
+
+    /** Put a proposed memory change on a note (today's, answered or not), or take it off with null. */
+    public proposeMemory(id: string, memoryDiff: MemoryDiff | null): NoteResult {
+        return this.apply(id, (note) => ({ok: true, note: withMemoryDiff(note, memoryDiff)}));
+    }
+
+    /** Keep, Edit or Only this once answered a note's memory change: it goes, and a memory note is done. */
+    public memoryAnswered(id: string, kept: boolean): NoteResult {
+        return this.apply(id, (note) => memoryAnswered(note, kept, this.deps.clock.now()));
     }
 
     // ── Sessions ──

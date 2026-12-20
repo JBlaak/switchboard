@@ -108,6 +108,7 @@ import type {TryAgainResult} from '../application/services/fix-errand-service';
 import type {GitHubWrite} from '../application/ports/github-cli';
 import type {BugDetail, FixPreparation} from '../application/services/bug-fix-service';
 import type {JobId} from '../domain/workforce/catalogue';
+import type {MemoryFile, MemoryWriteResult} from '../domain/workforce/memory';
 import type {Note, NoteResult} from '../domain/workforce/notes';
 import type {WorkforceView} from '../domain/workforce/view';
 
@@ -359,6 +360,16 @@ export interface SwitchboardApi {
     workforceTakeOver(noteId: string): Promise<NoteResult>;
     /** Dismiss a Needs you note until its source changes. */
     workforceDismiss(noteId: string): Promise<NoteResult>;
+    /** Keep: the note's memory change is written into the worker's file (#571). */
+    workforceMemoryKeep(noteId: string): Promise<NoteResult>;
+    /** Edit: the user's edited version of the note's memory change (a unified diff) is written instead. */
+    workforceMemoryEdit(noteId: string, diff: string): Promise<NoteResult>;
+    /** Only this once: the note's memory change is dropped; nothing is learned. */
+    workforceMemoryOnce(noteId: string): Promise<NoteResult>;
+    /** A worker's memory files, `general.md` first, read now: its desk shows them. */
+    workforceMemoryFiles(worker: JobId): Promise<MemoryFile[]>;
+    /** Write one of a worker's memory files as the user edited it on the desk. */
+    workforceMemoryWrite(worker: JobId, file: string, text: string): Promise<MemoryWriteResult>;
     /** Hand merging off to a VM (#442), the one offered first when none is named. */
     mergeManagerHandOff(vmKey?: string): Promise<HandOffResult>;
     /** Bring merging back from the VM: it finishes its step and stops its errands. */
