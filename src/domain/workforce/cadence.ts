@@ -4,9 +4,11 @@
  * without timers.
  *
  * A worker looks when it never looked, or its last look is at least its
- * cadence ago. A candidate is drafted only when no note for you already
- * carries its source at the same version, so a look that finds the same
- * thread again does not draft it twice.
+ * cadence ago. A candidate is drafted only when no note of the worker's,
+ * waiting or answered, already carries its source at the same version, so a
+ * look that finds the same thread again does not draft it twice, and one
+ * the user said no to, took over or dismissed stays answered until its
+ * source moves on.
  */
 import type {NewJob} from './catalogue';
 import type {Note, SourceRef} from './notes';
@@ -32,12 +34,9 @@ export function lookDue(lastLook: number | null, cadenceMs: number, now: number)
     return lastLook === null || now - lastLook >= cadenceMs;
 }
 
-/** Whether a note for you already carries this source at this version. */
-export function alreadyUp(source: SourceRef, notes: readonly Note[]): boolean {
+/** Whether one of these notes, in any state, already carries this source at this version. */
+export function alreadyHad(source: SourceRef, notes: readonly Note[]): boolean {
     return notes.some(
-        (note) =>
-            note.state === 'for-you' &&
-            note.source?.key === source.key &&
-            (note.source.version ?? null) === (source.version ?? null),
+        (note) => note.source?.key === source.key && (note.source.version ?? null) === (source.version ?? null),
     );
 }

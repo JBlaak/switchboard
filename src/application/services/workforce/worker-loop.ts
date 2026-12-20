@@ -3,7 +3,7 @@
  *
  * Each tick it walks the hired new jobs that have an adapter registered and
  * whose look is due (`JOB_CADENCE_MS`). A due worker looks once; for each
- * candidate not already up as a note at the same version it drafts at most
+ * candidate it never had a note for at the same version (waiting or answered) it drafts at most
  * `DRAFTS_PER_LOOK`, and every draft that comes back is put up on the board.
  * After the look the worker's stale notes drop themselves.
  *
@@ -19,7 +19,7 @@ import {
     DRAFTS_PER_LOOK,
     JOB_CADENCE_MS,
     WORKER_LOOP_TICK_MS,
-    alreadyUp,
+    alreadyHad,
     lookDue,
 } from '../../../domain/workforce/cadence';
 import {isNewJob} from '../../../domain/workforce/catalogue';
@@ -30,7 +30,7 @@ import type {WorkerJob} from '../../ports/worker-job';
 import type {WorkforceService} from './workforce-service';
 
 export interface WorkerLoopDeps {
-    workforce: Pick<WorkforceService, 'hired' | 'view' | 'putUp' | 'sweepStale'>;
+    workforce: Pick<WorkforceService, 'hired' | 'view' | 'history' | 'putUp' | 'sweepStale'>;
     jobs: {get(job: JobId): WorkerJob | null};
     breakNow: () => boolean;
     canLook: (worker: JobId) => Promise<boolean>;
@@ -91,8 +91,11 @@ export class WorkerLoop {
                 this.deps.log.info(`[workforce] ${worker} could not look: ${result.reason}`);
                 return;
             }
-            const up = this.deps.workforce.view().forYou;
-            const fresh = result.candidates.filter((candidate) => !alreadyUp(candidate.source, up));
+            const had = [
+                ...this.deps.workforce.view().forYou.filter((note) => note.worker === worker),
+                ...this.deps.workforce.history(worker),
+            ];
+            const fresh = result.candidates.filter((candidate) => !alreadyHad(candidate.source, had));
             for (const candidate of fresh.slice(0, DRAFTS_PER_LOOK)) {
                 if (this.deps.breakNow()) break;
                 const note = await job.draft(candidate);
