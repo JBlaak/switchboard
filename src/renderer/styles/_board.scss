@@ -160,6 +160,22 @@
     color: var(--sb-text-dim);
 }
 
+/* A Correspondent's reply, as it is sent. */
+.wb-note-reply {
+    margin: 0;
+    padding: 8px 12px;
+    border-left: 3px solid var(--sb-line);
+    border-radius: 4px;
+    background: var(--sb-bg-raised);
+    font-size: 13px;
+    line-height: 1.45;
+    color: var(--sb-text-strong);
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+    max-height: 180px;
+    overflow-y: auto;
+}
+
 .wb-actions {
     display: flex;
     flex-wrap: wrap;

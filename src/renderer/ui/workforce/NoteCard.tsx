@@ -10,11 +10,13 @@
  * - A memory tidy-up: only its memory change, answered by Keep, Edit or Only
  *   this once.
  *
- * A memory change on any note shows under it.
+ * A memory change on any note shows under it. A Correspondent's note shows
+ * the reply it sends.
  */
 import {useState} from 'react';
 import {noteActions, yesLabel} from '../../../domain/workforce/board';
 import {jobSpec} from '../../../domain/workforce/catalogue';
+import {asReplyDraft} from '../../../domain/workforce/correspondent';
 import {PatchFigure} from '../office/PatchFigure';
 import {MemoryDiffBlock} from './MemoryDiffBlock';
 import type {JSX} from 'react';
@@ -73,6 +75,7 @@ export function NoteCard({note, selected, box, busy, actions}: NoteCardProps): J
                 <h3 className="wb-note-title">{note.title}</h3>
             )}
             {note.detail && <p className="wb-note-detail">{note.detail}</p>}
+            {note.worker === 'correspondent' && <ReplyPreview draft={note.draft} />}
 
             {kind === 'prepared' && (
                 <div className="wb-actions">
@@ -149,6 +152,17 @@ export function NoteCard({note, selected, box, busy, actions}: NoteCardProps): J
                 <MemoryDiffBlock note={note} memoryDiff={note.memoryDiff} busy={busy} actions={actions} />
             )}
         </article>
+    );
+}
+
+/** The Correspondent's reply, word for word as Yes sends it (#576). */
+function ReplyPreview({draft}: {draft: unknown}): JSX.Element | null {
+    const reply = asReplyDraft(draft);
+    if (!reply) return null;
+    return (
+        <blockquote className="wb-note-reply" aria-label="Reply">
+            {reply.text}
+        </blockquote>
     );
 }
 

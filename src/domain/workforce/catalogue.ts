@@ -8,6 +8,7 @@
  * jobs (Reviewer, Correspondent, Secretary, Task runner) only work once hired
  * (`GLOSSARY.md`, Workforce).
  */
+import {CORRESPONDENT_READ_TOOLS, CORRESPONDENT_SEND_TOOLS} from './correspondent';
 
 /** The managers: hired exactly when their own switch is on (see `hire.ts`). */
 export type ManagerJob = 'bug' | 'issue' | 'merge' | 'schedule';
@@ -52,6 +53,12 @@ export interface JobSpec {
      * they do today and have none here.
      */
     readonly allowedTools: readonly string[];
+    /**
+     * The tools that send, post or reply for the user. Never part of a run's
+     * tools by default: only the run that sends an approved note gets one,
+     * the one it needs (`WorkerLookRequest.tools`).
+     */
+    readonly sendTools: readonly string[];
     /** Whether it works per repository, so its memory has a file per project (#571). */
     readonly hasProjects: boolean;
 }
@@ -70,6 +77,7 @@ const SPECS: Readonly<Record<JobId, JobSpec>> = {
         defaultShare: {kind: 'today'},
         never: ['Never marks an error fixed in Bugsnag without your yes'],
         allowedTools: [],
+        sendTools: [],
         hasProjects: true,
     },
     issue: {
@@ -80,6 +88,7 @@ const SPECS: Readonly<Record<JobId, JobSpec>> = {
         defaultShare: {kind: 'today'},
         never: ['Never closes or comments on an issue without your yes'],
         allowedTools: [],
+        sendTools: [],
         hasProjects: true,
     },
     merge: {
@@ -90,6 +99,7 @@ const SPECS: Readonly<Record<JobId, JobSpec>> = {
         defaultShare: {kind: 'no-limit'},
         never: ['Never lands a pull request you did not hand it', 'Never approves a pull request'],
         allowedTools: [],
+        sendTools: [],
         hasProjects: true,
     },
     schedule: {
@@ -100,6 +110,7 @@ const SPECS: Readonly<Record<JobId, JobSpec>> = {
         defaultShare: {kind: 'today'},
         never: ['Never runs a schedule you did not turn on'],
         allowedTools: [],
+        sendTools: [],
         hasProjects: true,
     },
     reviewer: {
@@ -110,6 +121,7 @@ const SPECS: Readonly<Record<JobId, JobSpec>> = {
         defaultShare: {kind: 'percent', percent: 5},
         never: ['Never approves a pull request', 'Never merges', 'Never comments without your yes'],
         allowedTools: READ_AND_TEST,
+        sendTools: [],
         hasProjects: true,
     },
     correspondent: {
@@ -118,8 +130,13 @@ const SPECS: Readonly<Record<JobId, JobSpec>> = {
         title: 'Correspondent',
         manager: false,
         defaultShare: {kind: 'percent', percent: 2},
-        never: ['Never sends, reacts, labels, archives or marks as read', 'Never starts a new thread'],
-        allowedTools: READ_ONLY,
+        never: [
+            'Never sends without your yes',
+            'Never reacts, labels, archives or marks as read',
+            'Never starts a new thread',
+        ],
+        allowedTools: [...READ_ONLY, ...CORRESPONDENT_READ_TOOLS],
+        sendTools: CORRESPONDENT_SEND_TOOLS,
         hasProjects: false,
     },
     secretary: {
@@ -130,6 +147,7 @@ const SPECS: Readonly<Record<JobId, JobSpec>> = {
         defaultShare: {kind: 'percent', percent: 2},
         never: ['Never creates, moves or deletes events', 'Never responds without your yes'],
         allowedTools: READ_ONLY,
+        sendTools: [],
         hasProjects: false,
     },
     runner: {
@@ -145,6 +163,7 @@ const SPECS: Readonly<Record<JobId, JobSpec>> = {
             'Never marks a pull request ready',
         ],
         allowedTools: READ_AND_TEST,
+        sendTools: [],
         hasProjects: true,
     },
 };
