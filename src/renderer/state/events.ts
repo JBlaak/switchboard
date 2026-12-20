@@ -12,6 +12,7 @@
  */
 import type {EVENT} from '../../ipc/channels';
 import type {CaptureTarget} from '../../domain/ask/model';
+import type {JobId} from '../../domain/workforce/catalogue';
 import type {SettingsCategory} from './settings-categories';
 import type {PendingQuestions, QuestionsSettled} from '../../domain/questions/question';
 import type {RemoteStatusPayload} from '../../domain/remote/remote-status';
@@ -376,6 +377,9 @@ export type LocalEvent =
     /** The workforce's board (#573): opened from the office's whiteboard or the sidebar line, closed back to the office. */
     | {type: 'boardOpened'}
     | {type: 'boardClosed'}
+    /** A worker's desk (#574): from the office or the board's Doing now; closed back to where it came from. */
+    | {type: 'deskOpened'; worker: JobId; from: 'office' | 'board'}
+    | {type: 'deskClosed'}
     // Asking Patch on the empty screen (#135); see `ask-slice`.
     /** The user typed in the box. */
     | {type: 'askTextChanged'; text: string}

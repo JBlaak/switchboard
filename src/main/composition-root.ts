@@ -97,6 +97,9 @@ import {WorkerLoop} from '../application/services/workforce/worker-loop';
 import {HeadlessRun} from '../application/services/headless-run';
 import type {WorkerLook} from '../application/ports/worker-look';
 import type {JobId} from '../domain/workforce/catalogue';
+import {jobSpec} from '../domain/workforce/catalogue';
+import {askedReply, askedWorker} from '../domain/workforce/desk';
+import type {QuickAskReply} from '../domain/ask/quick-ask';
 import {IssueManagerService} from '../application/services/issue-manager-service';
 import {MergeManagerService} from '../application/services/merge-manager-service';
 import {FixErrandService} from '../application/services/fix-errand-service';
@@ -1058,7 +1061,10 @@ export function buildContainer(): Container {
         log,
     });
     // Its own routing service (R1): never cancels the empty-screen box's request.
+    // "ask <worker> …" (#574), filled in once the workforce exists below.
+    let askWorker: ((text: string) => Promise<QuickAskReply | null>) | null = null;
     const quickAsk = new QuickAskService({
+        askWorker: (text) => askWorker?.(text) ?? Promise.resolve(null),
         router: new AskRouteService({cli: claudeCaller, timers, log, call: quickRouteCall(settings)}),
         projects,
         settings,
@@ -1778,6 +1784,15 @@ export function buildContainer(): Container {
     });
     workerMemory.start();
     memoryPrompt = (worker) => workerMemory.promptBlock(worker, null);
+    // Quick Ask's "ask Patricia …" talks to a hired worker as its desk does, once the office shows.
+    askWorker = async (text) => {
+        const view = workforce.view();
+        if (!view.officeShown) return null;
+        const asked = askedWorker(text, view.workers);
+        if (!asked) return null;
+        const result = await workerMemory.talk(asked.worker, asked.message);
+        return {kind: 'answered', text: askedReply(jobSpec(asked.worker).name, result)};
+    };
     // Workers' work errands (#569): errand sessions finished with finish_work.
     const workErrands = new WorkErrands({
         store: new SqliteWorkErrandStore(database.db),

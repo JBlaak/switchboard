@@ -40,6 +40,7 @@ import {NoteCard} from './NoteCard';
 import {MoonIcon} from './MoonIcon';
 import {MemoryDiffBlock} from './MemoryDiffBlock';
 import {backToWork, closeBoard, giveThemABreak, noteAnswers, openNoteSession} from './board-actions';
+import {openDesk} from './desk-actions';
 import type {JSX, KeyboardEvent} from 'react';
 import type {BreakState} from '../../../domain/workforce/break';
 import type {Note} from '../../../domain/workforce/notes';
@@ -334,17 +335,23 @@ function DoingNow({view}: {view: WorkforceView}): JSX.Element {
             <h2 className="wb-heading">Doing now</h2>
             <ul className="wb-rows">
                 {view.workers.map((worker) => (
-                    <li key={worker.job} className="wb-row">
-                        <PatchFigure
-                            kind={worker.job}
-                            size={30}
-                            shadow={false}
-                            sleep={view.break.on && worker.job !== 'merge'}
-                        />
-                        <span>
-                            <span className="wb-row-name">{worker.name}</span>
-                            <span className="wb-row-line">{worker.status}</span>
-                        </span>
+                    <li key={worker.job}>
+                        <button
+                            type="button"
+                            className="wb-row is-desk"
+                            aria-label={`${worker.name}'s desk: ${worker.status}`}
+                            onClick={() => openDesk(worker.job, 'board')}>
+                            <PatchFigure
+                                kind={worker.job}
+                                size={30}
+                                shadow={false}
+                                sleep={view.break.on && worker.job !== 'merge'}
+                            />
+                            <span>
+                                <span className="wb-row-name">{worker.name}</span>
+                                <span className="wb-row-line">{worker.status}</span>
+                            </span>
+                        </button>
                     </li>
                 ))}
             </ul>
