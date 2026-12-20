@@ -384,6 +384,12 @@ export interface SwitchboardApi {
     workforceTalk(worker: JobId, message: string, earlier: TalkTurn[]): Promise<TalkResult>;
     /** Let a new job go: its notes come off the board, its sessions archive, its memory stays. */
     workforceLetGo(worker: JobId): Promise<DeskActionResult>;
+    /** Hire a new job from Settings › Workforce with its three hiring answers (null or blank: skipped); they seed its memory. */
+    workforceHire(worker: JobId, answers: (string | null)[]): Promise<DeskActionResult>;
+    /** The workforce cap, percent of the week; null for none. */
+    workforceCap(): Promise<number | null>;
+    /** Set the workforce cap (1–100 percent of the week, or null for none). */
+    workforceSetCap(cap: number | null): Promise<DeskActionResult>;
     /** Hand merging off to a VM (#442), the one offered first when none is named. */
     mergeManagerHandOff(vmKey?: string): Promise<HandOffResult>;
     /** Bring merging back from the VM: it finishes its step and stops its errands. */

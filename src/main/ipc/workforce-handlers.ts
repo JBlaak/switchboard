@@ -3,10 +3,12 @@
  * starting or ending a break (#570), and a note's memory change and a
  * worker's memory files (#571), and a worker's desk (#574): its share, Look
  * now, talking to it and Let go.
- * Hiring has no handler yet: the hire buttons ship last (#579). Changes are
- * pushed by the service itself (`workforceChanged`).
+ * Settings › Workforce (#579) hires a new job with its hiring answers and
+ * sets the workforce cap. Changes are pushed by the service itself
+ * (`workforceChanged`).
  */
 import {INVOKE} from '../../ipc/channels';
+import {hireWorker} from '../../application/services/workforce/hiring';
 import {storedShares} from '../../domain/workforce/budget';
 import {isJobId, isNewJob, jobSpec} from '../../domain/workforce/catalogue';
 import type {Container} from '../composition-root';
@@ -68,6 +70,23 @@ export function registerWorkforceHandlers(ipc: IpcRegistrar, app: Container): vo
         app.workforce.letGo(job);
         return {ok: true};
     });
+    // Settings › Workforce (#579).
+    ipc.handle(INVOKE.workforceHire, (worker: unknown, answers: unknown): DeskActionResult =>
+        hireWorker({workforce: app.workforce, memory: app.workerMemory}, asJob(worker), asAnswers(answers)),
+    );
+    ipc.handle(INVOKE.workforceCap, () => app.workforceBudget.cap());
+    ipc.handle(INVOKE.workforceSetCap, (cap: unknown): DeskActionResult => {
+        if (cap !== null && (typeof cap !== 'number' || !Number.isFinite(cap) || cap <= 0 || cap > 100)) {
+            return {error: 'The cap is more than 0% and at most 100% of the week.'};
+        }
+        app.workforceBudget.setCap(cap === null ? null : Math.round(cap));
+        return {ok: true};
+    });
+}
+
+function asAnswers(value: unknown): (string | null)[] {
+    if (!Array.isArray(value)) return [];
+    return value.slice(0, 3).map((answer: unknown) => (typeof answer === 'string' ? answer : null));
 }
 
 function asShare(value: unknown): Share {

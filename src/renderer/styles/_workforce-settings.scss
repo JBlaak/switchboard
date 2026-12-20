@@ -1,0 +1,214 @@
+/* ========== SETTINGS › WORKFORCE (#579) ==========
+   The new jobs and the managers as rows inside the settings cards, the
+   workforce cap, and the hiring step under a row. Built from the settings
+   viewer's pieces (`settings-section`, `settings-field`, `settings-input`,
+   `pa-btn`); only what they lack is here. Weights stay at 600 or under, and
+   spacing on the 4px grid. */
+
+.wf-settings {
+    .pa-btn {
+        height: 28px;
+        padding: 0 12px;
+        font-weight: 600;
+        font-size: 12px;
+    }
+
+    .pa-btn.wf-primary {
+        background: var(--sb-text-strong);
+        box-shadow: none;
+        color: var(--sb-bg-base);
+
+        &:hover {
+            background: var(--sb-text-max);
+        }
+    }
+}
+
+.wf-cap {
+    gap: 12px;
+
+    input[type='range'] {
+        width: 180px;
+        accent-color: var(--sb-accent);
+    }
+}
+
+.wf-cap-value {
+    width: 40px;
+    font: 600 13px var(--sb-font-head);
+    color: var(--sb-text-strong);
+    text-align: right;
+    font-variant-numeric: tabular-nums;
+}
+
+.wf-rows {
+    list-style: none;
+    margin: 0;
+    padding: 0;
+}
+
+.wf-row {
+    padding: 12px 0;
+    border-top: 1px solid var(--sb-line);
+}
+
+.settings-section-title + .wf-rows > .wf-row:first-child,
+.settings-section-note + .wf-rows > .wf-row:first-child {
+    border-top: none;
+}
+
+.wf-row-main {
+    display: flex;
+    align-items: flex-start;
+    gap: 12px;
+}
+
+.wf-figure {
+    flex: none;
+    width: 56px;
+    margin: -8px 0 -4px;
+    opacity: 0.55;
+
+    .is-hired & {
+        opacity: 1;
+    }
+}
+
+.wf-row-text {
+    flex: 1;
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+}
+
+.wf-name {
+    font: 600 13px var(--sb-font-head);
+    color: var(--sb-text-strong);
+}
+
+.wf-title {
+    font-weight: 400;
+    color: var(--sb-text-muted);
+}
+
+.wf-does,
+.wf-switch {
+    font: 12.5px/1.45 var(--sb-font-body);
+    color: var(--sb-text);
+}
+
+.wf-switch {
+    color: var(--sb-text-muted);
+}
+
+.wf-facts {
+    display: grid;
+    grid-template-columns: 48px minmax(0, 1fr);
+    gap: 4px 8px;
+    margin: 4px 0 0;
+    font: 12px/1.45 var(--sb-font-body);
+    color: var(--sb-text-muted);
+
+    dt {
+        font-weight: 600;
+    }
+
+    dd {
+        margin: 0;
+    }
+}
+
+.wf-never {
+    list-style: none;
+    margin: 0;
+    padding: 0;
+}
+
+.wf-needs-warning {
+    align-self: flex-start;
+}
+
+.wf-share {
+    flex: none;
+    width: 144px;
+    padding-top: 4px;
+    font: 12px var(--sb-font-body);
+    color: var(--sb-text-muted);
+    text-align: right;
+}
+
+.wf-row-actions {
+    flex: none;
+    display: flex;
+    justify-content: flex-end;
+    min-width: 96px;
+}
+
+.wf-buttons {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+}
+
+.wf-hired {
+    font: 600 12px var(--sb-font-head);
+    color: var(--sb-accent);
+}
+
+.wf-let-go {
+    max-width: 280px;
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    font: 12px/1.45 var(--sb-font-body);
+    color: var(--sb-text);
+
+    p {
+        margin: 0;
+    }
+}
+
+/* The hiring step: under its row, lined up with the text column. */
+.wf-hire {
+    margin: 12px 0 4px 68px;
+    padding: 16px;
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+    border-radius: var(--sb-r-row);
+    background: var(--sb-mint);
+    box-shadow: inset 0 0 0 1px rgba(var(--sb-accent-rgb), 0.3);
+
+    p {
+        margin: 0;
+    }
+}
+
+.wf-hire-title {
+    font: 600 13px var(--sb-font-head);
+    color: var(--sb-text-strong);
+}
+
+.wf-hire-note,
+.wf-office-line {
+    font: 12.5px/1.45 var(--sb-font-body);
+    color: var(--sb-text);
+}
+
+.wf-office-line {
+    color: var(--sb-text-strong);
+}
+
+.wf-question {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    font: 600 12px var(--sb-font-head);
+    color: var(--sb-text-strong);
+
+    .wf-answer {
+        min-height: 52px;
+        font-weight: 400;
+    }
+}

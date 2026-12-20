@@ -40,6 +40,7 @@ import {PhoneAccessSection} from '../phone-access/PhoneAccessSection';
 import {VmsSection} from '../vms/VmsSection';
 import {BugManagerSection} from '../bug-manager/BugManagerSection';
 import {SavedPromptsSection} from './SavedPromptsSection';
+import {WorkforcePage} from './WorkforcePage';
 import {SettingsNav, SettingsPage} from './SettingsNav';
 import type {JSX} from 'react';
 import type {SettingsPanel} from '../../state/settings-slice';
@@ -598,6 +599,9 @@ export function SettingsForm({panel}: {panel: SettingsPanel}): JSX.Element {
                     <PhoneAccessSection />
 
                     <VmsSection />
+                </SettingsPage>
+                <SettingsPage id="workforce" shown={category}>
+                    <WorkforcePage tasksUrlSet={!!resolveBlaakTasksUrl(current)} />
                 </SettingsPage>
                 <SettingsPage id="about" shown={category}>
                     <div className="settings-section">
