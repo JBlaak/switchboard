@@ -108,7 +108,8 @@ import type {TryAgainResult} from '../application/services/fix-errand-service';
 import type {GitHubWrite} from '../application/ports/github-cli';
 import type {BugDetail, FixPreparation} from '../application/services/bug-fix-service';
 import type {BreakState} from '../domain/workforce/break';
-import type {JobId} from '../domain/workforce/catalogue';
+import type {JobId, Share} from '../domain/workforce/catalogue';
+import type {DeskActionResult, TalkResult, TalkTurn} from '../domain/workforce/desk';
 import type {MemoryFile, MemoryWriteResult} from '../domain/workforce/memory';
 import type {Note, NoteResult} from '../domain/workforce/notes';
 import type {WorkforceView} from '../domain/workforce/view';
@@ -375,6 +376,14 @@ export interface SwitchboardApi {
     workforceMemoryFiles(worker: JobId): Promise<MemoryFile[]>;
     /** Write one of a worker's memory files as the user edited it on the desk. */
     workforceMemoryWrite(worker: JobId, file: string, text: string): Promise<MemoryWriteResult>;
+    /** Set a worker's share of the week from its desk (#574); main pushes the new view. */
+    workforceSetShare(worker: JobId, share: Share): Promise<DeskActionResult>;
+    /** A new job's "Look now" on its desk: a look whatever its cadence; nothing on a break or past its share. */
+    workforceLookNow(worker: JobId): Promise<DeskActionResult>;
+    /** Talk to a worker at its desk: its answer, and the memory note an instruction became. */
+    workforceTalk(worker: JobId, message: string, earlier: TalkTurn[]): Promise<TalkResult>;
+    /** Let a new job go: its notes come off the board, its sessions archive, its memory stays. */
+    workforceLetGo(worker: JobId): Promise<DeskActionResult>;
     /** Hand merging off to a VM (#442), the one offered first when none is named. */
     mergeManagerHandOff(vmKey?: string): Promise<HandOffResult>;
     /** Bring merging back from the VM: it finishes its step and stops its errands. */

@@ -3,7 +3,8 @@
  * session's work page, a project, the app settings, the Tasks page (#249),
  * the Issue manager page (#415), the Bug manager page (#414), the Merge
  * manager page (#439), the Schedule manager's overview or one schedule's
- * page, the workforce's board (#573), or the empty screen.
+ * page, the workforce's board (#573), a worker's desk (#574), or the empty
+ * screen.
  *
  * It is the one answer to "what is on screen", which is what the sidebar
  * highlight is derived from (`highlightedSession`). The active session id
@@ -17,6 +18,7 @@
  */
 import type {RendererEvent} from './events';
 import {isPullRequestPageId} from '../../domain/session-work/pull-request-link';
+import type {JobId} from '../../domain/workforce/catalogue';
 
 /** What a project route shows: its page (#173), one of its plans (#128), its settings (#176), or its Ship status. */
 export type ProjectView =
@@ -42,6 +44,8 @@ export type MainAreaRoute =
     | {readonly kind: 'scheduleManager'; readonly key: string | null}
     /** The workforce's board (#573), zoomed in from the office's whiteboard or the sidebar Workforce line. */
     | {readonly kind: 'board'}
+    /** A worker's desk (#574), opened from the office or the board's Doing now; Esc goes back there. */
+    | {readonly kind: 'desk'; readonly worker: JobId; readonly from: 'office' | 'board'}
     | {readonly kind: 'empty'};
 
 export interface MainAreaState {
@@ -134,6 +138,15 @@ export function mainAreaReducer(state: MainAreaState, event: RendererEvent, retu
         // Esc or Back to the office: the board always goes back to the office, the empty screen.
         case 'boardClosed':
             return state.route.kind === 'board' ? routed(state, EMPTY) : state;
+
+        // A desk in the office, or a row of the board's Doing now (#574).
+        case 'deskOpened':
+            return routed(state, {kind: 'desk', worker: event.worker, from: event.from});
+
+        // Esc or Back on a desk: back to the board or the office it was opened from.
+        case 'deskClosed':
+            if (state.route.kind !== 'desk') return state;
+            return routed(state, state.route.from === 'board' ? {kind: 'board'} : EMPTY);
 
         case 'blaakTasksSwitched':
             return !event.on && state.route.kind === 'tasks' ? routed(state, back(returnTo)) : state;

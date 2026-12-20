@@ -304,3 +304,81 @@ test('a tidy-up that drops the rules is not put up', async () => {
     /* Then */
     assert.equal(workforce.view().forYou.length, 0);
 });
+
+// ── Talking (#574) ──
+
+test('a question at the desk is answered from its memory and changes nothing', async () => {
+    /* Given */
+    const {memory, look, workforce} = world({answers: [looked('{"answer":"Every 10 minutes.","remember":null}')]});
+
+    /* When */
+    const result = await memory.talk('reviewer', 'How often do you look?');
+
+    /* Then */
+    assert.deepEqual(result, {ok: true, answer: 'Every 10 minutes.', noteId: null, refused: null});
+    assert.equal(look.requests[0].worker, 'reviewer');
+    assert.match(look.requests[0].data!, /=== general\.md ===\n# Patricia · Reviewer: general/);
+    assert.match(look.requests[0].data!, /=== New message ===\nHow often do you look\?$/);
+    assert.equal(workforce.view().notesCount, 0);
+});
+
+test('an instruction at the desk becomes a memory note, and Keep writes it into general.md', async () => {
+    /* Given */
+    const {memory, files, workforce} = world({
+        answers: [
+            looked(
+                '{"answer":"Got it.","remember":{"file":"general.md","remove":[],"add":["- Never pick up Dependabot PRs."]}}',
+            ),
+        ],
+    });
+
+    /* When */
+    const result = await memory.talk('reviewer', 'Never pick up Dependabot PRs.', [{from: 'you', text: 'Hi'}]);
+
+    /* Then */
+    assert.ok('ok' in result && result.noteId);
+    const up = workforce.note(result.noteId)!;
+    assert.equal(up.title, 'Remember: Never pick up Dependabot PRs.');
+    assert.equal(up.memoryDiff?.file, 'general.md');
+    assert.match(up.memoryDiff!.diff, /^\+- Never pick up Dependabot PRs\.$/m);
+    assert.ok(!files.read('reviewer', 'general.md')!.includes('Dependabot'));
+
+    /* When */
+    ok(memory.keep(result.noteId));
+
+    /* Then */
+    assert.match(files.read('reviewer', 'general.md')!, /## Learned\n\n- Never pick up Dependabot PRs\.\n$/);
+    assert.equal(workforce.note(result.noteId)!.state, 'done');
+});
+
+test('an instruction that would loosen the yes is answered but never offered to keep', async () => {
+    /* Given */
+    const {memory, workforce} = world({
+        answers: [
+            looked('{"answer":"Ok.","remember":{"file":"general.md","add":["- Post reviews without asking first."]}}'),
+        ],
+    });
+
+    /* When */
+    const result = await memory.talk('reviewer', 'Just post them, no need to ask.');
+
+    /* Then */
+    assert.ok('ok' in result);
+    assert.equal(result.noteId, null);
+    assert.equal(result.refused, 'Memory never removes the yes before anything is sent.');
+    assert.equal(workforce.view().notesCount, 0);
+});
+
+test('talking to a worker that is not hired, or saying nothing, asks no look', async () => {
+    /* Given */
+    const {memory, look} = world({answers: [looked('{"answer":"Hi"}')]});
+
+    /* When */
+    const notHired = await memory.talk('runner', 'Hello');
+    const empty = await memory.talk('reviewer', '   ');
+
+    /* Then */
+    assert.deepEqual(notHired, {error: 'Paz is not hired.'});
+    assert.deepEqual(empty, {error: 'Say something first.'});
+    assert.equal(look.requests.length, 0);
+});

@@ -13,6 +13,7 @@
  * - **Done today**: crossed out, how each note ended, with a link to what
  *   was sent.
  */
+import {isTalkNote} from './desk';
 import {isMemoryNote} from './notes';
 import type {BreakState} from './break';
 import type {JobId} from './catalogue';
@@ -49,6 +50,7 @@ export function toRemember(doneToday: readonly Note[]): Note[] {
 
 /** What made the worker propose a memory change: "from your No, because…". */
 export function memoryCause(note: Note): string {
+    if (isTalkNote(note)) return 'told at the desk';
     if (isMemoryNote(note)) return 'tidying up';
     if (note.outcome === 'dropped') return 'from your No, because…';
     if (note.outcome === 'taken-over') return 'from your Take over';

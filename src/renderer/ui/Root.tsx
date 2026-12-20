@@ -37,6 +37,7 @@ import {QueueFailurePanel} from './queue-elsewhere/QueueFailurePanel';
 import {ErrandShelf} from './session-list/ErrandShelf';
 import {LandingShelf} from './session-list/LandingShelf';
 import {BoardPage} from './workforce/BoardPage';
+import {DeskPage} from './workforce/DeskPage';
 import {WorkforceLine} from './workforce/WorkforceLine';
 import {ErrandStrip} from './terminal/ErrandStrip';
 import type {JSX} from 'react';
@@ -75,6 +76,9 @@ export function Root(): JSX.Element | null {
             </Portal>
             <Portal target="board-page">
                 <BoardPage />
+            </Portal>
+            <Portal target="desk-page">
+                <DeskPage />
             </Portal>
             <Portal target="sidebar-footer">
                 <Footer />

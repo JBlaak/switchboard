@@ -7,9 +7,8 @@ import {EmptyScreenFamily} from '../patch/EmptyScreenFamily';
 import {EmptyScreenPatch} from '../patch/EmptyScreenPatch';
 import {EmptyScreenManagers} from '../patch/EmptyScreenManagers';
 import {openRow} from '../session-list/actions';
-import {openManagerPage, openMergeManagerPage} from '../inbox/actions';
-import {openScheduleManager} from '../schedule-manager/actions';
 import {openBoard} from '../workforce/board-actions';
+import {openDesk} from '../workforce/desk-actions';
 import {Office} from './Office';
 import {useOfficeSource} from './office-source';
 import type {JSX, RefObject} from 'react';
@@ -68,12 +67,10 @@ function EmptyScreenOffice({model, waterAfterMs}: {model: OfficeModel; waterAfte
     const seen = useSeen(anchor);
     const reducedMotion = useReducedMotion();
 
-    /** A manager's desk is its page; the new jobs' desk pages come later (#567). */
-    const openDesk = (workerId: string): void => {
+    /** Every worker's desk page (#574); a manager's links to its own page. */
+    const openWorkerDesk = (workerId: string): void => {
         const job = model.workers.find((worker) => worker.id === workerId)?.job;
-        if (job === 'bug' || job === 'issue') openManagerPage(job);
-        else if (job === 'merge') openMergeManagerPage();
-        else if (job === 'schedule') openScheduleManager();
+        if (job) openDesk(job, 'office');
     };
 
     return (
@@ -83,7 +80,7 @@ function EmptyScreenOffice({model, waterAfterMs}: {model: OfficeModel; waterAfte
                 still={!seen}
                 reducedMotion={reducedMotion}
                 waterAfterMs={waterAfterMs}
-                onOpenDesk={openDesk}
+                onOpenDesk={openWorkerDesk}
                 onOpenBoard={openBoard}
                 onOpenSession={(sessionId) => openRow(sessionId, sessionId)}
             />

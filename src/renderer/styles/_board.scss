@@ -479,3 +479,26 @@
     font-variant-numeric: tabular-nums;
     text-align: center;
 }
+
+/* Doing now's rows open the worker's desk (#574). */
+.wb-row.is-desk {
+    width: 100%;
+    margin: -4px -8px;
+    padding: 4px 8px;
+    border: none;
+    border-radius: 8px;
+    background: none;
+    font: inherit;
+    text-align: left;
+    color: inherit;
+    cursor: pointer;
+    box-sizing: content-box;
+
+    &:hover {
+        background: rgba(var(--sb-overlay-rgb), 0.06);
+    }
+    &:focus-visible {
+        outline: none;
+        box-shadow: inset 0 0 0 1.5px var(--sb-accent);
+    }
+}
