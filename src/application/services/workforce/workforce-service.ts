@@ -44,7 +44,7 @@ import {workforceView} from '../../../domain/workforce/view';
 import type {JobId, NewJob} from '../../../domain/workforce/catalogue';
 import type {ManagerSwitches} from '../../../domain/workforce/hire';
 import type {Note, NoteInput, NoteResult} from '../../../domain/workforce/notes';
-import type {WorkforceView} from '../../../domain/workforce/view';
+import type {WorkerWeekView, WorkforceView} from '../../../domain/workforce/view';
 import type {Clock} from '../../ports/clock';
 import type {IdGenerator} from '../../ports/ids';
 import type {Logger} from '../../ports/logger';
@@ -74,6 +74,8 @@ export interface WorkforceServiceDeps {
     clock: Clock;
     ids: IdGenerator;
     log: Logger;
+    /** Each worker's week from the budget (#569); absent, every worker shows its default share and no use. */
+    weekOf?: (job: JobId) => WorkerWeekView;
 }
 
 export class WorkforceService {
@@ -106,7 +108,7 @@ export class WorkforceService {
     public view(): WorkforceView {
         const now = this.deps.clock.now();
         this.forgetBefore(startOfDay(now));
-        return workforceView(this.hired(), [...this.notes.values()], [...this.sessions.keys()], now);
+        return workforceView(this.hired(), [...this.notes.values()], [...this.sessions.keys()], now, this.weekOf);
     }
 
     public note(id: string): Note | null {
@@ -137,6 +139,11 @@ export class WorkforceService {
 
     /** A manager's switch may have moved: push if who is hired changed. */
     public managersChanged(): void {
+        this.push();
+    }
+
+    /** A worker's week may have moved (a step's cost, a share): push if what the desks show changed. */
+    public weeksChanged(): void {
         this.push();
     }
 
@@ -277,6 +284,18 @@ export class WorkforceService {
     }
 
     // ── Inside ──
+
+    /** The budget's view of a worker's week, or the default when it cannot be read. */
+    private readonly weekOf = (job: JobId): WorkerWeekView => {
+        if (!this.deps.weekOf)
+            return {share: jobSpec(job).defaultShare, used: null, outOfShare: null, outOfShareUntil: null};
+        try {
+            return this.deps.weekOf(job);
+        } catch (err) {
+            this.deps.log.warn(`[workforce] could not read ${job}'s week:`, (err as Error).message);
+            return {share: jobSpec(job).defaultShare, used: null, outOfShare: null, outOfShareUntil: null};
+        }
+    };
 
     private apply(id: string, step: (note: Note) => NoteResult, after?: (note: Note) => void): NoteResult {
         const note = this.notes.get(id);

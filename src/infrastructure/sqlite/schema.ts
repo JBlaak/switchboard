@@ -233,6 +233,30 @@ const TABLES = [
     worker TEXT NOT NULL,
     tagged_at INTEGER NOT NULL
   )`,
+    // The workforce's ledger (#569): one row per step a worker ran, with its
+    // list-price cost in dollars. Times epoch ms; the week columns are the
+    // all-models week in percent before and after, quiet 0 or 1.
+    `CREATE TABLE IF NOT EXISTS worker_ledger (
+    id TEXT PRIMARY KEY,
+    worker TEXT NOT NULL,
+    step TEXT NOT NULL,
+    model TEXT,
+    cost_usd REAL NOT NULL,
+    started_at INTEGER NOT NULL,
+    ended_at INTEGER NOT NULL,
+    session_id TEXT,
+    week_before REAL,
+    week_after REAL,
+    quiet INTEGER NOT NULL DEFAULT 0
+  )`,
+    // The workforce's work errands (#569): kept as JSON, whole, like a fix
+    // errand, so finish_work still finds its errand after a restart.
+    `CREATE TABLE IF NOT EXISTS worker_errands (
+    id TEXT PRIMARY KEY,
+    worker TEXT NOT NULL,
+    errand TEXT NOT NULL,
+    started_at INTEGER NOT NULL
+  )`,
 ];
 
 const INDEXES = [
@@ -241,6 +265,7 @@ const INDEXES = [
     'CREATE INDEX IF NOT EXISTS idx_schedule_runs_status ON schedule_runs(status)',
     'CREATE INDEX IF NOT EXISTS idx_worker_notes_state ON worker_notes(state, answered_at)',
     'CREATE INDEX IF NOT EXISTS idx_worker_notes_worker ON worker_notes(worker, created_at)',
+    'CREATE INDEX IF NOT EXISTS idx_worker_ledger_ended ON worker_ledger(ended_at)',
     'CREATE INDEX IF NOT EXISTS idx_session_cache_folder ON session_cache(folder)',
     'CREATE INDEX IF NOT EXISTS idx_session_cache_slug ON session_cache(slug)',
     'CREATE INDEX IF NOT EXISTS idx_search_map_type_id ON search_map(type, id)',

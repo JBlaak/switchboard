@@ -7,10 +7,12 @@
  * Nothing in the renderer shows any of it until `officeShown`; with no new
  * job hired the app looks exactly as before.
  */
+import {outOfShareLabel} from './budget';
 import {jobSpec} from './catalogue';
 import {officeShown} from './hire';
 import {doneToday, notesForYou} from './notes';
-import type {JobId} from './catalogue';
+import type {JobId, Share} from './catalogue';
+import type {WeekUse} from './ledger';
 import type {Note} from './notes';
 
 export interface WorkerView {
@@ -18,8 +20,28 @@ export interface WorkerView {
     readonly name: string;
     readonly title: string;
     readonly manager: boolean;
-    /** One line for its desk and the office: "2 notes for you", "Redrafting a note", "Nothing for you". */
+    /**
+     * One line for its desk and the office: "2 notes for you", "Redrafting a
+     * note", "Nothing for you"; "Out of share till Mon" when its share or the
+     * workforce cap stops it (#569).
+     */
     readonly status: string;
+    /** Its share of the week (#569). */
+    readonly share: Share;
+    /** Its spend this week: ≈ percent once the rate is learned, dollars "≈ learning" until then; null unknown. */
+    readonly used: WeekUse | null;
+    /** Why it may not start a model step now, or null. */
+    readonly outOfShare: 'share' | 'cap' | null;
+    /** Till when it is out of share, when known (the week's reset). */
+    readonly outOfShareUntil: number | null;
+}
+
+/** A worker's week as the budget sees it (#569); the view's default when there is no budget. */
+export interface WorkerWeekView {
+    readonly share: Share;
+    readonly used: WeekUse | null;
+    readonly outOfShare: 'share' | 'cap' | null;
+    readonly outOfShareUntil: number | null;
 }
 
 export interface WorkforceView {
@@ -57,18 +79,29 @@ export function workforceView(
     notes: readonly Note[],
     workerSessions: readonly string[],
     now: number,
+    weekOf?: (job: JobId) => WorkerWeekView,
 ): WorkforceView {
     const onBoard = notes.filter((note) => hired.includes(note.worker));
     const forYou = notesForYou(onBoard);
     return {
         workers: hired.map((job) => {
             const spec = jobSpec(job);
+            const week: WorkerWeekView = weekOf?.(job) ?? {
+                share: spec.defaultShare,
+                used: null,
+                outOfShare: null,
+                outOfShareUntil: null,
+            };
+            const mine = forYou.filter((note) => note.worker === job);
             return {
                 job,
                 name: spec.name,
                 title: spec.title,
                 manager: spec.manager,
-                status: workerStatus(forYou.filter((note) => note.worker === job)),
+                // Notes for you come first; a stopped worker with none says why it is idle.
+                status:
+                    week.outOfShare && mine.length === 0 ? outOfShareLabel(week.outOfShareUntil) : workerStatus(mine),
+                ...week,
             };
         }),
         forYou,

@@ -26,7 +26,8 @@ import {SCHEDULE_CREATOR_TEMPLATE} from '../../domain/schedule/creator-template'
 import type {RunTrigger, ScheduleActionResult, ScheduleRun, ScheduleRunsOn} from '../../domain/schedule/manager';
 import {catchUpReason, missedDecision, missedReason} from '../../domain/schedule/missed';
 import type {CatchUpCause} from '../../domain/schedule/missed';
-import {runOutcome} from '../../domain/schedule/outcome';
+import {parseCliCost, runOutcome} from '../../domain/schedule/outcome';
+import type {CliCost} from '../../domain/schedule/outcome';
 import {
     buildScheduleArgs,
     isScheduleFileName,
@@ -36,8 +37,8 @@ import {
     scheduleWorktree,
 } from '../../domain/schedule/schedule';
 import type {Schedule} from '../../domain/schedule/schedule';
-import type {CommandEnding, CommandRunner, RunningCommand, UsageService} from '../ports/claude-cli';
-import type {Clock, TimerHandle, Timers} from '../ports/clock';
+import type {CommandRunner, UsageService} from '../ports/claude-cli';
+import type {Clock, Timers} from '../ports/clock';
 import type {FileSystem} from '../ports/file-system';
 import type {GitWorkspace, GitWorktrees} from '../ports/git-workspace';
 import type {IdGenerator} from '../ports/ids';
@@ -45,15 +46,16 @@ import type {Logger} from '../ports/logger';
 import type {ScheduleRunStore} from '../ports/schedule-runs';
 import type {SessionRepository} from '../ports/session-repository';
 import type {TranscriptStore} from '../ports/transcript-store';
+import {HeadlessRun, KILL_GRACE_MS} from './headless-run';
+import type {HeadlessEnding, HeadlessHandle} from './headless-run';
 import type {ScheduleEngine, ScheduleEntry} from './schedule-engine';
 import {MemoryScheduleRunStore} from './support/memory-schedule-runs';
 
 /** The cron loop's resolution. */
-/** The cron loop's resolution. */
 const TICK_MS = 60 * 1000;
 
-/** How long a run's time limit waits after SIGTERM before it sends SIGKILL. */
-export const KILL_GRACE_MS = 10_000;
+/** How long a run's time limit waits after SIGTERM before it sends SIGKILL (the runner's, #569). */
+export {KILL_GRACE_MS};
 
 /**
  * How long a reading of the week's usage is reused. The endpoint is rate
@@ -115,6 +117,34 @@ export interface ScheduleServiceDeps {
         Pick<GitWorktrees, 'fetchBranch' | 'addWorktree'>;
     /** The VM a project's schedules run on instead, when `runsHere` says they don't run here. */
     vmHostOf?: (projectPath: string) => string | null;
+    /**
+     * The headless runner (#569), shared with the workers so their runs know
+     * of each other. Absent, one of its own over `runner`.
+     */
+    headless?: HeadlessRun;
+    /**
+     * Pa's share (#569). While `applies()` is false (Pa's share not yet
+     * migrated), each file's own week cap is the gate, as it always was.
+     * Once it is, the share and the workforce cap gate scheduled runs
+     * instead: `check()` answers why one must not start, or null.
+     */
+    budgetGate?: {applies(): boolean; check(): Promise<string | null>};
+    /** Told of every run that started a process, as it ends, for the workforce ledger (#569). */
+    onRunEnded?: (run: ScheduleRunCost) => void;
+}
+
+/** What a run cost, for the ledger. */
+export interface ScheduleRunCost {
+    readonly runId: string;
+    readonly scheduleKey: string;
+    readonly sessionId: string | null;
+    readonly model: string | null;
+    readonly cost: CliCost | null;
+    readonly startedAt: number;
+    readonly endedAt: number;
+    readonly weekBefore: number | null;
+    readonly weekAfter: number | null;
+    readonly quiet: boolean;
 }
 
 /** One project to look for schedules in, and the transcript folder its runs are seeded in. */
@@ -126,10 +156,7 @@ interface ScanTarget {
 /** A run going now: what stops it. */
 interface LiveRun {
     runId: string;
-    command: RunningCommand | null;
-    limitTimer: TimerHandle | null;
-    killTimer: TimerHandle | null;
-    limitHit: boolean;
+    handle: HeadlessHandle | null;
 }
 
 export class ScheduleService implements ScheduleEngine {
@@ -142,10 +169,22 @@ export class ScheduleService implements ScheduleEngine {
     private readonly skipping = new Set<string>();
     private readonly listeners = new Set<() => void>();
     private weekReading: {at: number; value: Promise<number | null>} | null = null;
+    private readonly headless: HeadlessRun;
 
     constructor(private readonly deps: ScheduleServiceDeps) {
         this.runs = deps.runs ?? new MemoryScheduleRunStore();
         this.turnOnFirst = deps.runs !== undefined;
+        this.headless =
+            deps.headless ??
+            new HeadlessRun({
+                runner: deps.runner,
+                timers: deps.timers,
+                clock: deps.clock,
+                log: deps.log,
+                ids: deps.ids,
+                transcripts: deps.transcripts,
+                git: deps.git,
+            });
     }
 
     /**
@@ -317,7 +356,7 @@ export class ScheduleService implements ScheduleEngine {
             return;
         }
 
-        const live: LiveRun = {runId: blank.id, command: null, limitTimer: null, killTimer: null, limitHit: false};
+        const live: LiveRun = {runId: blank.id, handle: null};
         this.live.set(key, live);
         this.record({...blank, status: 'running', startedAt: now, reason});
         this.execute(schedule, live, scheduled).catch((err: Error) =>
@@ -327,12 +366,19 @@ export class ScheduleService implements ScheduleEngine {
 
     /** The week check, the worktree, the seeded session and the process, in that order. */
     private async execute(schedule: Schedule, live: LiveRun, scheduled: boolean): Promise<void> {
-        const {clock, ids, transcripts, runner, timers, log} = this.deps;
+        const {clock, ids, log, budgetGate} = this.deps;
         const key = schedule.filePath;
 
         const weekBefore = await this.week();
         // A run asked for by hand goes ahead whatever the week: the user is there to judge it.
-        if (scheduled && schedule.weekCap !== null && weekBefore !== null && weekBefore > schedule.weekCap) {
+        if (scheduled && budgetGate?.applies()) {
+            // Pa's share and the workforce cap took over from the file's own week cap (#569).
+            const reason = await budgetGate.check();
+            if (reason !== null) {
+                this.finish(key, live, {status: 'skipped', startedAt: null, endedAt: clock.now(), reason, weekBefore});
+                return;
+            }
+        } else if (scheduled && schedule.weekCap !== null && weekBefore !== null && weekBefore > schedule.weekCap) {
             const reason = `the week was at ${Math.round(weekBefore)}%, past its ${schedule.weekCap}% cap`;
             this.finish(key, live, {status: 'skipped', startedAt: null, endedAt: clock.now(), reason, weekBefore});
             return;
@@ -342,7 +388,10 @@ export class ScheduleService implements ScheduleEngine {
         let folder = schedule.folder;
         let worktree: string | null = null;
         if (schedule.worktree) {
-            const made = await this.makeWorktree(schedule);
+            const made = await this.headless.makeWorktree(
+                schedule.projectPath,
+                scheduleWorktree(schedule.projectPath, schedule.slug, clock.now()),
+            );
             if ('error' in made) {
                 this.finish(key, live, {status: 'failed', reason: made.error, endedAt: clock.now(), weekBefore});
                 return;
@@ -357,41 +406,26 @@ export class ScheduleService implements ScheduleEngine {
         const sessionId = ids.newId();
         // Before the seed: a file with a value the CLI must not be handed fails here, leaving nothing behind.
         const args = buildScheduleArgs(sessionId, schedule, this.deps.sessionPrompt?.());
-        transcripts.seedSession(folder, sessionId, [
-            {
-                type: 'user',
-                parentUuid: null,
-                uuid: ids.newId(),
-                sessionId,
-                cwd,
-                slug: schedule.slug,
-                timestamp: new Date(clock.now()).toISOString(),
-                message: {role: 'user', content: 'Scheduled Task: ' + schedule.prompt},
-            },
-        ]);
+        this.headless.seed(folder, sessionId, {cwd, slug: schedule.slug, text: 'Scheduled Task: ' + schedule.prompt});
         this.change(live.runId, {sessionId, worktree, weekBefore});
 
-        live.command = runner.run(args, cwd, schedule.name, (ending) => {
-            this.ended(schedule, live, ending).catch((err: Error) =>
-                log.error(`[schedule] could not record how ${schedule.name} ended:`, err.message),
-            );
+        live.handle = this.headless.start({
+            args,
+            cwd,
+            name: schedule.name,
+            limitMinutes: schedule.limitMinutes,
+            onEnd: (ending) => {
+                this.ended(schedule, live, ending).catch((err: Error) =>
+                    log.error(`[schedule] could not record how ${schedule.name} ended:`, err.message),
+                );
+            },
         });
-        if (schedule.limitMinutes !== null && this.live.get(key) === live) {
-            live.limitTimer = timers.setTimeout(() => {
-                log.warn(`[schedule] ${schedule.name} reached its ${schedule.limitMinutes} min limit; stopping it`);
-                live.limitHit = true;
-                live.command?.kill('SIGTERM');
-                live.killTimer = timers.setTimeout(() => live.command?.kill('SIGKILL'), KILL_GRACE_MS);
-            }, schedule.limitMinutes * 60_000);
-        }
     }
 
     /** The process ended: read the week again, and record how it went. */
-    private async ended(schedule: Schedule, live: LiveRun, ending: CommandEnding): Promise<void> {
-        const {clock, timers} = this.deps;
-        timers.clearTimeout(live.limitTimer);
-        timers.clearTimeout(live.killTimer);
-        const outcome = runOutcome({...ending, limitHit: live.limitHit, limitMinutes: schedule.limitMinutes});
+    private async ended(schedule: Schedule, live: LiveRun, ending: HeadlessEnding): Promise<void> {
+        const {clock} = this.deps;
+        const outcome = runOutcome({...ending, limitMinutes: schedule.limitMinutes});
         const weekAfter = await this.week();
         const run = this.runs.get(live.runId);
         this.finish(schedule.filePath, live, {
@@ -404,37 +438,43 @@ export class ScheduleService implements ScheduleEngine {
             weekAfter,
             ...(outcome.sessionId ? {sessionId: outcome.sessionId} : {}),
         });
-        const sessionId = this.runs.get(live.runId)?.sessionId;
+        const sessionId = this.runs.get(live.runId)?.sessionId ?? null;
+        this.costed(schedule, live.runId, sessionId, ending, run?.weekBefore ?? null, weekAfter);
         if (outcome.status === 'done' && outcome.seen && sessionId) this.deps.archive?.(sessionId);
+    }
+
+    /** Tell the ledger what the run cost; a listener's failure is only logged. */
+    private costed(
+        schedule: Schedule,
+        runId: string,
+        sessionId: string | null,
+        ending: HeadlessEnding,
+        weekBefore: number | null,
+        weekAfter: number | null,
+    ): void {
+        const {onRunEnded, log} = this.deps;
+        if (!onRunEnded) return;
+        try {
+            onRunEnded({
+                runId,
+                scheduleKey: schedule.filePath,
+                sessionId,
+                model: schedule.cli.model || null,
+                cost: parseCliCost(ending.stdout),
+                startedAt: ending.startedAt,
+                endedAt: ending.endedAt,
+                weekBefore,
+                weekAfter,
+                quiet: ending.quiet,
+            });
+        } catch (err) {
+            log.error('[schedule] could not record what a run cost:', (err as Error).message);
+        }
     }
 
     private finish(key: string, live: LiveRun, change: Partial<Omit<ScheduleRun, 'id' | 'scheduleKey'>>): void {
         if (this.live.get(key) === live) this.live.delete(key);
         this.change(live.runId, change);
-    }
-
-    /**
-     * A fresh worktree off the default branch for one run; `path: null` when
-     * the project is not in a git repository, so the run works in it as before.
-     */
-    private async makeWorktree(schedule: Schedule): Promise<{path: string | null} | {error: string}> {
-        const {git, clock} = this.deps;
-        if (!git) return {path: null};
-        const root = schedule.projectPath;
-        if (!(await git.worktreeRoot(root))) return {path: null};
-
-        const {path, branch} = scheduleWorktree(root, schedule.slug, clock.now());
-        const defaultBranch = await git.defaultBranch(root);
-        // A failed fetch still leaves the last one fetched to start from.
-        await git.fetchBranch(root, defaultBranch);
-        let start: string | null = null;
-        if (await git.commitSha(root, 'origin/' + defaultBranch)) start = 'origin/' + defaultBranch;
-        else if (await git.commitSha(root, defaultBranch)) start = defaultBranch;
-        if (!start) return {error: `its worktree could not be made: no ${defaultBranch} branch to start from`};
-
-        const added = await git.addWorktree(root, path, branch, start);
-        if (!added.ok) return {error: `its worktree could not be made: ${added.reason}`};
-        return {path};
     }
 
     /**
