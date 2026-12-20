@@ -18,9 +18,7 @@ import {ProjectPage} from './project-page/ProjectPage';
 import {TasksPage} from './tasks-page/TasksPage';
 import {IssueManagerPage} from './issue-manager/IssueManagerPage';
 import {BugManagerPage} from './bug-manager/BugManagerPage';
-import {EmptyScreenFamily} from './patch/EmptyScreenFamily';
-import {EmptyScreenPatch} from './patch/EmptyScreenPatch';
-import {EmptyScreenManagers} from './patch/EmptyScreenManagers';
+import {EmptyScreen} from './office/EmptyScreen';
 import {Questions} from './questions/Questions';
 import {ReadingPage} from './reading-page/ReadingPage';
 import {QuestionsHeaderButton} from './questions/QuestionsHeaderButton';
@@ -102,9 +100,7 @@ export function Root(): JSX.Element | null {
                 <QuestionsHeaderButton />
             </Portal>
             <Portal target="placeholder">
-                <EmptyScreenFamily />
-                <EmptyScreenPatch />
-                <EmptyScreenManagers />
+                <EmptyScreen />
             </Portal>
             <Portal target="sidebar-content">
                 <SessionList />
