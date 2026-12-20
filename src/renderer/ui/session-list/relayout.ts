@@ -15,6 +15,7 @@ import {tierOf} from '../../state/activity-store';
 import {sessionKeyIn} from '../../state/keys-slice';
 import {listItems} from '../../state/session-list-layout';
 import {errandOf} from '../../state/errand-index';
+import {isWorkerSession} from '../../state/workforce-slice';
 import {view} from '../../state/session-store';
 import {isFilteringView} from '../../state/view-slice';
 import {projectsToRender} from '../../state/search-narrowing';
@@ -51,6 +52,7 @@ export function relayoutSessionList({resort = false}: RelayoutOptions = {}): voi
         tierOf,
         keyOf: (sessionId) => sessionKeyIn(getState().keys, sessionId),
         errandOf: (sessionId) => errandOf(state, sessionId),
+        isWorkerSession: (sessionId) => isWorkerSession(state.workforce, sessionId),
         today: localDateKey(new Date(now)),
         now,
     });

@@ -10,6 +10,7 @@ import type {SwitchboardApi} from '../../src/ipc/api';
 import {EMPTY_INBOX_SUMMARY} from '../../src/domain/inbox/model';
 import {EMPTY_MERGE_MANAGER_STATE} from '../../src/domain/merge-manager/model';
 import {PHONE_ACCESS_OFF} from '../../src/domain/phone/state';
+import {EMPTY_WORKFORCE_VIEW} from '../../src/domain/workforce/view';
 import type {Usage} from '../../src/domain/usage/usage';
 
 export type Answers = {
@@ -51,6 +52,7 @@ export const DEFAULT_ANSWERS: Answers = {
     inboxSummary: EMPTY_INBOX_SUMMARY,
     mergeManagerState: EMPTY_MERGE_MANAGER_STATE,
     scheduleManagerFacts: {schedules: [], recentRuns: [], wakeAt: null, suggestedWakeAt: null, week: null},
+    workforceView: EMPTY_WORKFORCE_VIEW,
     githubHeldUntil: null,
     powerOnBattery: false,
     warmAskRoute: undefined,

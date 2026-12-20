@@ -55,6 +55,7 @@ import type {MergeManagerEvent} from './merge-manager-slice';
 import type {ScheduleManagerEvent} from './schedule-manager-slice';
 import type {ScheduleCreateEvent} from './schedule-create-slice';
 import type {ScheduleManagerFacts} from '../../domain/schedule/manager';
+import type {WorkforceView} from '../../domain/workforce/view';
 import type {SessionTrayEvent} from './session-tray-slice';
 import type {GrillEvent} from './grill-slice';
 import type {GrillChanged} from '../../domain/grill/model';
@@ -128,6 +129,8 @@ export type PushEvent =
     | {type: 'pullRequestsMerged'; repositories: readonly string[]}
     /** The Schedule manager's overview changed: runs, schedules, the wake, the week. */
     | {type: 'scheduleManagerChanged'; facts: ScheduleManagerFacts}
+    /** The workforce changed (#568): who is hired, the notes, Done today, the workers' sessions. */
+    | {type: 'workforceChanged'; view: WorkforceView}
     /** Expensive GitHub reads are held back until `until` for the GraphQL budget, or no longer (null). */
     | {type: 'githubBudgetHeld'; until: number | null}
     /** The Mac went on battery (true) or back on mains power (false): the polls' pace. */

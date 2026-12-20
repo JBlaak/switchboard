@@ -34,6 +34,7 @@ import {setHeaderIdentity} from '../features/sessions/terminal-header';
 import {handleRemoteStatus} from '../features/remote/connection-log';
 import {busyChanged} from '../state/activity-slice';
 import {errandsChanged} from '../state/errand-index';
+import {workerSessionsChanged} from '../state/workforce-slice';
 import {turnHolds} from '../../domain/session/background-tasks';
 import {getState, onEvent} from '../state/app-store';
 import {pendingSessions, sessionMap} from '../state/session-store';
@@ -95,6 +96,10 @@ export function installIpcListeners(): void {
     // And a scheduled run starting, ending or being seen: the Automatic shelf lists it until then.
     onEvent('scheduleManagerChanged', (_event, state, previous) => {
         if (errandsChanged(previous, state)) relayoutSessionList();
+    });
+    // A worker's session stays out of the list until it is taken over (#568).
+    onEvent('workforceChanged', (_event, state, previous) => {
+        if (workerSessionsChanged(previous.workforce, state.workforce)) relayoutSessionList();
     });
 
     onEvent('remoteStatus', ({sessionId, status}, _state, previous) => {

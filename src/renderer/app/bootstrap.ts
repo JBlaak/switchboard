@@ -42,6 +42,7 @@ import {installPhoneAccess} from '../ui/phone-access/install-phone-access';
 import {installVms} from '../ui/vms/install-vms';
 import {installSessionTask} from '../ui/session-task/install-session-task';
 import {installInbox} from '../ui/inbox/install-inbox';
+import {installWorkforce} from '../ui/workforce/install-workforce';
 import {installIssueManager} from '../ui/issue-manager/install-issue-manager';
 import {installMergeManager} from '../ui/merge-manager/install-merge-manager';
 import {installMergeManagerPage} from '../ui/merge-manager/install-merge-manager-page';
@@ -88,6 +89,7 @@ export function bootstrap(): void {
     installBugPage();
     installScheduleManagerPage();
     installScheduleCreate();
+    installWorkforce();
     installGithubBudget();
     installPollPace();
     followColorSchemeInTerminals();

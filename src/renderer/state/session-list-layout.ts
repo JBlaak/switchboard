@@ -327,6 +327,8 @@ export interface BuildInputs {
     readonly now: number;
     /** The errand a session runs (see `state/errand-index`), or null for one the user started. */
     errandOf(sessionId: string): ErrandEntry | null;
+    /** Whether a worker runs the session (#568): never listed, not even by a filter, until taken over. None when absent. */
+    isWorkerSession?(sessionId: string): boolean;
 }
 
 export function passesFilters(sessions: readonly SessionRow[], inputs: BuildInputs): SessionRow[] {
@@ -417,6 +419,9 @@ export function listItems(
         }
 
         let filtered = passesFilters(project.sessions, inputs);
+        // A worker's session is opened from its note or desk, never from the list.
+        const isWorkerSession = inputs.isWorkerSession;
+        if (isWorkerSession) filtered = filtered.filter((session) => !isWorkerSession(session.sessionId));
         // Errands keep out of the user's sections: they go to the shelf, and
         // never join a slug group. While filtering they show inline among the
         // matches like any session, so the filter still finds them.
