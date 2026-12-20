@@ -15,6 +15,11 @@
  * a screen or switching to a session refreshes the polls behind what shows,
  * at most once per `ATTENTION_MIN_GAP_MS` each, so ⌘-tabbing back and forth
  * does not spend the budget.
+ *
+ * On a workforce break (#570, only once the office shows) every poll stops,
+ * attention included, except the Merge manager's: its lanes and fix errands
+ * keep landing (`BREAK_EXEMPT`). When the break ends each poll runs at once
+ * if its interval passed meanwhile, otherwise it waits out the rest.
  */
 
 /** How much slower a poll runs on battery while nobody watches the window. */
@@ -35,6 +40,8 @@ export interface PollConditions {
     readonly onBattery: boolean;
     /** The main window is focused, shown and not minimised. */
     readonly watched: boolean;
+    /** The workforce is on a break (#570); absent is no break. */
+    readonly onBreak?: boolean;
 }
 
 /** The interval a poll with this base interval runs at under these conditions. */
@@ -55,6 +62,14 @@ export type PollerName =
     | 'session-work'
     | 'pull-request-page'
     | 'vm-schedules';
+
+/** The polls a break leaves running: the Merge manager's lanes, its remote reads and fix errands. */
+export const BREAK_EXEMPT: readonly PollerName[] = ['merge-manager'];
+
+/** Whether `name` is stopped under these conditions: on a break, and not exempt. */
+export function pausedOnBreak(name: PollerName, conditions: PollConditions): boolean {
+    return conditions.onBreak === true && !BREAK_EXEMPT.includes(name);
+}
 
 /** The least time since `name` last ran before attention runs it again. */
 export function attentionGap(name: PollerName): number {

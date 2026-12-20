@@ -111,6 +111,8 @@ test('the reasons say why the time was missed and when it ran', () => {
         missedReason('wake', at(3, 3)),
         catchUpReason('wake', at(3, 3)),
         catchUpReason('start', at(3, 3, 5)),
+        missedReason('break', at(3, 3)),
+        catchUpReason('break', at(3, 3)),
     ];
 
     /* Then */
@@ -118,5 +120,7 @@ test('the reasons say why the time was missed and when it ran', () => {
         'the Mac was asleep at 03:00',
         'the Mac was asleep at 03:00, ran on wake',
         'Switchboard was not running at 03:05, ran on start',
+        'the workers were on a break at 03:00',
+        'the workers were on a break at 03:00, ran after the break',
     ]);
 });

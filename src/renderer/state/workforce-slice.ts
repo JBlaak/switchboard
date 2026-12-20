@@ -5,6 +5,7 @@
  * hired holds none.
  */
 import {EMPTY_WORKFORCE_VIEW} from '../../domain/workforce/view';
+import type {BreakState} from '../../domain/workforce/break';
 import type {WorkforceView} from '../../domain/workforce/view';
 import type {RendererEvent} from './events';
 
@@ -45,4 +46,9 @@ export function isWorkerSession(state: WorkforceState, sessionId: string): boole
 /** Whether a push changed which sessions are workers', so the list has to be laid out again. */
 export function workerSessionsChanged(previous: WorkforceState, state: WorkforceState): boolean {
     return previous.workerSessions !== state.workerSessions;
+}
+
+/** The workers' break (#570): on, why and until when; never on before the office shows. */
+export function workforceBreak(state: WorkforceState): BreakState {
+    return state.view.break;
 }

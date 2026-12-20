@@ -119,7 +119,12 @@ const NIGHTLY = schedule('name: Nightly\ncron: 0 3 * * *\nworktree: false');
 
 function service(
     w: ReturnType<typeof world>,
-    options: {now?: () => number; week?: number | null; git?: ScheduleServiceDeps['git']} = {},
+    options: {
+        now?: () => number;
+        week?: number | null;
+        git?: ScheduleServiceDeps['git'];
+        onBreak?: () => boolean;
+    } = {},
 ) {
     const runs = new MemoryScheduleRunStore();
     const runner = handRunner();
@@ -148,6 +153,7 @@ function service(
         usage,
         git: options.git,
         archive: (sessionId) => archived.push(sessionId),
+        onBreak: options.onBreak,
     });
     const changes: number[] = [];
     engine.onChanged(() => changes.push(1));
@@ -572,6 +578,34 @@ test('on wake, a skip schedule’s missed time is recorded missed, once', async 
         ['missed', THREE_AM, 'the Mac was asleep at 03:00', false],
     );
     assert.equal(s.runner.started.length, 0);
+});
+
+test('during a workforce break a cron time starts nothing, and the break’s end runs it once', async () => {
+    /* Given */
+    const w = world({nightly: NIGHTLY});
+    const workforce = {onBreak: true};
+    const s = service(w, {onBreak: () => workforce.onBreak});
+    s.turnOn('nightly');
+    await tickAtThree(s);
+    s.engine.catchUp('wake');
+    const duringBreak = s.runner.started.length;
+
+    /* When */
+    workforce.onBreak = false;
+    s.setNow(THREE_AM + 2 * 60 * MINUTE);
+    s.engine.catchUp('break');
+    s.engine.catchUp('break');
+    await flush();
+
+    /* Then */
+    assert.equal(duringBreak, 0);
+    const runs = s.runs.runsOf(w.keyOf('nightly'), 10);
+    assert.equal(runs.length, 1);
+    assert.deepEqual(
+        [runs[0].trigger, runs[0].dueAt, runs[0].reason],
+        ['catch-up', THREE_AM, 'the workers were on a break at 03:00, ran after the break'],
+    );
+    assert.equal(s.runner.started.length, 1);
 });
 
 test('a time from before the schedule was turned on is not owed', () => {

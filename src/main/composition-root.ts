@@ -87,6 +87,8 @@ import {InboxSettingsService} from '../application/services/inbox-settings-servi
 import {InboxService} from '../application/services/inbox-service';
 import {WorkforceService} from '../application/services/workforce/workforce-service';
 import {WorkerJobRegistry} from '../application/services/workforce/worker-job-registry';
+import {BreakService} from '../application/services/workforce/break-service';
+import {officeShown} from '../domain/workforce/hire';
 import {IssueManagerService} from '../application/services/issue-manager-service';
 import {MergeManagerService} from '../application/services/merge-manager-service';
 import {FixErrandService} from '../application/services/fix-errand-service';
@@ -330,6 +332,8 @@ export interface Container {
     readonly workforce: WorkforceService;
     /** Each job's adapter, once it has one (#575–#578); empty for now. */
     readonly workerJobs: WorkerJobRegistry;
+    /** The workforce's breaks (#570): fed power and sleep by main's start; nothing before the office shows. */
+    readonly workforceBreaks: BreakService;
     /**
      * VM hosts (#276): status, install, setup checks, host settings and the setup
      * terminal. Optional only until `buildContainer` builds it.
@@ -905,6 +909,8 @@ export function buildContainer(): Container {
             }
             return null;
         },
+        // A workforce break starts no cron time (#570); its end catches up once.
+        onBreak: () => workforceBreaks.breakNow(),
     });
     // Ask Patch (#135): one Haiku call per request typed on the empty screen.
     const claudeCaller = new ShellClaudeCaller({
@@ -1629,6 +1635,16 @@ export function buildContainer(): Container {
     const anyScheduleOn = (): boolean =>
         (scheduleOn ??= schedules.all().some((entry) => entry.settings.enabled && !entry.isNew));
     const workerJobs = new WorkerJobRegistry();
+    // Breaks (#570): only once the office shows. Every poll but the Merge
+    // manager's stops, no cron time starts, and the view says so; when a break
+    // ends the polls and a missed schedule catch up once.
+    const workforceBreaks = new BreakService({
+        officeShown: () => officeShown(workforce.hired()),
+        settings,
+        clock,
+        timers,
+        log,
+    });
     const workforce = new WorkforceService({
         store: new SqliteWorkforceStore(database.db),
         settings,
@@ -1639,11 +1655,18 @@ export function buildContainer(): Container {
         clock,
         ids,
         log,
+        breaks: () => workforceBreaks.state(),
     });
     schedules.onChanged(() => {
         scheduleOn = null;
         workforce.managersChanged();
     });
+    workforceBreaks.onChanged((state) => {
+        pollPacer.breakChanged(state.on);
+        workforce.breakChanged();
+    });
+    workforceBreaks.onBreakEnded(() => schedules.catchUp('break'));
+    workforce.onChanged(() => workforceBreaks.officeChanged());
 
     // BlaakTasks (#248): built only while a URL is set, and again when it changes.
     // Starting from a task routes with its own Ask Patch, never cancelling the
@@ -1978,6 +2001,7 @@ export function buildContainer(): Container {
         bugTriage: bugTriageService,
         workforce,
         workerJobs,
+        workforceBreaks,
         quickAskWindow: () => quickAskWindow,
         prepareQuickAsk: () => {
             prepareQuickAsk();

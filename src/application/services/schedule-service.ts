@@ -115,6 +115,11 @@ export interface ScheduleServiceDeps {
         Pick<GitWorktrees, 'fetchBranch' | 'addWorktree'>;
     /** The VM a project's schedules run on instead, when `runsHere` says they don't run here. */
     vmHostOf?: (projectPath: string) => string | null;
+    /**
+     * Whether the workforce is on a break (#570): no cron time starts and no
+     * look back runs; `catchUp('break')` when it ends. Absent, never.
+     */
+    onBreak?: () => boolean;
 }
 
 /** One project to look for schedules in, and the transcript folder its runs are seeded in. */
@@ -237,11 +242,13 @@ export class ScheduleService implements ScheduleEngine {
     }
 
     /**
-     * Look back for cron times slept through: on start, and when the Mac wakes.
-     * Each enabled schedule that runs here owes at most its latest missed time
-     * in the last week: run once now, or recorded missed, as its file says.
+     * Look back for cron times slept through: on start, when the Mac wakes and
+     * when a workforce break ends. Each enabled schedule that runs here owes at
+     * most its latest missed time in the last week: run once now, or recorded
+     * missed, as its file says. Not during a break: its end looks back instead.
      */
     public catchUp(cause: CatchUpCause): void {
+        if (this.onBreak()) return;
         const {clock, ids, log} = this.deps;
         const now = clock.now();
         for (const schedule of this.runnable()) {
@@ -271,6 +278,8 @@ export class ScheduleService implements ScheduleEngine {
 
     /** One minute: every schedule on, turned on and due now that has no run for this minute yet. */
     private tick(now: number): void {
+        // A workforce break starts nothing new (#570); its end catches up once.
+        if (this.onBreak()) return;
         const {log} = this.deps;
         const minute = now - (now % TICK_MS);
         const at = new Date(now);
@@ -284,6 +293,10 @@ export class ScheduleService implements ScheduleEngine {
                 log.error(`[schedule] could not run ${schedule.name}:`, (err as Error).message);
             }
         }
+    }
+
+    private onBreak(): boolean {
+        return this.deps.onBreak?.() ?? false;
     }
 
     /** Runs left `running` by a Switchboard that quit or crashed mid-run. */

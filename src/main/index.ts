@@ -171,10 +171,17 @@ async function start(container: Container): Promise<void> {
     // A shutdown may take the sessions down before the app hears it is quitting;
     // they were still running, so they come back after the reboot.
     powerMonitor.on('shutdown', () => container.sessionRestore.freeze());
+    // Sleep ends a workforce Back to work (#570); waking ends a break by hand that ran out meanwhile.
+    powerMonitor.on('suspend', () => container.workforceBreaks.slept());
     // A cron time the Mac slept through is run once now, or recorded missed.
-    powerMonitor.on('resume', () => container.schedules.catchUp('wake'));
-    // Battery or mains: the background polls' pace, main's and the renderer's own.
+    powerMonitor.on('resume', () => {
+        container.workforceBreaks.woke();
+        container.schedules.catchUp('wake');
+    });
+    // Battery or mains: the background polls' pace, main's and the renderer's own,
+    // and, once the office shows, the workforce's break (#570).
     followPowerSource((onBattery) => {
+        container.workforceBreaks.powerChanged(onBattery);
         container.pollPacer.powerChanged(onBattery);
         container.windowRenderer.powerChanged(onBattery);
     });

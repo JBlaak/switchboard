@@ -10,6 +10,9 @@
  * faster pace runs at once, and otherwise a tick runs anyway when the last one
  * is at least `ATTENTION_MIN_GAP_MS` old, so ⌘-tabbing does not spend the
  * GraphQL budget. Each tick is measured from the one before.
+ *
+ * On a workforce break (#570) it does not tick at all, attention included;
+ * when the break ends a tick that is due runs at once.
  */
 import {ATTENTION_MIN_GAP_MS, pollInterval} from '../../domain/power/poll-pace';
 import {rendererPower} from './power';
@@ -39,7 +42,7 @@ export function setWatchedInterval(
     const schedule = (): void => {
         if (timer) clearTimeout(timer);
         timer = null;
-        if (stopped) return;
+        if (stopped || power.onBreak?.()) return;
         const due = lastRun + pollInterval(ms, {onBattery: power.onBattery(), watched}) - Date.now();
         if (due <= 0) {
             run();
@@ -59,7 +62,7 @@ export function setWatchedInterval(
     const changed = (): void => {
         const before = watched;
         watched = isWatched(doc);
-        if (watched && !before && Date.now() - lastRun >= ATTENTION_MIN_GAP_MS) run();
+        if (watched && !before && !power.onBreak?.() && Date.now() - lastRun >= ATTENTION_MIN_GAP_MS) run();
         else schedule();
     };
 

@@ -13,7 +13,7 @@ import type {PowerFollower} from '../src/renderer/lib/power';
  */
 
 type Listener = () => void;
-type State = {hidden: boolean; focused: boolean; onBattery: boolean};
+type State = {hidden: boolean; focused: boolean; onBattery: boolean; onBreak?: boolean};
 
 const MINUTE = 60_000;
 
@@ -48,6 +48,7 @@ function fakePower(state: State): PowerFollower & {fire(): void; count(): number
     const listeners = new Set<Listener>();
     return {
         onBattery: () => state.onBattery,
+        onBreak: () => state.onBreak ?? false,
         subscribe: (listener) => {
             listeners.add(listener);
             return () => listeners.delete(listener);
@@ -76,7 +77,7 @@ function setUp(t: TestContext, initial: State) {
         Object.assign(state, change);
         if ('focused' in change) win.fire(change.focused ? 'focus' : 'blur');
         if ('hidden' in change) doc.fire();
-        if ('onBattery' in change) power.fire();
+        if ('onBattery' in change || 'onBreak' in change) power.fire();
     };
     return {win, doc, power, stop, tick, set, ticks: () => ticks};
 }
@@ -269,4 +270,19 @@ test('the stop clears the timer and removes its listeners', (t) => {
     assert.equal(poll.win.count(), 0);
     assert.equal(poll.doc.count(), 0);
     assert.equal(poll.power.count(), 0);
+});
+
+test('on a workforce break it does not tick, and a tick due when the break ends runs at once', (t) => {
+    /* Given */
+    const h = setUp(t, WATCHED_ON_MAINS);
+    h.set({onBreak: true});
+    h.tick(5 * MINUTE);
+    const during = h.ticks();
+
+    /* When */
+    h.set({onBreak: false});
+
+    /* Then */
+    assert.equal(during, 0);
+    assert.equal(h.ticks(), 1);
 });
