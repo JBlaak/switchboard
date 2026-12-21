@@ -4,8 +4,8 @@
  * its answers.
  *
  * - Prepared: Yes (as its job says it: Post review, Send reply…), Change
- *   (a small box: what to change), No, because… (a box with the reason) and
- *   Take over.
+ *   (a small box: what to change), No, because… (a box with the reason),
+ *   Take over and Dismiss (put away unanswered).
  * - Needs you: Open (its session) · Take over · Dismiss.
  * - A memory tidy-up: only its memory change, answered by Keep, Edit or Only
  *   this once.
@@ -117,6 +117,13 @@ export function NoteCard({note, selected, box, busy, actions}: NoteCardProps): J
                         aria-disabled={busy}
                         onClick={act(() => actions.takeOver(note.id))}>
                         Take over
+                    </button>
+                    <button
+                        type="button"
+                        className="sw-btn is-ghost"
+                        aria-disabled={busy}
+                        onClick={act(() => actions.dismiss(note.id))}>
+                        Dismiss
                     </button>
                 </div>
             )}

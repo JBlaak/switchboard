@@ -16,7 +16,7 @@
  * - Change stores the instruction and hands it to the job's `redraft`; the
  *   same note stays for you until `redrafted` brings the new draft.
  * - No, because… drops it with the reason; Take over ends it and gives its
- *   session back to the user's list; Dismiss puts a Needs you note away;
+ *   session back to the user's list; Dismiss puts a note away;
  *   `markStale` (or `sweepStale`, asking each job) ends it as no longer
  *   needed.
  *
@@ -276,7 +276,7 @@ export class WorkforceService {
         return result;
     }
 
-    /** Dismiss a Needs you note until its source changes. */
+    /** Dismiss a note until its source changes. */
     public dismiss(id: string): NoteResult {
         return this.apply(id, (note) => dismissed(note, this.deps.clock.now()));
     }

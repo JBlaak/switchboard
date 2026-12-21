@@ -174,7 +174,7 @@ test("Tonight lists the schedules on and due in tonight's window, soonest first"
 
 // ── Keys ──
 
-test('on a prepared note Y, C, N and T answer it, and Y waits while it is redrafted', () => {
+test('on a prepared note Y, C, N, T and D answer it, and Y waits while it is redrafted', () => {
     /* Given */
     const prepared = note();
 
@@ -183,7 +183,7 @@ test('on a prepared note Y, C, N and T answer it, and Y waits while it is redraf
     const redrafting = boardKeyAction('y', note({redrafting: true}));
 
     /* Then */
-    assert.deepEqual(actions, ['yes', 'change', 'no', 'takeOver', null]);
+    assert.deepEqual(actions, ['yes', 'change', 'no', 'takeOver', 'dismiss']);
     assert.equal(redrafting, null);
 });
 

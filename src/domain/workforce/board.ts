@@ -165,8 +165,8 @@ export const BOARD_LETTERS: ReadonlySet<string> = new Set(['j', 'k', 'y', 'c', '
 
 /**
  * A key on the board: J/K (or ↓/↑) move through the notes for you; on a
- * prepared note Y yes, C change, N no, T take over; on a Needs you note O
- * (or ⏎) open, T take over, D dismiss. A memory note takes none of them:
+ * prepared note Y yes, C change, N no, T take over, D dismiss; on a Needs
+ * you note O (or ⏎) open, T take over, D dismiss. A memory note takes none of them:
  * its buttons answer it.
  */
 export function boardKeyAction(key: string, note: Note | null): BoardKeyAction | null {
@@ -176,6 +176,7 @@ export function boardKeyAction(key: string, note: Note | null): BoardKeyAction |
     const actions = noteActions(note);
     if (actions === 'memory') return null;
     if (key === 't') return {kind: 'takeOver', noteId: note.id};
+    if (key === 'd') return {kind: 'dismiss', noteId: note.id};
     if (actions === 'prepared') {
         if (key === 'y') return note.redrafting ? null : {kind: 'yes', noteId: note.id};
         if (key === 'c') return {kind: 'change', noteId: note.id};
@@ -183,7 +184,6 @@ export function boardKeyAction(key: string, note: Note | null): BoardKeyAction |
         return null;
     }
     if (key === 'o' || key === 'Enter') return note.sessionId ? {kind: 'open', noteId: note.id} : null;
-    if (key === 'd') return {kind: 'dismiss', noteId: note.id};
     return null;
 }
 

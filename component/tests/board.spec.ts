@@ -284,6 +284,18 @@ test.describe('with the office shown', () => {
         await expect(card(page, STUCK.title).getByRole('button', {name: 'Open'})).toBeVisible();
     });
 
+    test('a prepared note can be dismissed too', async ({page, api}) => {
+        /* Given */
+        api.handle('workforceDismiss', () => ok({...REPLY, state: 'done', outcome: 'dismissed'}));
+        await line(page).click();
+
+        /* When */
+        await card(page, REPLY.title).getByRole('button', {name: 'Dismiss'}).click();
+
+        /* Then */
+        expect(api.callsTo('workforceDismiss')).toEqual([['reply']]);
+    });
+
     test('a refused answer says why', async ({page, api}) => {
         /* Given */
         api.handle('workforceYes', () => ({error: 'That note was answered already.'}));

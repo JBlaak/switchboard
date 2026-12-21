@@ -360,7 +360,7 @@ export interface SwitchboardApi {
     workforceNo(noteId: string, reason: string): Promise<NoteResult>;
     /** Take over: the note ends and its session joins your session list. */
     workforceTakeOver(noteId: string): Promise<NoteResult>;
-    /** Dismiss a Needs you note until its source changes. */
+    /** Dismiss a note until its source changes. */
     workforceDismiss(noteId: string): Promise<NoteResult>;
     /** Give them a break until 08:00 (#570); nothing before the office shows. Answers the break. */
     workforceStartBreak(): Promise<BreakState>;

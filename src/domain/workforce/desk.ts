@@ -221,6 +221,8 @@ export function talkPrompt(job: JobId): string {
         `You are ${spec.name}, the user's ${spec.title} in Switchboard. The user is talking to you at your desk.`,
         "The data block has your memory files, the conversation so far and the user's new message.",
         'Answer briefly and plainly, as yourself, from what your memory and your job say.',
+        'When the message asks about something your tools can read (your calendar, tasks, pull requests, mail),',
+        'look it up with them first and answer from what they return. Never say you cannot see something one of your tools reads.',
         'If the message is an instruction that should hold from now on, propose it as lines for one memory file;',
         'the user decides whether you keep them. A question or a one-off request changes nothing.',
         'Answer only JSON: {"answer": what you say back, "remember": null, or {"file": one of your file names,',
