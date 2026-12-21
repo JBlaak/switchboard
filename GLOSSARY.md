@@ -78,3 +78,43 @@ _Avoid_: Cron job, nightly job
 **Automatic shelf**:
 The line under the session list that holds the errands and the scheduled runs, out of the user's own sections: what is running, which runs ended and are not read yet, and which schedules come up next. It shows while any of those is listed or any schedule is on; one that needs you also shows in Blocked.
 _Avoid_: Errands shelf
+
+## Workforce
+
+**Worker**:
+A Patch with a job that reads its sources, prepares work in the background and asks before anything leaves the Mac. The Bug, Issue, Merge and Schedule managers are workers; so are the Reviewer, Correspondent, Secretary and Task runner.
+_Avoid_: Agent, bot, assistant
+
+**Hire**:
+To turn a worker on. A worker that is not hired does nothing and shows nothing. A manager that was turned on before the workforce existed counts as hired. Its opposite is **let go**, which clears the worker's notes and sessions but keeps its memory.
+_Avoid_: Enable, install
+
+**Workforce**:
+All hired workers together. With nobody hired, Switchboard shows no office and no board.
+
+**Office**:
+The painted scene that replaces the empty screen once a worker is hired, with a desk per worker and the board.
+_Avoid_: Village, dashboard
+
+**Desk**:
+A worker's own page: what it is doing, its history, its memory and how it works (sources, cadence, models, share). For the four managers, their existing page.
+_Avoid_: Stall, profile
+
+**Board**:
+The whiteboard in the office where workers put notes for the user. It has For you, Doing now, Tonight and Done today.
+_Avoid_: Notice board, inbox, feed
+
+**Note**:
+One item on the board: either prepared work waiting for the user's yes (a drafted review, reply or fix) or something stuck that needs the user. Answered with Yes, Change, No because… or Take over; a Needs you note with Open, Take over or Dismiss. A note whose source moved on drops itself.
+_Avoid_: Card, task, notification, proposal
+
+**Done today**:
+Where an answered or no-longer-needed note goes, with a link to what was sent. It clears overnight; the worker's desk keeps the history.
+
+**Take over**:
+To move a worker's session into the user's own session list, after which the worker lets go of it.
+_Avoid_: Adopt, claim
+
+**Break**:
+A pause of the whole workforce, on battery or by hand, in which nobody looks, drafts, runs or moves. The Merge manager keeps landing during a break.
+_Avoid_: Snooze (that is for sessions), pause
