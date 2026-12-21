@@ -32,6 +32,7 @@ import type {TasksUpdate} from '../../domain/tasks/surface';
 import type {InboxSummary} from '../../domain/inbox/model';
 import type {MergeManagerState} from '../../domain/merge-manager/model';
 import type {ScheduleManagerFacts} from '../../domain/schedule/manager';
+import type {WorkforceView} from '../../domain/workforce/view';
 import type {ShownPage} from '../../domain/session/page-tool';
 
 export class ElectronRendererGateway implements RendererGateway {
@@ -206,6 +207,10 @@ export class ElectronRendererGateway implements RendererGateway {
 
     public scheduleManagerChanged(facts: ScheduleManagerFacts): void {
         this.send(EVENT.scheduleManagerChanged, facts);
+    }
+
+    public workforceChanged(view: WorkforceView): void {
+        this.send(EVENT.workforceChanged, view);
     }
 
     public githubBudgetHeld(until: number | null): void {

@@ -116,6 +116,15 @@ export const INVOKE = {
     scheduleManagerDraft: 'schedule-manager:draft',
     scheduleManagerDraftFromSession: 'schedule-manager:draft-from-session',
     scheduleManagerSetWake: 'schedule-manager:set-wake',
+
+    // The workforce (#568)
+    workforceView: 'workforce:view',
+    workforceHistory: 'workforce:history',
+    workforceYes: 'workforce:yes',
+    workforceChange: 'workforce:change',
+    workforceNo: 'workforce:no',
+    workforceTakeOver: 'workforce:take-over',
+    workforceDismiss: 'workforce:dismiss',
     mergeManagerDismissAway: 'merge-manager:dismiss-away',
     inboxPolledAt: 'inbox:polled-at',
     bugPrepareFix: 'bug:prepare-fix',
@@ -328,6 +337,7 @@ export const EVENT = {
     mergeManagerChanged: 'merge-manager:changed',
     pullRequestsMerged: 'pull-requests:merged',
     scheduleManagerChanged: 'schedule-manager:changed',
+    workforceChanged: 'workforce:changed',
     sessionTaskChanged: 'tasks:session-task-changed',
     agentInstallProgress: 'agent:install-progress',
     handoffProgress: 'handoff:progress',

@@ -1,0 +1,34 @@
+/**
+ * The workforce (#568): its view, a worker's history, and answering a note.
+ * Hiring has no handler yet: the hire buttons ship last (#579). Changes are
+ * pushed by the service itself (`workforceChanged`).
+ */
+import {INVOKE} from '../../ipc/channels';
+import {isJobId} from '../../domain/workforce/catalogue';
+import type {Container} from '../composition-root';
+import type {IpcRegistrar} from './support/registrar';
+import type {JobId} from '../../domain/workforce/catalogue';
+
+export function registerWorkforceHandlers(ipc: IpcRegistrar, app: Container): void {
+    ipc.handle(INVOKE.workforceView, () => app.workforce.view());
+    ipc.handle(INVOKE.workforceHistory, (worker: unknown) => app.workforce.history(asJob(worker)));
+    ipc.handle(INVOKE.workforceYes, (noteId: unknown) => app.workforce.yes(asText(noteId, 'note')));
+    ipc.handle(INVOKE.workforceChange, (noteId: unknown, instruction: unknown) =>
+        app.workforce.change(asText(noteId, 'note'), typeof instruction === 'string' ? instruction : ''),
+    );
+    ipc.handle(INVOKE.workforceNo, (noteId: unknown, reason: unknown) =>
+        app.workforce.no(asText(noteId, 'note'), typeof reason === 'string' ? reason : ''),
+    );
+    ipc.handle(INVOKE.workforceTakeOver, (noteId: unknown) => app.workforce.takeOver(asText(noteId, 'note')));
+    ipc.handle(INVOKE.workforceDismiss, (noteId: unknown) => app.workforce.dismiss(asText(noteId, 'note')));
+}
+
+function asText(value: unknown, what: string): string {
+    if (typeof value !== 'string' || !value) throw new Error(`a ${what} is a non-empty string`);
+    return value;
+}
+
+function asJob(value: unknown): JobId {
+    if (!isJobId(value)) throw new Error('a worker is a job id');
+    return value;
+}

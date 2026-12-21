@@ -37,6 +37,7 @@ import type {TasksUpdate} from '../domain/tasks/surface';
 import type {InboxSummary} from '../domain/inbox/model';
 import type {MergeManagerState} from '../domain/merge-manager/model';
 import type {ScheduleManagerFacts} from '../domain/schedule/manager';
+import type {WorkforceView} from '../domain/workforce/view';
 import type {ShownPage} from '../domain/session/page-tool';
 import type {BatteryGauge} from '../application/ports/battery';
 import type {Clock, Timers} from '../application/ports/clock';
@@ -242,6 +243,11 @@ export class PhoneEventTee implements RendererGateway {
 
     public scheduleManagerChanged(facts: ScheduleManagerFacts): void {
         this.inner.scheduleManagerChanged(facts);
+    }
+
+    // The office is the Mac's alone (#567); the phone's board comes later.
+    public workforceChanged(view: WorkforceView): void {
+        this.inner.workforceChanged(view);
     }
 
     // The freshness lines are the Mac's alone.

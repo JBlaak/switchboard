@@ -150,6 +150,13 @@ const api: SwitchboardApi = {
     scheduleManagerDraftFromSession: (sessionId) =>
         ipcRenderer.invoke(INVOKE.scheduleManagerDraftFromSession, sessionId),
     scheduleManagerSetWake: (at) => ipcRenderer.invoke(INVOKE.scheduleManagerSetWake, at),
+    workforceView: () => ipcRenderer.invoke(INVOKE.workforceView),
+    workforceHistory: (worker) => ipcRenderer.invoke(INVOKE.workforceHistory, worker),
+    workforceYes: (noteId) => ipcRenderer.invoke(INVOKE.workforceYes, noteId),
+    workforceChange: (noteId, instruction) => ipcRenderer.invoke(INVOKE.workforceChange, noteId, instruction),
+    workforceNo: (noteId, reason) => ipcRenderer.invoke(INVOKE.workforceNo, noteId, reason),
+    workforceTakeOver: (noteId) => ipcRenderer.invoke(INVOKE.workforceTakeOver, noteId),
+    workforceDismiss: (noteId) => ipcRenderer.invoke(INVOKE.workforceDismiss, noteId),
     mergeManagerNotLanded: () => ipcRenderer.invoke(INVOKE.mergeManagerNotLanded),
     mergeManagerHandOff: (vmKey) => ipcRenderer.invoke(INVOKE.mergeManagerHandOff, vmKey),
     mergeManagerBringBack: () => ipcRenderer.invoke(INVOKE.mergeManagerBringBack),
@@ -335,6 +342,7 @@ const api: SwitchboardApi = {
     onMergeManagerChanged: (cb) => subscribe(EVENT.mergeManagerChanged, (_e, state) => cb(state)),
     onPullRequestsMerged: (cb) => subscribe(EVENT.pullRequestsMerged, (_e, repositories) => cb(repositories)),
     onScheduleManagerChanged: (cb) => subscribe(EVENT.scheduleManagerChanged, (_e, facts) => cb(facts)),
+    onWorkforceChanged: (cb) => subscribe(EVENT.workforceChanged, (_e, view) => cb(view)),
     onGithubBudgetHeld: (cb) => subscribe(EVENT.githubBudgetHeld, (_e, until) => cb(until)),
     onPowerChanged: (cb) => subscribe(EVENT.powerChanged, (_e, onBattery) => cb(onBattery)),
     onAgentInstallProgress: (cb) =>
