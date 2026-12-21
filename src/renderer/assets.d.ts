@@ -10,7 +10,15 @@
  * allowed at the top level of a non-module file.
  */
 declare module '*.css';
-declare module '*.png';
+/** A picture the renderer bundles (the office's painting and its slices): a data: URL. */
+declare module '*.png' {
+    const url: string;
+    export default url;
+}
+declare module '*.jpg' {
+    const url: string;
+    export default url;
+}
 /** A font file the renderer bundles: esbuild's `dataurl` loader makes it a data: URL. */
 declare module '*.woff2' {
     const url: string;
