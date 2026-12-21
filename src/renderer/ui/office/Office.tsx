@@ -100,7 +100,7 @@ export function Office({
     const scale = useFit(box);
     const onBreak = model.break.on;
     const hold = still || onBreak;
-    const {seated, free} = useMemo(() => assignDesks(model.workers), [model.workers]);
+    const {seated} = useMemo(() => assignDesks(model.workers), [model.workers]);
 
     // ── Walks ──
     const [walking, setWalking] = useState<ReadonlyMap<string, WalkKind>>(new Map());
@@ -355,12 +355,6 @@ export function Office({
                                 <OfficeTag name={worker.name} line={worker.status} tone={toneOf(worker)} />
                             </span>
                         ))}
-                {!onBreak &&
-                    free.map((desk) => (
-                        <span key={desk.job} className="office-tag-anchor" style={{left: desk.seat.x, ...tagStyle(desk.seat.y)}}>
-                            <OfficeTag name="Desk free" line={`${desk.name} · not hired`} tone="off" />
-                        </span>
-                    ))}
                 {!onBreak && model.sofa.length > 0 && (
                     <span className="office-tag-anchor" style={{left: 800, top: 196}}>
                         <OfficeTag

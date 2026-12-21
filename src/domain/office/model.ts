@@ -135,7 +135,7 @@ export interface DeskPlan {
  * Hand the desks out: each worker sits at its job's desk; a second worker
  * for a job already seated takes the next free desk in the fixed order, and
  * one with no free desk left stays out of the scene. The desks nobody took
- * show "Desk free".
+ * stay empty, with no tag.
  */
 export function assignDesks(workers: readonly OfficeWorker[]): DeskPlan {
     const taken = new Map<OfficeJob, OfficeWorker>();

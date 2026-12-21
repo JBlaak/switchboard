@@ -41,8 +41,9 @@ test('with the office shown, it takes the family’s place with a desk for each 
     for (const name of ['Pax', 'Patrick', 'Patience', 'Pa', 'Patricia', 'Pattie', 'Paz']) {
         await expect(office(page).getByRole('button', {name: new RegExp(`^${name}: `)})).toBeVisible();
     }
-    // Patsy is not hired in the preview: her desk is free.
-    await expect(office(page).getByText('Patsy · not hired')).toBeVisible();
+    // Patsy is not hired in the preview: her desk stays empty, with no tag.
+    await expect(office(page).getByText('Desk free')).toHaveCount(0);
+    await expect(office(page).getByText('Patsy · not hired')).toHaveCount(0);
     await expect(office(page).getByRole('button', {name: /^The board: 2 notes for you$/})).toBeVisible();
     await expect(office(page).getByTestId('office-break-sign')).toHaveCount(0);
 });
@@ -71,21 +72,25 @@ test.describe('with the workforce core saying the office is shown', () => {
         },
     });
 
-    test('a manager’s desk opens its desk page, which links to its own page (#574)', async ({page}) => {
+    test('a manager in the office opens its own page straight away', async ({page}) => {
         /* When */
         await office(page)
             .getByRole('button', {name: /^Pax: /})
             .click();
 
         /* Then */
-        const desk = page.getByRole('region', {name: "Pax's desk"});
-        await expect(desk).toBeVisible();
+        await expect(page.locator('#merge-manager-page')).toBeVisible();
+        await expect(page.getByRole('region', {name: "Pax's desk"})).toHaveCount(0);
+    });
 
+    test('a new job in the office opens its desk page (#574)', async ({page}) => {
         /* When */
-        await desk.getByRole('button', {name: 'Open the Merge manager'}).click();
+        await office(page)
+            .getByRole('button', {name: /^Patricia: /})
+            .click();
 
         /* Then */
-        await expect(page.locator('#merge-manager-page')).toBeVisible();
+        await expect(page.getByRole('region', {name: "Patricia's desk"})).toBeVisible();
     });
 });
 
