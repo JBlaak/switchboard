@@ -136,6 +136,11 @@ export interface QuickAskServiceDeps {
     ids: IdGenerator;
     timers: Timers;
     log: Logger;
+    /**
+     * "ask <worker> …" (#574): the worker's answer when the text names a hired
+     * worker, or null to route it as before. Absent, nothing is asked.
+     */
+    askWorker?: (text: string) => Promise<QuickAskReply | null>;
 }
 
 /** A capture that failed, kept for the retry (C5). */
@@ -166,6 +171,10 @@ export class QuickAskService {
         const failed = this.failed;
         if (failed?.typed === text) return this.capture(failed.target, failed.text, text, failed.captureId);
         this.failed = null;
+        if (this.deps.askWorker) {
+            const asked = await this.deps.askWorker(text);
+            if (asked) return asked;
+        }
         const candidates = routeCandidates(projects.list(false));
         const skills = this.deps.skills.list(candidates.map((candidate) => candidate.projectPath));
         const result = await router.route({text, candidates, skills});

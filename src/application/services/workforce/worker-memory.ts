@@ -18,6 +18,11 @@
  *
  * **Tidy-up.** When a file passes ~150 lines the worker puts up a memory note
  * with a merged version as its diff, answered the same way.
+ *
+ * **Talking** (#574). At its desk the user talks to the worker (`talk`): a
+ * look with its memory files answers, and an instruction that should hold
+ * comes back as a memory note with the change as its diff, refused the same
+ * way and answered the same way as a learned one.
  */
 import {jobSpec} from '../../../domain/workforce/catalogue';
 import {
@@ -35,6 +40,8 @@ import {
     withLearned,
 } from '../../../domain/workforce/memory';
 import {MEMORY_SOURCE_PREFIX, isMemoryNote} from '../../../domain/workforce/notes';
+import {readTalk, talkData, talkNoteTitle, talkPrompt, talkSourceKey} from '../../../domain/workforce/desk';
+import type {TalkResult, TalkTurn} from '../../../domain/workforce/desk';
 import {applyUnifiedDiff, splitLines, unifiedDiff} from '../../../domain/workforce/unified-diff';
 import type {JobId} from '../../../domain/workforce/catalogue';
 import type {MemoryFile, MemoryWriteResult, SeedAnswer} from '../../../domain/workforce/memory';
@@ -241,6 +248,55 @@ export class WorkerMemory {
     /** Only this once: drop the change; nothing is learned. */
     public once(noteId: string): NoteResult {
         return this.deps.workforce.memoryAnswered(noteId, false);
+    }
+
+    // ── Talking (#574) ──
+
+    /**
+     * The user's message at the desk, with the last turns of the conversation:
+     * the worker answers from its memory, and an instruction comes back as a
+     * memory note to Keep.
+     */
+    public async talk(worker: JobId, message: string, earlier: readonly TalkTurn[] = []): Promise<TalkResult> {
+        if (!message.trim()) return {error: 'Say something first.'};
+        if (!this.deps.workforce.isHired(worker)) return {error: `${jobSpec(worker).name} is not hired.`};
+        const files = this.files(worker);
+        const result = await this.deps.look.look({
+            worker,
+            prompt: talkPrompt(worker),
+            data: talkData(files, earlier, message),
+        });
+        if ('error' in result) return {error: result.error};
+        const told = readTalk(
+            result.text,
+            files.map((entry) => entry.file),
+        );
+        const answer = told.answer || 'I have nothing to say to that.';
+        if (!told.remember) return {ok: true, answer, noteId: null, refused: null};
+        const target = files.find((entry) => entry.file === told.remember!.file) ?? files[0];
+        const diff = unifiedDiff(
+            target.file,
+            target.text,
+            withLearned(target.text, told.remember.remove, told.remember.add),
+        );
+        if (!diff) return {ok: true, answer, noteId: null, refused: null};
+        const refused = memoryRefusal(worker, diff);
+        if (refused) {
+            this.deps.log.warn(`[memory] ${worker}'s change from talking refused: ${refused}`);
+            return {ok: true, answer, noteId: null, refused};
+        }
+        const put = this.deps.workforce.putUp({
+            worker,
+            kind: 'prepared',
+            title: talkNoteTitle(message),
+            detail: `You told ${jobSpec(worker).name} at the desk: ${message.trim()}`,
+            draft: null,
+            source: {key: talkSourceKey(worker, fingerprint(`${message}\n${diff}`)), version: fingerprint(diff)},
+            sessionId: null,
+            memoryDiff: {file: target.file, diff},
+        });
+        if ('error' in put) return {error: put.error};
+        return {ok: true, answer, noteId: put.note.id, refused: null};
     }
 
     // ── Tidying ──

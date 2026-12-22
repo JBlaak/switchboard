@@ -15,6 +15,7 @@ import type {CaptureTarget} from '../src/domain/ask/model';
 import type {QuickRouteResult, RouteRequest} from '../src/domain/ask/model';
 import type {ClaudeRun} from '../src/domain/ask/route';
 import type {Project} from '../src/domain/project/project';
+import type {QuickAskReply} from '../src/domain/ask/quick-ask';
 
 /**
  * What Quick Ask does with each routing answer (R2), in main: the launch or
@@ -118,6 +119,7 @@ function harness({
     blaakTasksUrl = TASKS_URL,
     urls = {blaaktasks: TASKS_URL} as Record<string, string>,
     archived = [] as Project[],
+    askWorker = undefined as ((text: string) => Promise<QuickAskReply | null>) | undefined,
 } = {}) {
     const {router, requests, calls} = fakeRouter();
     const {cli, calls: cliCalls} = fakeCaller();
@@ -152,6 +154,7 @@ function harness({
         timers,
         ids: {newId: () => `capture-${++ids}`},
         log: silentLog,
+        askWorker,
     });
     /** Send `text`, answer it with `result`, and hand back the reply. */
     const ask = async (text: string, result: QuickRouteResult) => {
@@ -877,4 +880,38 @@ test('quick ask: a remote the search never offers is not opened', () => {
     assert.deepEqual(reply, {kind: 'unlocked'});
     assert.deepEqual(renderer.only('launchRequested'), []);
     assert.deepEqual(window, []);
+});
+
+test('quick ask: "ask <worker> …" is answered by the worker, without a routing call', async () => {
+    /* Given */
+    const asked: string[] = [];
+    const {service, requests} = harness({
+        askWorker: (text) => {
+            asked.push(text);
+            return Promise.resolve(
+                text.startsWith('ask Patricia') ? {kind: 'answered', text: 'Patricia: Every 10 minutes.'} : null,
+            );
+        },
+    });
+
+    /* When */
+    const reply = await service.route('ask Patricia how often do you look?');
+
+    /* Then */
+    assert.deepEqual(reply, {kind: 'answered', text: 'Patricia: Every 10 minutes.'});
+    assert.deepEqual(asked, ['ask Patricia how often do you look?']);
+    assert.equal(requests.length, 0);
+});
+
+test('quick ask: text that names no worker is routed as before', async () => {
+    /* Given */
+    const {service, requests} = harness({askWorker: () => Promise.resolve(null)});
+
+    /* When */
+    void service.route('ask the team about the upload test');
+    await new Promise((resolve) => setImmediate(resolve));
+
+    /* Then */
+    assert.equal(requests.length, 1);
+    assert.equal(requests[0].request.text, 'ask the team about the upload test');
 });

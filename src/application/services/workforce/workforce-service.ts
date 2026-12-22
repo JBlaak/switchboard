@@ -147,8 +147,20 @@ export class WorkforceService {
         this.setHired(job, true);
     }
 
-    /** Let a new job go. Clearing its notes and sessions comes with its desk (#574, #579). */
+    /**
+     * Let a new job go (its desk, #574): its notes for you come off the board
+     * as no longer needed, its sessions archive, and it is no longer hired.
+     * Its memory files stay, so hiring it again remembers.
+     */
     public letGo(job: NewJob): void {
+        if (!isNewJob(job)) return;
+        const now = this.deps.clock.now();
+        for (const note of [...this.notes.values()]) {
+            if (note.worker !== job || note.state !== 'for-you') continue;
+            const ended = wentStale(note, now);
+            if ('ok' in ended) this.write(ended.note);
+        }
+        for (const [sessionId, worker] of this.sessions) if (worker === job) this.archive(sessionId);
         this.setHired(job, false);
     }
 
