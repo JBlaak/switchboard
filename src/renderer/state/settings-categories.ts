@@ -14,6 +14,7 @@ export const SETTINGS_CATEGORIES = [
     {id: 'appearance', label: 'Appearance', hint: 'Sidebar, weather and Dock icon'},
     {id: 'integrations', label: 'Integrations', hint: 'Tasks, Bugsnag and the Planner'},
     {id: 'remote', label: 'Phone & VMs', hint: 'Phone access and remote machines'},
+    {id: 'workforce', label: 'Workforce', hint: 'Workers that prepare work for you'},
     {id: 'about', label: 'About', hint: 'Version'},
 ] as const;
 

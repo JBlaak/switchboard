@@ -79,6 +79,7 @@ export const DEFAULT_ANSWERS: Answers = {
         trending: {multiplier: 3, minEvents: 20},
         mcpMissing: false,
     },
+    workforceCap: 25,
 
     // Host actions with nothing to answer; a test reads them with `callsTo`
     openExternal: undefined,

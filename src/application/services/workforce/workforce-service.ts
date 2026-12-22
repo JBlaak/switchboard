@@ -142,7 +142,7 @@ export class WorkforceService {
 
     // ── Hiring ──
 
-    /** Hire a new job. No UI reaches this before #579. */
+    /** Hire a new job: Settings › Workforce, through `hireWorker` (#579), which seeds its memory first. */
     public hire(job: NewJob): void {
         this.setHired(job, true);
     }
