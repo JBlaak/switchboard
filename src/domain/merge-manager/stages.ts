@@ -177,11 +177,17 @@ export interface LaneOutcome {
 /**
  * Every PR's stage in one Switchboard lane, in land order. `conflicts` holds
  * what a test rebase found for a waiting PR (#435), which outranks GitHub's
- * `dirty`.
+ * `dirty`; `checksToCome` the PRs whose checks GitHub may not list yet.
  */
 export function switchboardLaneStages(
     entries: readonly LaneEntry[],
-    lane: {trunk: string; rules: TrunkRules; now: number; conflicts?: ReadonlyMap<string, boolean>},
+    lane: {
+        trunk: string;
+        rules: TrunkRules;
+        now: number;
+        conflicts?: ReadonlyMap<string, boolean>;
+        checksToCome?: ReadonlySet<string>;
+    },
 ): LaneOutcome[] {
     const ordered = [...entries].sort(byLandOrder);
     const outcomes = new Map<string, LaneOutcome>();
@@ -214,7 +220,8 @@ export function switchboardLaneStages(
             continue;
         }
         const setAside = outcomes.get(landed.key)?.setAside ?? null;
-        outcomes.set(landed.key, {key: landed.key, stage: {kind: 'head', step: headStep(read, lane.rules)}, setAside});
+        const step = headStep(read, lane.rules, lane.checksToCome?.has(landed.key));
+        outcomes.set(landed.key, {key: landed.key, stage: {kind: 'head', step}, setAside});
         break;
     }
 
@@ -302,14 +309,15 @@ export function landedFacts(read: LanePullRequestRead, rules: TrunkRules): Lande
 /**
  * The head's step: updating while it is behind the trunk or a deciding check
  * was cancelled (it needs a new run), checks while a required one has not
- * reported or any deciding one runs, merging once they all passed.
+ * reported, any deciding one runs, or none shows but some may still come
+ * (`toCome`), merging once they all passed.
  */
-export function headStep(read: LanePullRequestRead, rules: TrunkRules): HeadStep {
+export function headStep(read: LanePullRequestRead, rules: TrunkRules, toCome = false): HeadStep {
     if (read.mergeState === 'behind') return 'updating';
     const checks = deciding(read, rules);
     if (checks.some((check) => check.state === 'cancelled')) return 'updating';
     const missing = rules.requiredChecks.some((context) => !read.checks.some((check) => check.name === context));
-    return missing || checks.some(unfinished) ? 'checks' : 'merging';
+    return toCome || missing || checks.some(unfinished) ? 'checks' : 'merging';
 }
 
 // ── Shared ──

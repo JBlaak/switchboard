@@ -306,23 +306,22 @@ function useLanguage(path: string): string | null {
  */
 function useProgressiveCount(total: number, initial: number, resetKey: string): number {
     const [state, setState] = useState({key: resetKey, shown: initial});
-    let shown = state.shown;
-    if (state.key !== resetKey) {
-        shown = initial;
-        setState({key: resetKey, shown: initial});
-    }
+    // Derived, not set while rendering: a step of the old layout can still be
+    // pending in its transition, and a reset would drop the new layout's first
+    // step with it, leaving the file blank.
+    const shown = state.key === resetKey ? state.shown : initial;
     useEffect(() => {
         if (shown >= total) return;
         const frame = requestAnimationFrame(() => {
             startTransition(() => {
-                setState((current) =>
-                    current.key === resetKey
-                        ? {key: resetKey, shown: Math.min(total, current.shown + STEP_ROWS)}
-                        : current,
-                );
+                setState((current) => ({
+                    key: resetKey,
+                    shown: Math.min(total, (current.key === resetKey ? current.shown : initial) + STEP_ROWS),
+                }));
             });
         });
         return () => cancelAnimationFrame(frame);
-    }, [shown, total, resetKey]);
+        // On `state`, not only `shown`: a step that lands on the same count still needs the next one.
+    }, [state, shown, total, initial, resetKey]);
     return Math.min(shown, total);
 }

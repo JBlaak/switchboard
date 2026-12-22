@@ -109,7 +109,7 @@ export interface MergeManagerServiceDeps {
     timers: Timers;
     log: Logger;
     /** Updates, tests and merges each Switchboard lane's head (#435); without it the lanes are only read. */
-    runner?: Pick<LaneRunner, 'run' | 'conflicts'>;
+    runner?: Pick<LaneRunner, 'run' | 'conflicts' | 'checksToCome'>;
 }
 
 /** One repository's lane just after a read was folded in: what the fix errands start from (#437). */
@@ -478,7 +478,8 @@ export class MergeManagerService {
             ...newcomers,
         ];
         const conflicts = kind === 'switchboard' ? this.deps.runner?.conflicts(read) : undefined;
-        const sync = syncLane(known, read, kind, this.deps.clock.now(), conflicts);
+        const checksToCome = kind === 'switchboard' ? this.deps.runner?.checksToCome(read) : undefined;
+        const sync = syncLane(known, read, kind, this.deps.clock.now(), conflicts, checksToCome);
         const landedKeys = new Set(sync.landed.map((pr) => pr.key));
         for (const pr of read.pullRequests) {
             const key = landedKey(pr.repository, pr.number);

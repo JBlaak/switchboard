@@ -20,9 +20,9 @@ import type {
 import type {LandedStore} from '../src/application/ports/landed-store';
 import type {LaneSavings} from '../src/application/ports/lane-savings';
 import type {TestRebaseAnswer} from '../src/application/ports/test-rebase';
-import type {LandedPullRequest, LanePullRequestRead, LaneSaving} from '../src/domain/merge-manager/model';
+import type {LandedPullRequest, LanePullRequestRead, LaneSaving, TrunkRules} from '../src/domain/merge-manager/model';
 import {fakeRenderer, fakeTimers, silentLog} from './support/fakes';
-import {MIN, NOW, REPO, RULES, prRead} from './support/merge-manager-fixtures';
+import {MIN, NOW, NO_RULES, REPO, RULES, prRead} from './support/merge-manager-fixtures';
 
 class MemoryLandedStore implements LandedStore {
     public readonly rows = new Map<string, LandedPullRequest>();
@@ -53,6 +53,7 @@ class MemorySavings implements LaneSavings {
 interface World {
     prs: Record<number, LanePullRequestRead>;
     trunkOid: string;
+    rules: TrunkRules;
     /** What the next merges answer, in turn; a merge with none left merges. */
     merges: (MergeAnswer | (() => MergeAnswer))[];
     /** What the next updates answer, in turn; an update with none left rebases the branch. */
@@ -68,6 +69,7 @@ function setup(prs: LanePullRequestRead[], world: Partial<World> = {}) {
     const state: World = {
         prs: Object.fromEntries(prs.map((pr) => [pr.number, pr])),
         trunkOid: 'trunk-1',
+        rules: RULES,
         merges: [],
         updates: [],
         behind: {},
@@ -88,7 +90,7 @@ function setup(prs: LanePullRequestRead[], world: Partial<World> = {}) {
             canPush: true,
             trunk: 'main',
             trunkOid: state.trunkOid,
-            rules: RULES,
+            rules: state.rules,
             mergeMethods: ['squash', 'merge'],
             pullRequests: numbers.map((number) => state.prs[number]).filter((pr) => pr !== undefined),
         }),
@@ -223,6 +225,53 @@ test('a 405 on merge updates the head again, never leaving it stuck', async () =
     /* Then */
     assert.deepEqual(writes, ['merge #1 at oid-1 by squash', 'update #1 at oid-1']);
     assert.deepEqual(stage(1), {kind: 'head', step: 'checks'});
+});
+
+test('a PR retargeted to the trunk is not merged before its checks show, only once they pass', async () => {
+    /* Given */
+    const {land, pass, state, writes, stage} = setup([prRead(1, {baseRef: 'below', checks: []})], {rules: NO_RULES});
+    await land(1);
+    state.now += 10 * MIN;
+    await pass();
+    const {checks} = prRead(1);
+
+    /* When */
+    state.prs[1] = {...state.prs[1], baseRef: 'main'};
+    await pass();
+    const retargeted = [stage(1), [...writes]];
+    state.now += MIN / 2;
+    state.prs[1] = {...state.prs[1], checks: [{name: 'Unit tests', state: 'running', startedAt: state.now}]};
+    await pass();
+    const running = [...writes];
+    state.now += 7 * MIN;
+    state.prs[1] = {...state.prs[1], checks};
+    await pass();
+
+    /* Then */
+    assert.deepEqual(retargeted, [{kind: 'head', step: 'checks'}, []]);
+    assert.deepEqual(running, []);
+    assert.deepEqual(writes, ['merge #1 at oid-1 by squash']);
+});
+
+test('a head without any checks merges after a minute, and a new head commit starts the minute again', async () => {
+    /* Given */
+    const {service, pass, state, writes} = setup([prRead(1, {checks: []})], {rules: NO_RULES});
+    await service.land(REPO, 1);
+    await pass();
+
+    /* When */
+    state.now += MIN - 1;
+    state.prs[1] = {...state.prs[1], headOid: 'pushed'};
+    await pass();
+    state.now += MIN - 1;
+    await pass();
+    const before = [...writes];
+    state.now += 1;
+    await pass();
+
+    /* Then */
+    assert.deepEqual(before, []);
+    assert.deepEqual(writes, ['merge #1 at pushed by squash']);
 });
 
 test('a green head behind the trunk right before the merge is updated instead of merged', async () => {

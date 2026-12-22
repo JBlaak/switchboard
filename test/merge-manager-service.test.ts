@@ -632,6 +632,7 @@ test('a merge the lane runner had refused sends its PR to Needs you, and that is
     let refused = false;
     const runner: MergeManagerServiceDeps['runner'] = {
         conflicts: () => new Map(),
+        checksToCome: () => new Set(),
         run: async (read) => {
             if (refused) return {asides: [], conflictsChanged: false, reread: false};
             refused = true;
