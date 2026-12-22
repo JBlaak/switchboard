@@ -160,6 +160,14 @@
     color: var(--sb-text-dim);
 }
 
+.wb-note-plan {
+    margin: 0;
+    padding-left: 20px;
+    font-size: 13px;
+    line-height: 1.45;
+    color: var(--sb-text-dim);
+}
+
 .wb-actions {
     display: flex;
     flex-wrap: wrap;

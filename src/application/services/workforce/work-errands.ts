@@ -138,7 +138,7 @@ export class WorkErrands {
             options: {
                 permissionMode: 'dontAsk',
                 initialPrompt: workPrompt(request.task, worktree, request.data ?? null),
-                allowedTools: workAllowedTools(spec.allowedTools),
+                allowedTools: workAllowedTools(spec.workTools ?? spec.allowedTools),
             },
         });
         if (!started.ok) {
