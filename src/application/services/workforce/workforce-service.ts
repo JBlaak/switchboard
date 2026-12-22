@@ -41,6 +41,7 @@ import {
     wentStale,
 } from '../../../domain/workforce/notes';
 import {workforceView} from '../../../domain/workforce/view';
+import type {BreakState} from '../../../domain/workforce/break';
 import type {JobId, NewJob} from '../../../domain/workforce/catalogue';
 import type {ManagerSwitches} from '../../../domain/workforce/hire';
 import type {Note, NoteInput, NoteResult} from '../../../domain/workforce/notes';
@@ -74,6 +75,8 @@ export interface WorkforceServiceDeps {
     clock: Clock;
     ids: IdGenerator;
     log: Logger;
+    /** The break as it stands (#570). Absent, never on a break. */
+    breaks?: () => BreakState;
 }
 
 export class WorkforceService {
@@ -82,6 +85,7 @@ export class WorkforceService {
     /** Notes whose Yes is with the job now, so a second press sends nothing twice. */
     private readonly sending = new Set<string>();
     private readonly learners = new Set<(event: LearnEvent) => void>();
+    private readonly changeListeners = new Set<(view: WorkforceView) => void>();
     /** The view last pushed, or as it stood at launch: the renderer asks for that one itself (`view`). */
     private pushed = '';
 
@@ -106,7 +110,13 @@ export class WorkforceService {
     public view(): WorkforceView {
         const now = this.deps.clock.now();
         this.forgetBefore(startOfDay(now));
-        return workforceView(this.hired(), [...this.notes.values()], [...this.sessions.keys()], now);
+        return workforceView(
+            this.hired(),
+            [...this.notes.values()],
+            [...this.sessions.keys()],
+            now,
+            this.deps.breaks?.(),
+        );
     }
 
     public note(id: string): Note | null {
@@ -133,6 +143,17 @@ export class WorkforceService {
     /** Let a new job go. Clearing its notes and sessions comes with its desk (#574, #579). */
     public letGo(job: NewJob): void {
         this.setHired(job, false);
+    }
+
+    /** The break started, changed or ended (#570): push it. */
+    public breakChanged(): void {
+        this.push();
+    }
+
+    /** Every view pushed: who is hired, notes, the break. Answers the unsubscribe. */
+    public onChanged(cb: (view: WorkforceView) => void): () => void {
+        this.changeListeners.add(cb);
+        return () => this.changeListeners.delete(cb);
     }
 
     /** A manager's switch may have moved: push if who is hired changed. */
@@ -337,5 +358,6 @@ export class WorkforceService {
         if (text === this.pushed) return;
         this.pushed = text;
         this.deps.renderer.workforceChanged(view);
+        for (const cb of [...this.changeListeners]) cb(view);
     }
 }

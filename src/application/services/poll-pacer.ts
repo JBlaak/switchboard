@@ -13,6 +13,11 @@
  * within its `attentionGap`. A refresh counts as the interval's run, so
  * the next tick is a full interval later.
  *
+ * A workforce break (#570) stops every poll but the exempt ones
+ * (`pausedOnBreak`), attention included; when it ends each is rescheduled
+ * from its last run, so one whose interval passed during the break runs
+ * once at once, and the others carry on.
+ *
  * The services barely know: they still call `setInterval` and `poll`. Only
  * attention needs their names, and a poller with a refresh of its own (the
  * Merging host, which may reconnect to its VM instead) says so through
@@ -21,6 +26,7 @@
 import {
     NOTHING_ON_SCREEN,
     attentionGap,
+    pausedOnBreak,
     pollInterval,
     pollersOnFocus,
     pollersOnScreen,
@@ -48,7 +54,7 @@ export class PollPacer {
     private readonly polls = new Set<PacedPoll>();
     private readonly actions = new Map<PollerName, () => void>();
     /** Mains and watched until told otherwise: today's pace. */
-    private current: PollConditions = {onBattery: false, watched: true};
+    private current: PollConditions = {onBattery: false, watched: true, onBreak: false};
     private onScreen: OnScreen = NOTHING_ON_SCREEN;
 
     constructor(private readonly deps: PollPacerDeps) {}
@@ -89,6 +95,11 @@ export class PollPacer {
         this.change({...this.current, watched});
     }
 
+    /** The workforce went on a break, or came back from one (#570). */
+    public breakChanged(onBreak: boolean): void {
+        this.change({...this.current, onBreak});
+    }
+
     /** Refresh `name` with this rather than by running its intervals now. */
     public refreshWith(name: PollerName, action: () => void): void {
         this.actions.set(name, action);
@@ -113,10 +124,11 @@ export class PollPacer {
 
     /**
      * Run a poller now, for attention: not when it is not polling (stopped, or
-     * never started, as under the end-to-end suite), and not when it ran within
-     * the gap. Answers whether it ran.
+     * never started, as under the end-to-end suite), not on a break that stops
+     * it, and not when it ran within the gap. Answers whether it ran.
      */
     public refresh(name: PollerName): boolean {
+        if (pausedOnBreak(name, this.current)) return false;
         const polls = [...this.polls].filter((poll) => poll.name === name);
         if (polls.length === 0) return false;
         const now = this.now();
@@ -135,15 +147,20 @@ export class PollPacer {
     }
 
     private change(next: PollConditions): void {
-        if (next.onBattery === this.current.onBattery && next.watched === this.current.watched) return;
+        const same =
+            next.onBattery === this.current.onBattery &&
+            next.watched === this.current.watched &&
+            next.onBreak === this.current.onBreak;
+        if (same) return;
         this.current = next;
         for (const poll of [...this.polls]) this.schedule(poll);
     }
 
-    /** Set the poll's next run from its last; one already due runs now. */
+    /** Set the poll's next run from its last; one already due runs now. None on a break that stops it. */
     private schedule(poll: PacedPoll): void {
         this.deps.timers.clearTimeout(poll.timer);
         poll.timer = null;
+        if (pausedOnBreak(poll.name, this.current)) return;
         const due = poll.lastRun + pollInterval(poll.baseMs, this.current) - this.now();
         if (due <= 0) {
             this.run(poll);

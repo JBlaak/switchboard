@@ -107,6 +107,7 @@ import type {LandResult} from '../application/services/merge-manager-service';
 import type {TryAgainResult} from '../application/services/fix-errand-service';
 import type {GitHubWrite} from '../application/ports/github-cli';
 import type {BugDetail, FixPreparation} from '../application/services/bug-fix-service';
+import type {BreakState} from '../domain/workforce/break';
 import type {JobId} from '../domain/workforce/catalogue';
 import type {Note, NoteResult} from '../domain/workforce/notes';
 import type {WorkforceView} from '../domain/workforce/view';
@@ -359,6 +360,10 @@ export interface SwitchboardApi {
     workforceTakeOver(noteId: string): Promise<NoteResult>;
     /** Dismiss a Needs you note until its source changes. */
     workforceDismiss(noteId: string): Promise<NoteResult>;
+    /** Give them a break until 08:00 (#570); nothing before the office shows. Answers the break. */
+    workforceStartBreak(): Promise<BreakState>;
+    /** Back to work: ends a break, and on battery keeps them working until plugged in or sleep. Answers the break. */
+    workforceBackToWork(): Promise<BreakState>;
     /** Hand merging off to a VM (#442), the one offered first when none is named. */
     mergeManagerHandOff(vmKey?: string): Promise<HandOffResult>;
     /** Bring merging back from the VM: it finishes its step and stops its errands. */

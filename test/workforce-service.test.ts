@@ -388,3 +388,36 @@ test('notes of a worker let go leave the board', () => {
     /* Then */
     assert.equal(service.view().notesCount, 0);
 });
+
+test('the view carries the break, and a change of break is pushed and told to listeners', () => {
+    /* Given */
+    const store = new MemoryWorkforceStore();
+    const clock = {now: () => MORNING};
+    const renderer = fakeRenderer();
+    const state = {breakOn: false};
+    const service = new WorkforceService({
+        store,
+        settings: memorySettings({[WORKFORCE_HIRED_KEY]: ['reviewer']}),
+        switches: () => ALL_SWITCHES_OFF,
+        jobs: new WorkerJobRegistry(),
+        archive: () => {},
+        renderer,
+        clock,
+        ids: {newId: () => 'n1'},
+        log: silentLog,
+        breaks: () =>
+            state.breakOn ? {on: true, reason: 'battery', until: null} : {on: false, reason: null, until: null},
+    });
+    const told: WorkforceView[] = [];
+    service.onChanged((view) => told.push(view));
+
+    /* When */
+    state.breakOn = true;
+    service.breakChanged();
+    service.breakChanged();
+
+    /* Then */
+    const pushed = renderer.only('workforceChanged').map(([, view]) => (view as WorkforceView).break);
+    assert.deepEqual(pushed, [{on: true, reason: 'battery', until: null}]);
+    assert.equal(told.length, 1);
+});
