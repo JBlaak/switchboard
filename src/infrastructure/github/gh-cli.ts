@@ -20,6 +20,9 @@
  * injected so the tests can feed recorded responses without `gh` installed.
  */
 import {execFile} from 'node:child_process';
+import {mkdtemp, rm, writeFile} from 'node:fs/promises';
+import {tmpdir} from 'node:os';
+import {join} from 'node:path';
 import type {
     BranchUpdate,
     BranchUpdateMethod,
@@ -97,6 +100,10 @@ import type {BranchPullRequest} from '../../domain/inbox/stage';
 import type {CiJob, Runner, TimedRun} from '../../domain/project/ci-job-queue';
 import {ciJobPaths, toActiveRuns, toCiJobs, toRunCompleted, toRunIds, toRunners, toTimedRun} from './gh-ci-jobs';
 import type {ReviewEvent} from '../../domain/session-work/review';
+import type {GitHubReviews, ReviewToPost} from '../../application/ports/github-reviews';
+import type {ReviewRequests} from '../../domain/workforce/reviewer';
+import {REVIEW_REQUESTS_SEARCH} from '../../domain/workforce/reviewer';
+import {REVIEW_REQUESTS_QUERY, postedReviewUrl, reviewPath, reviewPayload, toReviewRequests} from './gh-reviews';
 import {systemClock, type Clock, type Timers} from '../../application/ports/clock';
 import type {Logger} from '../../application/ports/logger';
 import {BUDGET_ALIAS, GraphqlBudget, toBudgetAnswer, withBudget} from './graphql-budget';
@@ -186,7 +193,7 @@ function isAuthFailure(result: GhResult): boolean {
     return result.code === 4 || /HTTP 401|Bad credentials|gh auth login|not logged in/i.test(result.stderr);
 }
 
-export class GhCli implements GitHubCli {
+export class GhCli implements GitHubCli, GitHubReviews {
     private readonly run: GhRunner;
     private readonly budget: GraphqlBudget;
     private readonly clock: Clock;
@@ -715,6 +722,44 @@ export class GhCli implements GitHubCli {
             ['-f', 'event', event === 'REQUEST_CHANGES' ? 'REQUEST_CHANGES' : 'COMMENT'],
         ]);
         return answer.ok ? {ok: true} : answer;
+    }
+
+    // ── The Reviewer's (#575) ──
+
+    public async reviewRequests(): Promise<ReviewRequests | null> {
+        const data = await this.graphql('reviewRequests', REVIEW_REQUESTS_QUERY, {search: REVIEW_REQUESTS_SEARCH});
+        return data ? toReviewRequests(data) : null;
+    }
+
+    /**
+     * One review with its inline comments, in one REST request, so it is
+     * posted whole or not at all. The body goes through a private temporary
+     * file (`--input`): its comments are an array of objects, which `-f`
+     * fields cannot spell.
+     */
+    public async postReview(
+        repo: string,
+        number: number,
+        review: ReviewToPost,
+    ): Promise<GitHubWrite<{url: string | null}>> {
+        if (!issueRef(repo, number) || !/^[0-9a-f]{7,64}$/i.test(review.headSha)) {
+            return {ok: false, reason: 'That review cannot be posted'};
+        }
+        if (review.verdict !== 'COMMENT' && review.verdict !== 'REQUEST_CHANGES') {
+            return {ok: false, reason: 'Only a comment or a change request is posted'};
+        }
+        const folder = await mkdtemp(join(tmpdir(), 'switchboard-review-'));
+        const file = join(folder, 'review.json');
+        try {
+            await writeFile(file, reviewPayload(review), {encoding: 'utf8', mode: 0o600});
+            const result = await this.run(['api', '--method', 'POST', reviewPath(repo, number), '--input', file]);
+            if (result.missing) return {ok: false, reason: 'gh is not installed'};
+            if (isAuthFailure(result)) return {ok: false, reason: 'gh is not signed in to github.com'};
+            if (result.code !== 0) return {ok: false, reason: failureReason(result)};
+            return {ok: true, url: postedReviewUrl(result.stdout)};
+        } finally {
+            await rm(folder, {recursive: true, force: true});
+        }
     }
 
     /** Run a mutation; answer its `data`, or why it did not go through. */
