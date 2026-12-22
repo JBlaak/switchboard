@@ -9,7 +9,7 @@ import type {TimerHandle, Timers} from '../src/application/ports/clock';
 import type {GitWrite} from '../src/application/ports/git-workspace';
 import {KILL_GRACE_MS, ScheduleService} from '../src/application/services/schedule-service';
 import {SCHEDULE_CREATOR_TEMPLATE} from '../src/domain/schedule/creator-template';
-import type {ScheduleServiceDeps} from '../src/application/services/schedule-service';
+import type {ScheduleRunCost, ScheduleServiceDeps} from '../src/application/services/schedule-service';
 import {MemoryScheduleRunStore} from '../src/application/services/support/memory-schedule-runs';
 import {encodeProjectPath} from '../src/domain/project/project-path';
 import type {Usage} from '../src/domain/usage/usage';
@@ -124,6 +124,7 @@ function service(
         week?: number | null;
         git?: ScheduleServiceDeps['git'];
         onBreak?: () => boolean;
+        extra?: Partial<ScheduleServiceDeps>;
     } = {},
 ) {
     const runs = new MemoryScheduleRunStore();
@@ -154,6 +155,7 @@ function service(
         git: options.git,
         archive: (sessionId) => archived.push(sessionId),
         onBreak: options.onBreak,
+        ...options.extra,
     });
     const changes: number[] = [];
     engine.onChanged(() => changes.push(1));
@@ -672,4 +674,74 @@ test('an old creator command that still points at the brain tab is replaced, an 
     const replaced = fs.readFileSync(path.join(commandsDir, 'create-switchboard-schedule.md'), 'utf8');
     assert.equal(replaced, SCHEDULE_CREATOR_TEMPLATE);
     assert.equal(fs.readFileSync(path.join(editedDir, 'create-switchboard-schedule.md'), 'utf8'), 'My own version.');
+});
+
+// ── The workforce (#569) ──
+
+test("once Pa's share applies it gates scheduled runs instead of the file's week cap", async () => {
+    /* Given */
+    const w = world({nightly: schedule('name: Nightly\ncron: 0 3 * * *\nweek-cap: 80\nworktree: false')});
+    const stopped = service(w, {
+        week: 10,
+        extra: {budgetGate: {applies: () => true, check: async () => "Pa's share of the week is used"}},
+    });
+    stopped.turnOn('nightly');
+    const pastFileCap = service(w, {week: 95, extra: {budgetGate: {applies: () => true, check: async () => null}}});
+    pastFileCap.turnOn('nightly');
+
+    /* When */
+    await tickAtThree(stopped);
+    await tickAtThree(pastFileCap);
+
+    /* Then */
+    const [run] = stopped.runs.runsOf(w.keyOf('nightly'), 10);
+    assert.deepEqual([run.status, run.reason], ['skipped', "Pa's share of the week is used"]);
+    assert.equal(stopped.runner.started.length, 0);
+    assert.equal(pastFileCap.runner.started.length, 1);
+});
+
+test("until Pa's share applies, the file's week cap gates as before and the gate is not asked", async () => {
+    /* Given */
+    const w = world({nightly: schedule('name: Nightly\ncron: 0 3 * * *\nweek-cap: 80\nworktree: false')});
+    let asked = 0;
+    const s = service(w, {
+        week: 84,
+        extra: {
+            budgetGate: {
+                applies: () => false,
+                check: async () => {
+                    asked++;
+                    return null;
+                },
+            },
+        },
+    });
+    s.turnOn('nightly');
+
+    /* When */
+    await tickAtThree(s);
+
+    /* Then */
+    const [run] = s.runs.runsOf(w.keyOf('nightly'), 10);
+    assert.deepEqual([run.status, run.reason, asked], ['skipped', 'the week was at 84%, past its 80% cap', 0]);
+});
+
+test('a run that ended tells the ledger what it cost, with the week before and after', async () => {
+    /* Given */
+    const w = world({nightly: schedule('name: Nightly\ncron: 0 3 * * *\nworktree: false\ncli:\n  model: sonnet')});
+    const costs: ScheduleRunCost[] = [];
+    const s = service(w, {extra: {onRunEnded: (run) => costs.push(run)}});
+    s.turnOn('nightly');
+    await tickAtThree(s);
+
+    /* When */
+    s.runner.started[0].end({stdout: resultJson('Did it.', {total_cost_usd: 0.42, usage: {output_tokens: 10}})});
+    await flush();
+
+    /* Then */
+    assert.equal(costs.length, 1);
+    assert.deepEqual(
+        [costs[0].cost?.costUsd, costs[0].model, costs[0].weekBefore, costs[0].weekAfter, costs[0].quiet],
+        [0.42, 'sonnet', 40, 40, true],
+    );
 });

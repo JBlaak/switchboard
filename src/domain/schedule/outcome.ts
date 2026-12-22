@@ -19,10 +19,8 @@ export interface CliResult {
 /** The report's first line when a run found nothing to do; such runs arrive seen. */
 export const NOTHING_TO_DO = 'Nothing to do.';
 
-function asResult(value: unknown): CliResult | null {
-    if (typeof value !== 'object' || value === null) return null;
-    const v = value as Record<string, unknown>;
-    if (!('result' in v) && !('is_error' in v) && v.type !== 'result') return null;
+function asResult(v: Record<string, unknown> | null): CliResult | null {
+    if (!v) return null;
     return {
         result: typeof v.result === 'string' ? v.result : null,
         isError: v.is_error === true,
@@ -39,20 +37,103 @@ function tryParse(text: string): unknown {
     }
 }
 
-/** The CLI's final JSON in `stdout`, or null when there is none to be found. */
-export function parseCliResult(stdout: string): CliResult | null {
-    const whole = asResult(tryParse(stdout.trim()));
-    if (whole) return whole;
+/** Whether a parsed value is the CLI's result envelope. */
+function isEnvelope(value: unknown): value is Record<string, unknown> {
+    if (typeof value !== 'object' || value === null) return false;
+    const v = value as Record<string, unknown>;
+    return 'result' in v || 'is_error' in v || v.type === 'result';
+}
+
+/**
+ * The CLI's final JSON object in `stdout`, raw, or null: the whole of stdout,
+ * else the last line that is one (stream-json's `result` event included),
+ * else one that does not start its line, after a shell's own output.
+ */
+function findEnvelope(stdout: string): Record<string, unknown> | null {
+    const whole = tryParse(stdout.trim());
+    if (isEnvelope(whole)) return whole;
     const lines = stdout.split('\n');
     for (let i = lines.length - 1; i >= 0; i--) {
         const line = lines[i].trim();
         if (!line.startsWith('{')) continue;
-        const found = asResult(tryParse(line));
-        if (found) return found;
+        const found = tryParse(line);
+        if (isEnvelope(found)) return found;
     }
-    // A result object that does not start its line, after a shell's own output.
     const at = stdout.lastIndexOf('{"type":"result"');
-    return at >= 0 ? asResult(tryParse(stdout.slice(at).trim())) : null;
+    const tail = at >= 0 ? tryParse(stdout.slice(at).trim()) : undefined;
+    return isEnvelope(tail) ? tail : null;
+}
+
+/** The CLI's final JSON in `stdout`, or null when there is none to be found. */
+export function parseCliResult(stdout: string): CliResult | null {
+    return asResult(findEnvelope(stdout));
+}
+
+/** Tokens, as the CLI counts them for a run or one model in it. */
+export interface CliTokens {
+    input: number;
+    output: number;
+    cacheRead: number;
+    cacheWrite: number;
+}
+
+/** What one model in a run cost, at list price. */
+export interface CliModelCost extends CliTokens {
+    model: string;
+    costUsd: number;
+}
+
+/**
+ * What a run cost, from the result's `total_cost_usd`, `usage` and
+ * `modelUsage` (#569). List-price dollars, not a share of the subscription
+ * week: the ledger converts.
+ */
+export interface CliCost {
+    costUsd: number;
+    usage: CliTokens;
+    models: CliModelCost[];
+}
+
+function tokenCount(value: unknown): number {
+    return typeof value === 'number' && Number.isFinite(value) && value > 0 ? value : 0;
+}
+
+/** What the run in `stdout` cost, or null when its result says nothing of it. */
+export function parseCliCost(stdout: string): CliCost | null {
+    const envelope = findEnvelope(stdout);
+    if (!envelope || typeof envelope.total_cost_usd !== 'number' || !Number.isFinite(envelope.total_cost_usd)) {
+        return null;
+    }
+    const usage = (typeof envelope.usage === 'object' && envelope.usage !== null ? envelope.usage : {}) as Record<
+        string,
+        unknown
+    >;
+    const byModel = (
+        typeof envelope.modelUsage === 'object' && envelope.modelUsage !== null ? envelope.modelUsage : {}
+    ) as Record<string, unknown>;
+    const models: CliModelCost[] = [];
+    for (const [model, value] of Object.entries(byModel)) {
+        if (typeof value !== 'object' || value === null) continue;
+        const m = value as Record<string, unknown>;
+        models.push({
+            model,
+            costUsd: tokenCount(m.costUSD),
+            input: tokenCount(m.inputTokens),
+            output: tokenCount(m.outputTokens),
+            cacheRead: tokenCount(m.cacheReadInputTokens),
+            cacheWrite: tokenCount(m.cacheCreationInputTokens),
+        });
+    }
+    return {
+        costUsd: Math.max(0, envelope.total_cost_usd),
+        usage: {
+            input: tokenCount(usage.input_tokens),
+            output: tokenCount(usage.output_tokens),
+            cacheRead: tokenCount(usage.cache_read_input_tokens),
+            cacheWrite: tokenCount(usage.cache_creation_input_tokens),
+        },
+        models,
+    };
 }
 
 /** How the run's process ended. */
