@@ -328,6 +328,34 @@ test('a worker out of share runs no look and says till when', async () => {
     assert.equal(ran, false);
 });
 
+test("a look gets the job's tools but never its send tools, unless it names the one it needs", async () => {
+    /* Given */
+    const looks: Array<{tools: readonly string[]}> = [];
+    const runs = new WorkerRuns({
+        headless: {
+            look: async (request) => {
+                looks.push(request);
+                return doneResult({text: '{}'});
+            },
+            draft: async () => doneResult(),
+        },
+        budget: fakeBudget(),
+        workforce: fakeWorkforce(),
+        lookCwd: '/home',
+        log: silentLog,
+    });
+    const send = jobSpec('correspondent').sendTools[0];
+
+    /* When */
+    await runs.look({worker: 'correspondent', prompt: 'sweep'});
+    await runs.look({worker: 'correspondent', prompt: 'send', tools: [send, 'Bash', 'mcp__other__write']});
+
+    /* Then */
+    assert.deepEqual(looks[0].tools, jobSpec('correspondent').allowedTools);
+    assert.ok(!looks[0].tools.some((tool) => jobSpec('correspondent').sendTools.includes(tool)));
+    assert.deepEqual(looks[1].tools, [send]);
+});
+
 test('a connector that needs signing in puts up one reconnect note until it reads again', async () => {
     /* Given */
     const workforce = fakeWorkforce();

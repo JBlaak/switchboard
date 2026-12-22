@@ -1,0 +1,512 @@
+/**
+ * Pattie · Correspondent (#576): what her look finds waiting, the reply she
+ * drafts, the one tool a send gets, and when a note goes stale. Every run is
+ * a fake: nothing here reaches Slack or Gmail.
+ */
+import {test} from 'node:test';
+import assert from 'node:assert/strict';
+import type {WorkerLookRequest, WorkerLookResult} from '../src/application/ports/worker-look';
+import type {HeadlessResult} from '../src/application/services/headless-run';
+import {CorrespondentJob} from '../src/application/services/workforce/correspondent-job';
+import {WorkerRuns} from '../src/application/services/workforce/worker-runs';
+import {alreadyHad} from '../src/domain/workforce/cadence';
+import {
+    CORRESPONDENT_READ_TOOLS,
+    CORRESPONDENT_SEND_TOOLS,
+    GMAIL_REPLY_TOOL,
+    SLACK_SEND_TOOL,
+    parseLook,
+} from '../src/domain/workforce/correspondent';
+import type {ReplyDraft, WaitingThread} from '../src/domain/workforce/correspondent';
+import {jobSpec} from '../src/domain/workforce/catalogue';
+import type {Note, NoteInput, NoteResult} from '../src/domain/workforce/notes';
+import {DEFAULT_WORKING_HOURS} from '../src/domain/workforce/working-hours';
+import {silentLog} from './support/fakes';
+
+/** Tuesday 22 December 2026, 15:00 local. */
+const NOW = new Date(2026, 11, 22, 15, 0).getTime();
+const HOUR = 3_600_000;
+const iso = (ms: number): string => new Date(ms).toISOString();
+
+/** Runs answered in turn by `answers`; every request kept. */
+function fakeRuns(...answers: Array<WorkerLookResult | string>) {
+    const requests: WorkerLookRequest[] = [];
+    return {
+        requests,
+        look: async (request: WorkerLookRequest): Promise<WorkerLookResult> => {
+            requests.push(request);
+            const answer = answers.shift() ?? {error: 'no answer left'};
+            return typeof answer === 'string' ? {ok: true, text: answer, costUsd: 0.01} : answer;
+        },
+    };
+}
+
+function job(runs: ReturnType<typeof fakeRuns>, open: Note[] = []) {
+    const redrafts: Array<{id: string; draft: unknown; detail: string | null}> = [];
+    const correspondent = new CorrespondentJob({
+        runs,
+        workforce: {
+            redrafted: (id, draft, detail): NoteResult => {
+                redrafts.push({id, draft, detail});
+                return {error: 'not kept in this fake'};
+            },
+        },
+        openNotes: () => open,
+        workingHours: () => DEFAULT_WORKING_HOURS,
+        clock: {now: () => NOW},
+        log: silentLog,
+    });
+    return {correspondent, redrafts};
+}
+
+function slackThread(fields: Record<string, unknown> = {}): Record<string, unknown> {
+    return {
+        service: 'slack',
+        channel: 'C0FAKE1',
+        threadTs: '1766400000.000100',
+        threadId: null,
+        latest: '1766400000.000200',
+        from: 'Sam',
+        where: '#release',
+        waitingSince: iso(NOW - 3 * HOUR),
+        waitHours: null,
+        summary: 'Asks for the staging link',
+        messages: [{from: 'Sam', at: iso(NOW - 3 * HOUR), text: 'Can you send me the staging link?'}],
+        ...fields,
+    };
+}
+
+function lookText(fields: Record<string, unknown> = {}): string {
+    return JSON.stringify({slack: 'ok', gmail: 'ok', waiting: [], latest: [], ...fields});
+}
+
+const SLACK_DRAFT: ReplyDraft = {
+    service: 'slack',
+    channel: 'C0FAKE1',
+    threadTs: '1766400000.000100',
+    threadId: null,
+    replyTo: null,
+    from: 'Sam',
+    where: '#release',
+    text: 'Here it is: https://staging.example.com\n\n— sent from the board',
+    messages: [{from: 'Sam', at: '', text: 'Can you send me the staging link?'}],
+};
+
+const GMAIL_DRAFT: ReplyDraft = {
+    service: 'gmail',
+    channel: null,
+    threadTs: null,
+    threadId: 'thread-fake-9',
+    replyTo: 'message-fake-12',
+    from: 'Alex',
+    where: 'Invoice March',
+    text: 'Thanks Alex, I will pay it on Friday.',
+    messages: [],
+};
+
+function note(draft: ReplyDraft, fields: Partial<Note> = {}): Note {
+    return {
+        id: 'n1',
+        worker: 'correspondent',
+        kind: 'prepared',
+        title: 'Reply to Sam in #release',
+        detail: 'Asks for the staging link',
+        draft,
+        source: {key: 'slack:C0FAKE1:1766400000.000100', version: '1766400000.000200'},
+        sessionId: null,
+        createdAt: NOW - HOUR,
+        answeredAt: null,
+        state: 'for-you',
+        outcome: null,
+        sentLink: null,
+        reason: null,
+        changes: [],
+        redrafting: false,
+        memoryDiff: null,
+        ...fields,
+    };
+}
+
+// ── Look ──
+
+test('only threads that waited 2 working hours, or her memory’s wait for them, become candidates', async () => {
+    /* Given */
+    const runs = fakeRuns(
+        lookText({
+            waiting: [
+                slackThread({channel: 'C0FAKE1', waitingSince: iso(NOW - 3 * HOUR)}),
+                slackThread({channel: 'C0FAKE2', waitingSince: iso(NOW - 1 * HOUR)}),
+                slackThread({channel: 'C0FAKE3', waitingSince: iso(NOW - 1 * HOUR), waitHours: 0.5}),
+                {
+                    service: 'gmail',
+                    threadId: 'thread-fake-9',
+                    latest: 'message-fake-12',
+                    from: 'Alex',
+                    where: 'Invoice March',
+                    // Monday 16:00: one working hour that day and six on Tuesday.
+                    waitingSince: iso(new Date(2026, 11, 21, 16, 0).getTime()),
+                    summary: 'Asks when the invoice is paid',
+                    messages: [],
+                },
+            ],
+        }),
+    );
+    const {correspondent} = job(runs);
+
+    /* When */
+    const result = await correspondent.look();
+
+    /* Then */
+    assert.equal(result.kind, 'found');
+    assert.deepEqual(
+        result.kind === 'found' ? result.candidates.map((c) => [c.source.key, c.source.version, c.title]) : [],
+        [
+            ['gmail:thread-fake-9', 'message-fake-12', 'Reply to Alex: Invoice March'],
+            ['slack:C0FAKE1:1766400000.000100', '1766400000.000200', 'Reply to Sam in #release'],
+            ['slack:C0FAKE3:1766400000.000100', '1766400000.000200', 'Reply to Sam in #release'],
+        ],
+    );
+});
+
+test('a look reads with the read tools only and follows the threads already on the board', async () => {
+    /* Given */
+    const runs = fakeRuns(lookText());
+    const {correspondent} = job(runs, [note(SLACK_DRAFT)]);
+
+    /* When */
+    await correspondent.look();
+
+    /* Then */
+    const request = runs.requests[0];
+    assert.equal(request.worker, 'correspondent');
+    assert.equal(request.model, undefined);
+    assert.deepEqual(request.tools, CORRESPONDENT_READ_TOOLS);
+    assert.ok(!request.tools!.some((tool) => CORRESPONDENT_SEND_TOOLS.includes(tool)));
+    assert.match(request.data ?? '', /"key": "slack:C0FAKE1:1766400000.000100"/);
+});
+
+test('a look that could not read either service, or answered something else, is unknown, not empty', async () => {
+    /* Given */
+    const runs = fakeRuns(lookText({slack: 'unavailable', gmail: 'unavailable'}), 'I could not find anything.', {
+        error: 'Out of share till Mon',
+    });
+    const {correspondent} = job(runs);
+
+    /* When */
+    const neither = await correspondent.look();
+    const prose = await correspondent.look();
+    const refused = await correspondent.look();
+
+    /* Then */
+    assert.deepEqual(
+        [neither, prose, refused].map((r) => r.kind),
+        ['unknown', 'unknown', 'unknown'],
+    );
+    assert.deepEqual(refused, {kind: 'unknown', reason: 'Out of share till Mon'});
+});
+
+test("a look's answer keeps only whole threads of services it read, once each", () => {
+    /* Given */
+    const text =
+        'Here you go:\n' +
+        lookText({
+            gmail: 'unavailable',
+            waiting: [
+                slackThread(),
+                slackThread({summary: 'the same thread again'}),
+                slackThread({channel: 'C0FAKE2', latest: null}),
+                slackThread({channel: 'C0FAKE3', waitingSince: 'yesterday-ish'}),
+                {service: 'gmail', threadId: 't', latest: 'm', waitingSince: iso(NOW - 9 * HOUR)},
+            ],
+            latest: [
+                {key: 'gmail:t', latest: 'm2'},
+                {key: 'slack:C0FAKE9', latest: '1766400000.000900'},
+            ],
+        });
+
+    /* When */
+    const answer = parseLook(text);
+
+    /* Then */
+    assert.deepEqual(answer?.read, {slack: true, gmail: false});
+    assert.deepEqual(
+        answer?.waiting.map((t) => [t.channel, t.summary]),
+        [['C0FAKE1', 'Asks for the staging link']],
+    );
+    assert.deepEqual(
+        [...(answer?.latest ?? new Map())],
+        [
+            ['slack:C0FAKE9', '1766400000.000900'],
+            ['slack:C0FAKE1:1766400000.000100', '1766400000.000200'],
+        ],
+    );
+});
+
+test('a thread already up at the same message is not drafted again; a newer message is', async () => {
+    /* Given */
+    const runs = fakeRuns(
+        lookText({waiting: [slackThread()]}),
+        lookText({waiting: [slackThread({latest: '1766400000.000300'})]}),
+    );
+    const {correspondent} = job(runs);
+    const up = [note(SLACK_DRAFT)];
+
+    /* When */
+    const first = await correspondent.look();
+    const second = await correspondent.look();
+
+    /* Then */
+    const sources = [first, second].map((r) => (r.kind === 'found' ? r.candidates[0].source : null));
+    assert.equal(alreadyHad(sources[0]!, up), true);
+    assert.equal(alreadyHad(sources[1]!, up), false);
+});
+
+// ── Draft ──
+
+test('a draft writes the reply from the thread, which goes in the data, never the prompt', async () => {
+    /* Given */
+    const runs = fakeRuns(
+        lookText({waiting: [slackThread()]}),
+        JSON.stringify({reply: 'Here it is: https://staging.example.com'}),
+    );
+    const {correspondent} = job(runs);
+    const looked = await correspondent.look();
+    const candidate = looked.kind === 'found' ? looked.candidates[0] : null;
+
+    /* When */
+    const input = (await correspondent.draft(candidate!)) as NoteInput;
+
+    /* Then */
+    const request = runs.requests[1];
+    assert.equal(request.model, 'sonnet');
+    assert.deepEqual(request.tools, CORRESPONDENT_READ_TOOLS);
+    assert.match(request.data ?? '', /Can you send me the staging link\?/);
+    assert.doesNotMatch(request.prompt, /staging link/);
+    assert.equal(input.kind, 'prepared');
+    assert.equal(input.title, 'Reply to Sam in #release');
+    assert.deepEqual(input.source, {key: 'slack:C0FAKE1:1766400000.000100', version: '1766400000.000200'});
+    assert.deepEqual(
+        [(input.draft as ReplyDraft).text, (input.draft as ReplyDraft).channel, (input.draft as ReplyDraft).threadTs],
+        ['Here it is: https://staging.example.com', 'C0FAKE1', '1766400000.000100'],
+    );
+});
+
+test('no note when the draft finds no reply is needed', async () => {
+    /* Given */
+    const runs = fakeRuns(JSON.stringify({reply: null, why: 'Only a thanks'}));
+    const {correspondent} = job(runs);
+    const thread = parseLook(lookText({waiting: [slackThread()]}))!.waiting[0] as WaitingThread;
+
+    /* When */
+    const input = await correspondent.draft({source: {key: 'k', version: 'v'}, title: 't', context: thread});
+
+    /* Then */
+    assert.equal(input, null);
+});
+
+// ── Send ──
+
+test('Yes sends exactly the stored Slack reply in its thread, with the Slack send tool alone', async () => {
+    /* Given */
+    const runs = fakeRuns(JSON.stringify({sent: true, link: 'https://example.slack.com/archives/C0FAKE1/p1'}));
+    const {correspondent} = job(runs);
+
+    /* When */
+    const result = await correspondent.send(note(SLACK_DRAFT));
+
+    /* Then */
+    assert.deepEqual(result, {ok: true, link: 'https://example.slack.com/archives/C0FAKE1/p1'});
+    assert.equal(runs.requests.length, 1);
+    assert.deepEqual(runs.requests[0].tools, [SLACK_SEND_TOOL]);
+    assert.deepEqual(JSON.parse(runs.requests[0].data!), {
+        channel_id: 'C0FAKE1',
+        message: SLACK_DRAFT.text,
+        thread_ts: '1766400000.000100',
+    });
+    assert.ok(jobSpec('correspondent').sendTools.includes(SLACK_SEND_TOOL));
+    assert.ok(!jobSpec('correspondent').allowedTools.includes(SLACK_SEND_TOOL));
+});
+
+test('Yes on an email replies to the waiting message with the Gmail reply tool alone', async () => {
+    /* Given */
+    const runs = fakeRuns(JSON.stringify({sent: true, link: null}));
+    const {correspondent} = job(runs);
+
+    /* When */
+    const result = await correspondent.send(
+        note(GMAIL_DRAFT, {source: {key: 'gmail:thread-fake-9', version: 'message-fake-12'}}),
+    );
+
+    /* Then */
+    assert.deepEqual(result, {ok: true, link: null});
+    assert.deepEqual(runs.requests[0].tools, [GMAIL_REPLY_TOOL]);
+    assert.deepEqual(JSON.parse(runs.requests[0].data!), {messageId: 'message-fake-12', body: GMAIL_DRAFT.text});
+});
+
+test('a DM message not in a thread is answered in the DM, without starting a thread', async () => {
+    /* Given */
+    const runs = fakeRuns(JSON.stringify({sent: true, link: null}));
+    const {correspondent} = job(runs);
+
+    /* When */
+    await correspondent.send(note({...SLACK_DRAFT, channel: 'D0FAKE1', threadTs: null}));
+
+    /* Then */
+    assert.deepEqual(JSON.parse(runs.requests[0].data!), {channel_id: 'D0FAKE1', message: SLACK_DRAFT.text});
+});
+
+test('a send that failed, refused or said nothing clear is an error, and a note without a reply sends nothing', async () => {
+    /* Given */
+    const runs = fakeRuns(JSON.stringify({sent: false, why: 'channel_not_found'}), 'Done!', {
+        error: 'Out of share till Mon',
+    });
+    const {correspondent} = job(runs);
+
+    /* When */
+    const failed = await correspondent.send(note(SLACK_DRAFT));
+    const unclear = await correspondent.send(note(SLACK_DRAFT));
+    const refused = await correspondent.send(note(SLACK_DRAFT));
+    const empty = await correspondent.send(note(SLACK_DRAFT, {draft: {}}));
+
+    /* Then */
+    assert.deepEqual(failed, {error: 'channel_not_found'});
+    assert.match('error' in unclear ? unclear.error : '', /check the thread/);
+    assert.deepEqual(refused, {error: 'Out of share till Mon'});
+    assert.deepEqual(empty, {error: 'This note has no reply to send.'});
+    assert.equal(runs.requests.length, 3);
+});
+
+// ── Change ──
+
+test('Change redrafts the same reply with the instruction and keeps where it goes', async () => {
+    /* Given */
+    const runs = fakeRuns(JSON.stringify({reply: 'Link: https://staging.example.com'}));
+    const {correspondent, redrafts} = job(runs);
+
+    /* When */
+    await correspondent.redraft(note(SLACK_DRAFT), 'Shorter');
+
+    /* Then */
+    assert.match(runs.requests[0].prompt, /Shorter/);
+    assert.deepEqual(runs.requests[0].tools, CORRESPONDENT_READ_TOOLS);
+    assert.deepEqual(redrafts, [
+        {id: 'n1', draft: {...SLACK_DRAFT, text: 'Link: https://staging.example.com'}, detail: null},
+    ]);
+});
+
+test('a Change that failed brings the note back as it was, saying why', async () => {
+    /* Given */
+    const runs = fakeRuns({error: 'Out of share till Mon'});
+    const {correspondent, redrafts} = job(runs);
+
+    /* When */
+    await correspondent.redraft(note(SLACK_DRAFT), 'Shorter');
+
+    /* Then */
+    assert.deepEqual(redrafts[0].draft, SLACK_DRAFT);
+    assert.match(redrafts[0].detail ?? '', /Could not change the reply: Out of share till Mon/);
+});
+
+// ── Stale ──
+
+test('a note goes stale when the thread moved on since, and not when it could not be read', async () => {
+    /* Given */
+    const open = [note(SLACK_DRAFT)];
+    const key = 'slack:C0FAKE1:1766400000.000100';
+    const runs = fakeRuns(
+        lookText({latest: [{key, latest: '1766400000.000200'}]}),
+        lookText({latest: [{key, latest: '1766400000.000500'}]}),
+        {error: 'offline'},
+        lookText({slack: 'unavailable', latest: [{key, latest: '1766400000.000500'}]}),
+    );
+    const {correspondent} = job(runs, open);
+
+    /* When */
+    const stale: boolean[] = [];
+    for (let i = 0; i < 4; i++) {
+        await correspondent.look();
+        stale.push(await correspondent.isStale(open[0]));
+    }
+
+    /* Then */
+    assert.deepEqual(stale, [false, true, false, false]);
+});
+
+test('a reconnect note is never stale through her', async () => {
+    /* Given */
+    const runs = fakeRuns(lookText({latest: [{key: 'connector:Slack', latest: 'x'}]}));
+    const {correspondent} = job(runs);
+    await correspondent.look();
+
+    /* When */
+    const stale = await correspondent.isStale(
+        note(SLACK_DRAFT, {kind: 'needs-you', draft: null, source: {key: 'connector:Slack', version: 'needs-auth'}}),
+    );
+
+    /* Then */
+    assert.equal(stale, false);
+});
+
+// ── Through the workers' runs ──
+
+test('a connector that needs signing in puts up a reconnect note through her runs', async () => {
+    /* Given */
+    const notes: NoteInput[] = [];
+    const result = (text: string, connectors: HeadlessResult['connectors']): HeadlessResult => ({
+        status: 'done',
+        reason: null,
+        text,
+        cost: null,
+        connectors,
+        sessionId: null,
+        worktree: null,
+        quiet: true,
+        startedAt: NOW - 1000,
+        endedAt: NOW,
+    });
+    const looks: Array<{tools: readonly string[]; connectors: readonly string[]}> = [];
+    const runs = new WorkerRuns({
+        headless: {
+            look: async (request) => {
+                looks.push(request);
+                return result(lookText({gmail: 'unavailable'}), {Slack: 'ok', Gmail: 'needs-auth'});
+            },
+            draft: async () => result('', {}),
+        },
+        budget: {
+            canStart: async () => ({ok: true}),
+            record: (input) => ({...input, id: 'x'}),
+            readWeek: async () => ({percent: 40, reset: null}),
+            remainingUsd: () => 0.5,
+        },
+        workforce: {
+            putUp: (input) => {
+                notes.push(input);
+                return {error: 'not kept in this fake'};
+            },
+            tagSession: () => undefined,
+        },
+        lookCwd: '/home',
+        log: silentLog,
+    });
+    const correspondent = new CorrespondentJob({
+        runs,
+        workforce: {redrafted: () => ({error: 'unused'})},
+        openNotes: () => [],
+        workingHours: () => DEFAULT_WORKING_HOURS,
+        clock: {now: () => NOW},
+        log: silentLog,
+    });
+
+    /* When */
+    const looked = await correspondent.look();
+
+    /* Then */
+    assert.equal(looked.kind, 'found');
+    assert.deepEqual(looks[0].connectors, ['Slack', 'Gmail']);
+    assert.deepEqual(looks[0].tools, CORRESPONDENT_READ_TOOLS);
+    assert.deepEqual(
+        notes.map((n) => [n.worker, n.kind, n.title]),
+        [['correspondent', 'needs-you', 'Reconnect Gmail at claude.ai']],
+    );
+});
