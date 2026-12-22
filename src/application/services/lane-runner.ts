@@ -33,13 +33,16 @@ import {
     afterMerge,
     afterUpdate,
     beforeMerge,
+    checksToCome,
     confirmedConflicts,
     laneActions,
+    seenHead,
     updatesNotPushed,
     type FollowUp,
     type LaneAction,
     type LaneInput,
     type RunnerMemory,
+    type SeenHead,
     type TestRebaseResult,
 } from '../../domain/merge-manager/runner';
 import {landedKey, LANE_SAVINGS} from '../../domain/merge-manager/model';
@@ -78,12 +81,14 @@ export class LaneRunner {
         cancelled: Map<number, {at: number; forced: boolean}>;
         testRebases: Map<string, TestRebaseResult>;
         spared: Map<string, string>;
+        seen: Map<string, SeenHead>;
     } = {
         updated: new Map(EMPTY_MEMORY.updated),
         rerun: new Set(EMPTY_MEMORY.rerun),
         cancelled: new Map(EMPTY_MEMORY.cancelled),
         testRebases: new Map(EMPTY_MEMORY.testRebases),
         spared: new Map(EMPTY_MEMORY.spared),
+        seen: new Map(EMPTY_MEMORY.seen),
     };
     /** Each lane's trunk commit as last seen, by lower-case repository. */
     private readonly trunks = new Map<string, string>();
@@ -100,6 +105,22 @@ export class LaneRunner {
             read.trunkOid,
             this.remembered(),
         );
+    }
+
+    /**
+     * The lane's PRs GitHub lists no checks for yet, but may still: their head
+     * commit or base is new since the last read. Notes what each is at now.
+     */
+    public checksToCome(read: LaneRead): Set<string> {
+        const now = this.deps.clock.now();
+        const waiting = new Set<string>();
+        for (const pr of read.pullRequests) {
+            const key = landedKey(pr.repository, pr.number);
+            const seen = seenHead(this.memory.seen.get(key), pr, now);
+            this.memory.seen.set(key, seen);
+            if (checksToCome(pr, seen, now)) waiting.add(key);
+        }
+        return waiting;
     }
 
     /**
@@ -323,6 +344,7 @@ export class LaneRunner {
         for (const key of [...this.memory.updated.keys()]) if (!open.has(key)) this.memory.updated.delete(key);
         for (const key of [...this.memory.testRebases.keys()]) if (!open.has(key)) this.memory.testRebases.delete(key);
         for (const key of [...this.memory.spared.keys()]) if (!open.has(key)) this.memory.spared.delete(key);
+        for (const key of [...this.memory.seen.keys()]) if (!open.has(key)) this.memory.seen.delete(key);
     }
 
     private count(repository: string, kind: LaneSaving, count: number): void {

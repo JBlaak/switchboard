@@ -11,6 +11,11 @@
  * - **Green** is GitHub's `mergeStateStatus` saying it can merge (`clean`,
  *   `has_hooks`, or `unstable`: only a check that is not required failing)
  *   with every required context passed on that head commit.
+ * - **No checks yet**: GitHub takes a few seconds to list a pushed or
+ *   retargeted PR's checks. Without required checks to wait for, a PR with
+ *   none is given `NO_CHECKS_PATIENCE_MS` from when its head commit and base
+ *   were first seen (`checksToCome`); still none, the repository has no CI
+ *   for it and it merges.
  * - **The merge** is pinned to the green head commit, with the first method
  *   the repository's settings and its rules both allow: squash, else a merge
  *   commit (not under a linear history), else rebase.
@@ -46,6 +51,9 @@ export const UPDATE_PATIENCE_MS = 10 * 60_000;
 /** How long a cancelled run may keep going before it is force-cancelled. */
 export const FORCE_CANCEL_AFTER_MS = 2 * 60_000;
 
+/** How long a head commit without any check is given to show some, before it counts as having none. */
+export const NO_CHECKS_PATIENCE_MS = 60_000;
+
 /** The order merge methods are tried in. */
 const METHOD_ORDER: readonly MergeMethod[] = ['squash', 'merge', 'rebase'];
 
@@ -77,6 +85,15 @@ export interface RunnerMemory {
      * the errand's retry is not cancelled straight after.
      */
     readonly spared: ReadonlyMap<string, string>;
+    /** The head commit and base each PR is at, by key, and when it was first seen there. */
+    readonly seen: ReadonlyMap<string, SeenHead>;
+}
+
+/** A PR's head commit and base, and when it was first seen at them. */
+export interface SeenHead {
+    readonly headOid: string;
+    readonly baseRef: string;
+    readonly at: number;
 }
 
 export const EMPTY_MEMORY: RunnerMemory = {
@@ -85,7 +102,19 @@ export const EMPTY_MEMORY: RunnerMemory = {
     cancelled: new Map(),
     testRebases: new Map(),
     spared: new Map(),
+    seen: new Map(),
 };
+
+/** Where a PR is seen now: as before while its head commit and base are the same, else from `now`. */
+export function seenHead(before: SeenHead | undefined, read: LanePullRequestRead, now: number): SeenHead {
+    const {headOid, baseRef} = read;
+    return before?.headOid === headOid && before.baseRef === baseRef ? before : {headOid, baseRef, at: now};
+}
+
+/** Whether a PR has no checks yet but may still get some: a new head commit or base, seen only just now. */
+export function checksToCome(read: LanePullRequestRead, seen: SeenHead, now: number): boolean {
+    return read.checks.length === 0 && now - seen.at < NO_CHECKS_PATIENCE_MS;
+}
 
 /** One Switchboard lane after a poll placed it. */
 export interface LaneInput {
@@ -188,7 +217,8 @@ function headAction(
 /**
  * The head is green: GitHub says it can merge, and every required context
  * passed (or was skipped) on its head commit. Without required checks, every
- * check that ran must have.
+ * check that ran must have; whether one without any may still get some is
+ * settled before, by its step (`headStep`).
  */
 export function isGreen(read: LanePullRequestRead, rules: TrunkRules): boolean {
     if (!MERGEABLE_STATES.includes(read.mergeState)) return false;

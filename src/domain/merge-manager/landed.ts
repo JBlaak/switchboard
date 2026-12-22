@@ -133,7 +133,8 @@ export interface LaneSync {
  * Fold a lane read into the repository's landed PRs (`known`, any order).
  * A landed PR the read left out keeps what it had; a merged one is not read
  * again and keeps its stage. `conflicts` is what test rebases found of
- * waiting PRs in a Switchboard lane (#435), by key.
+ * waiting PRs in a Switchboard lane (#435), by key; `checksToCome` the PRs
+ * there whose checks GitHub may not list yet.
  */
 export function syncLane(
     known: readonly LandedPullRequest[],
@@ -141,6 +142,7 @@ export function syncLane(
     kind: LaneKind,
     now: number,
     conflicts?: ReadonlyMap<string, boolean>,
+    checksToCome?: ReadonlySet<string>,
 ): LaneSync {
     const reads = new Map(read.pullRequests.map((pr) => [landedKey(pr.repository, pr.number), pr]));
     const removed: string[] = [];
@@ -180,7 +182,9 @@ export function syncLane(
     }
 
     const staged =
-        kind === 'queue' ? stageQueueLane(kept, reads, now) : stageSwitchboardLane(kept, reads, read, now, conflicts);
+        kind === 'queue'
+            ? stageQueueLane(kept, reads, now)
+            : stageSwitchboardLane(kept, reads, read, now, conflicts, checksToCome);
     return {landed: staged, removed};
 }
 
@@ -203,12 +207,15 @@ function stageSwitchboardLane(
     read: LaneRead,
     now: number,
     conflicts: ReadonlyMap<string, boolean> | undefined,
+    checksToCome: ReadonlySet<string> | undefined,
 ): LandedPullRequest[] {
     const entries = prs
         .filter((pr) => pr.stage.kind !== 'merged' && reads.has(pr.key))
         .map((pr) => ({landed: pr, read: reads.get(pr.key)!}));
     const outcomes = new Map(
-        switchboardLaneStages(entries, {trunk: read.trunk, rules: read.rules, now, conflicts}).map((o) => [o.key, o]),
+        switchboardLaneStages(entries, {trunk: read.trunk, rules: read.rules, now, conflicts, checksToCome}).map(
+            (o) => [o.key, o],
+        ),
     );
     return prs.map((pr) => {
         const outcome = outcomes.get(pr.key);
