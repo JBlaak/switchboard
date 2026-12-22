@@ -18,6 +18,11 @@
  * Change keeps the note for you: the instruction is stored and the worker
  * redrafts the same note (`redrafting` until it does).
  *
+ * A note can carry a proposed change to the worker's memory (`memoryDiff`,
+ * #571): after No because, Change or Take over, or a whole note of its own
+ * when a memory file wants tidying (a **memory note**, source `memory:…`).
+ * Keep, Edit or Only this once answers it (`memoryAnswered`).
+ *
  * Done today is the done notes answered since local midnight: it clears at
  * the first look after midnight, and the notes themselves stay in SQLite for
  * the desks' history. Times are epoch ms.
@@ -38,6 +43,16 @@ export interface SourceRef {
     readonly key: string;
     readonly version: string | null;
 }
+
+/** A proposed change to one of the worker's memory files (#571), as a unified diff. */
+export interface MemoryDiff {
+    /** The file's name in the worker's folder: `general.md`, `owner-repo.md`. */
+    readonly file: string;
+    readonly diff: string;
+}
+
+/** Where a memory note's source key starts: `memory:<worker>/<file>`. */
+export const MEMORY_SOURCE_PREFIX = 'memory:';
 
 /** One Change the user asked for. */
 export interface NoteChange {
@@ -74,6 +89,8 @@ export interface Note {
     readonly changes: readonly NoteChange[];
     /** A Change was asked for and the worker has not redrafted yet. */
     readonly redrafting: boolean;
+    /** A memory change waiting for Keep, Edit or Only this once; null when there is none. */
+    readonly memoryDiff: MemoryDiff | null;
 }
 
 /** What a worker puts up. */
@@ -85,6 +102,8 @@ export interface NoteInput {
     readonly draft: unknown;
     readonly source: SourceRef | null;
     readonly sessionId: string | null;
+    /** A memory change it carries (a tidy-up); left out keeps the one a note already has. */
+    readonly memoryDiff?: MemoryDiff | null;
 }
 
 /** What `stale` notes say. */
@@ -121,6 +140,7 @@ export function placeNote(existing: readonly Note[], input: NoteInput, id: strin
         draft: input.draft,
         source: input.source,
         sessionId: input.sessionId ?? same?.sessionId ?? null,
+        memoryDiff: input.memoryDiff !== undefined ? input.memoryDiff : (same?.memoryDiff ?? null),
     };
     if (same?.state === 'for-you') return {kind: 'updated', note: {...same, ...content, redrafting: false}};
     if (same && same.source?.version === input.source?.version) return {kind: 'unchanged', note: same};
@@ -167,7 +187,30 @@ export function canSend(note: Note): string | null {
     if (note.state !== 'for-you') return 'That note was answered already.';
     if (note.kind !== 'prepared') return 'A Needs you note has nothing to send.';
     if (note.redrafting) return 'It is being redrafted; wait for the new draft.';
+    if (isMemoryNote(note)) return 'Keep or Edit the memory change instead.';
     return null;
+}
+
+/** A note that is only a memory change (a tidy-up): Keep, Edit or Only this once answer it, not Yes. */
+export function isMemoryNote(note: Note): boolean {
+    return note.source?.key.startsWith(MEMORY_SOURCE_PREFIX) === true;
+}
+
+/** A memory change proposed on the note (or taken away, with null). */
+export function withMemoryDiff(note: Note, memoryDiff: MemoryDiff | null): Note {
+    return {...note, memoryDiff};
+}
+
+/**
+ * Keep, Edit or Only this once answered the note's memory change: it is gone
+ * from the note, and a memory note that was for you is done with it (`sent`
+ * when kept, `dropped` when only this once).
+ */
+export function memoryAnswered(note: Note, kept: boolean, now: number): NoteResult {
+    if (!note.memoryDiff) return {error: 'There is no memory change on that note.'};
+    const cleared = withMemoryDiff(note, null);
+    if (!isMemoryNote(note) || note.state !== 'for-you') return {ok: true, note: cleared};
+    return {ok: true, note: done(cleared, kept ? 'sent' : 'dropped', now)};
 }
 
 /** Change: the instruction is kept and the note stays for you while the worker redrafts. */

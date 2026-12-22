@@ -12,7 +12,7 @@ import type Database from 'better-sqlite3';
 import {isJobId} from '../../domain/workforce/catalogue';
 import type {WorkforceStore} from '../../application/ports/workforce-store';
 import type {JobId} from '../../domain/workforce/catalogue';
-import type {Note} from '../../domain/workforce/notes';
+import type {MemoryDiff, Note} from '../../domain/workforce/notes';
 
 interface Row {
     id: string;
@@ -44,10 +44,17 @@ function toNote(row: Row): Note | null {
             reason: typeof note.reason === 'string' ? note.reason : null,
             changes: Array.isArray(note.changes) ? note.changes : [],
             redrafting: note.redrafting === true,
+            memoryDiff: toMemoryDiff(note.memoryDiff),
         };
     } catch {
         return null;
     }
+}
+
+/** A note's memory change (#571), or null for a row from before it or a damaged one. */
+function toMemoryDiff(value: unknown): MemoryDiff | null {
+    const diff = value as Partial<MemoryDiff> | null | undefined;
+    return typeof diff?.file === 'string' && typeof diff.diff === 'string' ? {file: diff.file, diff: diff.diff} : null;
 }
 
 function notes(rows: Row[]): Note[] {
