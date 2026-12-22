@@ -48,7 +48,7 @@ export const DESK_SEATS: Readonly<Record<OfficeJob, Point>> = {
     secretary: {x: 1024, y: 604},
 };
 
-/** Who would sit at a free desk, for its "Desk free" tag. */
+/** Who would sit at each desk, free or not. */
 export const JOB_NAMES: Readonly<Record<OfficeJob, string>> = {
     bug: 'Patrick',
     issue: 'Patience',

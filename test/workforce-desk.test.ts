@@ -15,6 +15,7 @@ import {
     shareFrom,
     shareLabel,
     talkData,
+    talkPrompt,
     talkNoteTitle,
     talkSourceKey,
     weekLine,
@@ -209,6 +210,15 @@ test('a question remembers nothing, plain text is the answer, and an unknown fil
     assert.deepEqual(question, {answer: 'Every 10 minutes.', remember: null});
     assert.deepEqual(plain, {answer: 'I look every 10 minutes.', remember: null});
     assert.equal(unknown.remember?.file, 'general.md');
+});
+
+test('talking tells the worker to look things up with its tools before saying it cannot see them', () => {
+    /* When */
+    const prompt = talkPrompt('secretary');
+
+    /* Then */
+    assert.match(prompt, /look it up with them first/);
+    assert.match(prompt, /Never say you cannot see something one of your tools reads/);
 });
 
 test('the talk data has the files, the last turns and the new message, in that order', () => {

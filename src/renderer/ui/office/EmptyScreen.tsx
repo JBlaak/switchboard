@@ -8,7 +8,8 @@ import {EmptyScreenPatch} from '../patch/EmptyScreenPatch';
 import {EmptyScreenManagers} from '../patch/EmptyScreenManagers';
 import {openRow} from '../session-list/actions';
 import {openBoard} from '../workforce/board-actions';
-import {openDesk} from '../workforce/desk-actions';
+import {openDesk, openManagerOwnPage} from '../workforce/desk-actions';
+import {jobSpec} from '../../../domain/workforce/catalogue';
 import {Office} from './Office';
 import {useOfficeSource} from './office-source';
 import type {JSX, RefObject} from 'react';
@@ -67,10 +68,12 @@ function EmptyScreenOffice({model, waterAfterMs}: {model: OfficeModel; waterAfte
     const seen = useSeen(anchor);
     const reducedMotion = useReducedMotion();
 
-    /** Every worker's desk page (#574); a manager's links to its own page. */
+    /** A new job's desk page (#574); a manager's own page straight away (its desk is in Settings › Workforce). */
     const openWorkerDesk = (workerId: string): void => {
         const job = model.workers.find((worker) => worker.id === workerId)?.job;
-        if (job) openDesk(job, 'office');
+        if (!job) return;
+        if (jobSpec(job).manager) openManagerOwnPage(job);
+        else openDesk(job, 'office');
     };
 
     return (

@@ -148,6 +148,8 @@ test.describe('with no new job hired', () => {
         await expect(managers.getByRole('button', {name: /^Hire/})).toHaveCount(0);
         await expect(row(page, 'Pax')).toContainText('Hired: always on');
         await expect(row(page, 'Patrick')).toContainText('Off until a Bugsnag project is linked');
+        await expect(row(page, 'Pax').getByRole('button', {name: 'Open desk'})).toBeVisible();
+        await expect(row(page, 'Patrick').getByRole('button', {name: 'Open desk'})).toHaveCount(0);
 
         /* When */
         await row(page, 'Patrick').getByRole('button', {name: 'Bugsnag settings'}).click();

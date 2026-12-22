@@ -12,8 +12,8 @@
  * - `taken-over`: Take over; its session moved to the user's own list.
  * - `stale`: its source moved on (a PR merged, a thread answered elsewhere):
  *   "no longer needed".
- * - `dismissed`: a Needs you note put away; it comes back when its source
- *   changes (`placeNote`).
+ * - `dismissed`: put away without an answer, so the worker learns nothing;
+ *   it comes back when its source changes (`placeNote`).
  *
  * Change keeps the note for you: the instruction is stored and the worker
  * redrafts the same note (`redrafting` until it does).
@@ -120,7 +120,7 @@ export type NoteResult = {readonly ok: true; readonly note: Note} | {readonly er
  *   new content and keeps its id and place;
  * - `unchanged`: the same source, at the same version, was answered already:
  *   nothing goes up, so a No is not asked again;
- * - a dismissed Needs you note whose source changed comes back (`updated`).
+ * - a dismissed note whose source changed comes back (`updated`).
  */
 export type Placement =
     | {readonly kind: 'new'; readonly note: Note}
@@ -242,9 +242,9 @@ export function takenOver(note: Note, now: number): NoteResult {
     return refused ? {error: refused} : {ok: true, note: done(note, 'taken-over', now)};
 }
 
-/** Dismiss, for a Needs you note only: put away until its source changes. */
+/** Dismiss: put away, unanswered, until its source changes. */
 export function dismissed(note: Note, now: number): NoteResult {
-    const refused = forYou(note) ?? (note.kind === 'needs-you' ? null : 'Only a Needs you note can be dismissed.');
+    const refused = forYou(note);
     return refused ? {error: refused} : {ok: true, note: done(note, 'dismissed', now)};
 }
 

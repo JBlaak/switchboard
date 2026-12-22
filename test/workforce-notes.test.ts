@@ -222,14 +222,30 @@ test('Take over ends the note', () => {
     assert.equal(done.sessionId, 's1');
 });
 
-test('only a Needs you note can be dismissed', () => {
+test('a prepared or a Needs you note can be dismissed, an answered one cannot', () => {
+    /* Given */
+    const answered = ok(dismissed(put(), MORNING));
+
     /* When */
-    const prepared = dismissed(put(), MORNING);
+    const prepared = ok(dismissed(put(), MORNING));
     const stuck = ok(dismissed(put({kind: 'needs-you'}), MORNING));
+    const again = dismissed(answered, MORNING + MINUTE);
 
     /* Then */
-    assert.ok('error' in prepared);
+    assert.equal(prepared.outcome, 'dismissed');
     assert.equal(stuck.outcome, 'dismissed');
+    assert.ok('error' in again);
+});
+
+test('a dismissed prepared note is not put up again at the same version', () => {
+    /* Given */
+    const away = ok(dismissed(put({source: {key: 'pr:owner/repo#4', version: 'a'}}), MORNING));
+
+    /* When */
+    const same = placeNote([away], input({source: {key: 'pr:owner/repo#4', version: 'a'}}), 'n2', MORNING + MINUTE);
+
+    /* Then */
+    assert.equal(same.kind, 'unchanged');
 });
 
 test('a stale note is done as no longer needed', () => {

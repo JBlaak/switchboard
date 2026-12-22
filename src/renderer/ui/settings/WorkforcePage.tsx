@@ -10,7 +10,7 @@
  *   the office comes with it.
  * - A hired job: Open desk and Let go (the desk's own Let go call).
  * - The managers: hired by their own switch, with a link to it; never a Hire
- *   button.
+ *   button. A hired one has Open desk too: the office opens its own page.
  *
  * Like Phone access and the Bug manager, nothing here waits for Save: every
  * control acts at once, through main, which pushes the new workforce view.
@@ -346,6 +346,11 @@ function ManagerRow({
                 </div>
                 <span className="wf-share">{worker ? shareLabel(worker.share) : ''}</span>
                 <div className="wf-row-actions">
+                    {on && (
+                        <button type="button" className="pa-btn" onClick={() => openDeskFromSettings(job)}>
+                            Open desk
+                        </button>
+                    )}
                     <button type="button" className="pa-btn" onClick={() => openSwitchPlace(info.place)}>
                         {info.link}
                     </button>
