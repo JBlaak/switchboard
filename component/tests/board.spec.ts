@@ -517,3 +517,65 @@ test.describe("Patricia's drafted review (#575)", () => {
         await expect(card(page, REVIEW.title).getByRole('button', {name: 'Post review'})).toBeVisible();
     });
 });
+
+test.describe("the Secretary's notes", () => {
+    const EVENT = {
+        id: 'ev1',
+        calendarId: 'primary',
+        title: 'Design review',
+        start: FIXTURE_NOW + 2 * HOUR,
+        end: FIXTURE_NOW + 3 * HOUR,
+        allDay: false,
+        version: 'etag-1',
+        link: null,
+        organizer: 'organizer@example.com',
+        otherAttendees: 3,
+        response: 'needsAction',
+        cancelled: false,
+        description: '',
+        conflicts: [],
+    };
+    const INVITE = note('invite', {
+        worker: 'secretary',
+        title: 'Decline \u201cDesign review\u201d',
+        detail: 'Clashes with Sprint planning',
+        draft: {kind: 'invite', event: EVENT, response: 'declined', note: 'Could we move it to Thursday?'},
+        source: {key: 'calendar:invite:primary/ev1', version: 'etag-1'},
+    });
+    const PREP = note('prep', {
+        worker: 'secretary',
+        title: 'Prep: Weekly sync',
+        detail: 'with 4 others',
+        draft: {kind: 'prep', event: {...EVENT, id: 'ev2', response: 'accepted'}, prep: 'Bring the release notes.'},
+        source: {key: 'calendar:prep:primary/ev2', version: 'etag-1'},
+    });
+    test.use({
+        answers: {
+            workforceView: {
+                ...VIEW,
+                workers: [
+                    {job: 'secretary', name: 'Patsy', title: 'Secretary', manager: false, status: '2 notes', ...WEEK},
+                ],
+                forYou: [INVITE, PREP],
+                doneToday: [],
+                notesCount: 2,
+                workerSessions: [],
+            },
+            scheduleManagerFacts: FACTS,
+        },
+    });
+
+    test('an invite shows the response Yes sends, and a prep note shows what to read with Done', async ({page}) => {
+        /* When */
+        await line(page).click();
+
+        /* Then */
+        const invite = card(page, INVITE.title);
+        await expect(invite.getByLabel('Response')).toContainText('Decline');
+        await expect(invite.getByLabel('Response')).toContainText('Could we move it to Thursday?');
+        await expect(invite.getByRole('button', {name: 'Send response'})).toBeVisible();
+        const prep = card(page, PREP.title);
+        await expect(prep.getByLabel('Prep note')).toContainText('Bring the release notes.');
+        await expect(prep.getByRole('button', {name: 'Done', exact: true})).toBeVisible();
+    });
+});
