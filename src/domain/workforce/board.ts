@@ -1,0 +1,187 @@
+/**
+ * The board (#573): what its columns and the sidebar Workforce line say, and
+ * what a key does on it. Pure, so it is tested in node; the board page and
+ * the sidebar line draw it.
+ *
+ * - **For you**: the notes for you, newest first, and the memory changes
+ *   still waiting for Keep, Edit or Only this once on notes answered today
+ *   (No, because… and Take over leave the note done, and the worker's
+ *   proposed change arrives on it afterwards).
+ * - **Doing now**: each hired worker's status line.
+ * - **Tonight**: the Schedule manager's runs due tonight, when its facts are
+ *   in.
+ * - **Done today**: crossed out, how each note ended, with a link to what
+ *   was sent.
+ */
+import {isMemoryNote} from './notes';
+import type {BreakState} from './break';
+import type {JobId} from './catalogue';
+import type {Note} from './notes';
+
+/** A prepared note's Yes, as its job says it. */
+export function yesLabel(job: JobId): string {
+    switch (job) {
+        case 'reviewer':
+            return 'Post review';
+        case 'correspondent':
+            return 'Send reply';
+        case 'secretary':
+            return 'Send response';
+        case 'runner':
+            return 'Start';
+        default:
+            return 'Yes';
+    }
+}
+
+/** What answers a note on the board: a prepared note's four, a Needs you note's three, or a memory change's. */
+export type NoteActions = 'prepared' | 'needs-you' | 'memory';
+
+export function noteActions(note: Note): NoteActions {
+    if (isMemoryNote(note)) return 'memory';
+    return note.kind === 'prepared' ? 'prepared' : 'needs-you';
+}
+
+/** Notes answered today whose proposed memory change still waits for an answer, newest first. */
+export function toRemember(doneToday: readonly Note[]): Note[] {
+    return doneToday.filter((note) => note.memoryDiff !== null);
+}
+
+/** What made the worker propose a memory change: "from your No, because…". */
+export function memoryCause(note: Note): string {
+    if (isMemoryNote(note)) return 'tidying up';
+    if (note.outcome === 'dropped') return 'from your No, because…';
+    if (note.outcome === 'taken-over') return 'from your Take over';
+    if (note.changes.length > 0) return 'from your Change';
+    return 'from your answer';
+}
+
+/** A Done today line: how the note ended, to be drawn crossed out. */
+export function doneLine(note: Note): string {
+    switch (note.outcome) {
+        case 'dropped':
+            return `${note.title} · dropped`;
+        case 'taken-over':
+            return `${note.title} · taken over`;
+        case 'stale':
+            return `${note.title} · no longer needed`;
+        case 'dismissed':
+            return `${note.title} · dismissed`;
+        default:
+            return note.title;
+    }
+}
+
+/** One line of the unified diff, as the memory block draws it. */
+export interface DiffRow {
+    readonly tone: 'add' | 'remove' | 'context' | 'meta';
+    readonly text: string;
+}
+
+export function diffRows(diff: string): DiffRow[] {
+    const lines = diff.replace(/\n$/, '').split('\n');
+    return lines.map((text): DiffRow => {
+        if (text.startsWith('+++') || text.startsWith('---') || text.startsWith('@@')) return {tone: 'meta', text};
+        if (text.startsWith('+')) return {tone: 'add', text};
+        if (text.startsWith('-')) return {tone: 'remove', text};
+        return {tone: 'context', text};
+    });
+}
+
+/** `HH:MM`, local time. */
+export function clock(at: number): string {
+    const date = new Date(at);
+    return `${String(date.getHours()).padStart(2, '0')}:${String(date.getMinutes()).padStart(2, '0')}`;
+}
+
+/** Why the break, short: "on battery", "until 08:00". */
+export function breakReason(pause: BreakState): string {
+    if (pause.reason === 'battery') return 'on battery';
+    return pause.until !== null ? `until ${clock(pause.until)}` : 'by hand';
+}
+
+/** The sidebar line's second line during a break: "On a break · on battery"; null when there is none. */
+export function breakLine(pause: BreakState): string | null {
+    return pause.on ? `On a break · ${breakReason(pause)}` : null;
+}
+
+/** The break card's explanation on the board. */
+export function breakExplanation(pause: BreakState): string {
+    if (pause.reason === 'battery') return 'Your Mac is on battery. They pick up again when you plug in.';
+    return pause.until !== null
+        ? `They pick up again at ${clock(pause.until)}, or when you call them back.`
+        : 'They pick up again when you call them back.';
+}
+
+/** "3 notes for you", "Nothing for you". */
+export function notesLine(count: number): string {
+    if (count === 0) return 'Nothing for you';
+    return count === 1 ? '1 note for you' : `${count} notes for you`;
+}
+
+/** One of tonight's runs, for the Tonight column. */
+export interface TonightRun {
+    readonly key: string;
+    readonly at: number;
+    readonly name: string;
+}
+
+/** A schedule as far as Tonight needs it. */
+export interface TonightSchedule {
+    readonly key: string;
+    readonly nextRunAt: number | null;
+    readonly settings: {readonly name: string; readonly enabled: boolean};
+}
+
+/** The schedules on and due in `window`, soonest first. */
+export function tonightRuns(
+    schedules: readonly TonightSchedule[],
+    window: {readonly start: number; readonly end: number},
+    now: number,
+): TonightRun[] {
+    const from = Math.max(window.start, now);
+    return schedules
+        .filter((s) => s.settings.enabled && s.nextRunAt !== null && s.nextRunAt >= from && s.nextRunAt < window.end)
+        .map((s) => ({key: s.key, at: s.nextRunAt!, name: s.settings.name}))
+        .sort((a, b) => a.at - b.at);
+}
+
+/** What a key does on the board, for the chosen note. */
+export type BoardKeyAction =
+    | {readonly kind: 'step'; readonly step: 1 | -1}
+    | {readonly kind: 'yes' | 'change' | 'no' | 'takeOver' | 'open' | 'dismiss'; readonly noteId: string};
+
+/** The letters the board keeps for itself, even with no note chosen: N is No, never a quick session. */
+export const BOARD_LETTERS: ReadonlySet<string> = new Set(['j', 'k', 'y', 'c', 'n', 't', 'o', 'd']);
+
+/**
+ * A key on the board: J/K (or ↓/↑) move through the notes for you; on a
+ * prepared note Y yes, C change, N no, T take over; on a Needs you note O
+ * (or ⏎) open, T take over, D dismiss. A memory note takes none of them:
+ * its buttons answer it.
+ */
+export function boardKeyAction(key: string, note: Note | null): BoardKeyAction | null {
+    if (key === 'j' || key === 'ArrowDown') return {kind: 'step', step: 1};
+    if (key === 'k' || key === 'ArrowUp') return {kind: 'step', step: -1};
+    if (!note) return null;
+    const actions = noteActions(note);
+    if (actions === 'memory') return null;
+    if (key === 't') return {kind: 'takeOver', noteId: note.id};
+    if (actions === 'prepared') {
+        if (key === 'y') return note.redrafting ? null : {kind: 'yes', noteId: note.id};
+        if (key === 'c') return {kind: 'change', noteId: note.id};
+        if (key === 'n') return {kind: 'no', noteId: note.id};
+        return null;
+    }
+    if (key === 'o' || key === 'Enter') return note.sessionId ? {kind: 'open', noteId: note.id} : null;
+    if (key === 'd') return {kind: 'dismiss', noteId: note.id};
+    return null;
+}
+
+/** The next note's id from `current`, J/K style: the first when none is chosen, kept at the ends. */
+export function stepNote(ids: readonly string[], current: string | null, step: 1 | -1): string | null {
+    if (ids.length === 0) return null;
+    const at = current === null ? -1 : ids.indexOf(current);
+    if (at === -1) return step === 1 ? ids[0]! : ids[ids.length - 1]!;
+    return ids[Math.min(ids.length - 1, Math.max(0, at + step))]!;
+}

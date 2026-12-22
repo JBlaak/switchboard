@@ -1,0 +1,197 @@
+/** The worker loop (#575–#578): who looks when, what gets drafted and put up. */
+import {test} from 'node:test';
+import assert from 'node:assert/strict';
+import type {TimerHandle, Timers} from '../src/application/ports/clock';
+import type {LookResult, WorkCandidate, WorkerJob} from '../src/application/ports/worker-job';
+import {WorkerLoop} from '../src/application/services/workforce/worker-loop';
+import {JOB_CADENCE_MS, alreadyHad, lookDue} from '../src/domain/workforce/cadence';
+import type {JobId} from '../src/domain/workforce/catalogue';
+import type {Note, NoteInput, NoteResult} from '../src/domain/workforce/notes';
+import {EMPTY_WORKFORCE_VIEW} from '../src/domain/workforce/view';
+import {silentLog} from './support/fakes';
+
+const noTimers: Timers = {
+    setTimeout: () => null as unknown as TimerHandle,
+    clearTimeout: () => undefined,
+    setInterval: () => null as unknown as TimerHandle,
+    clearInterval: () => undefined,
+};
+
+function candidate(key: string, version: string | null = 'v1'): WorkCandidate {
+    return {source: {key, version}, title: key, context: null};
+}
+
+function fakeJob(job: JobId, look: () => LookResult) {
+    const drafted: string[] = [];
+    const adapter: WorkerJob = {
+        job,
+        look: () => Promise.resolve(look()),
+        draft: (c): Promise<NoteInput | null> => {
+            drafted.push(c.source.key);
+            return Promise.resolve({
+                worker: job,
+                kind: 'prepared',
+                title: c.title,
+                detail: '',
+                draft: null,
+                source: c.source,
+                sessionId: null,
+            } as NoteInput);
+        },
+        send: () => Promise.resolve({ok: true, link: null}),
+        redraft: () => Promise.resolve(),
+        isStale: () => Promise.resolve(false),
+    };
+    return {adapter, drafted};
+}
+
+function loop(options: {
+    hired: JobId[];
+    jobs: WorkerJob[];
+    now: {t: number};
+    onBreak?: boolean;
+    canLook?: boolean;
+    forYou?: Note[];
+    history?: Note[];
+}) {
+    const putUp: NoteInput[] = [];
+    let swept = 0;
+    const worker = new WorkerLoop({
+        workforce: {
+            hired: () => options.hired,
+            view: () => ({...EMPTY_WORKFORCE_VIEW, forYou: options.forYou ?? []}),
+            history: () => options.history ?? [],
+            putUp: (input: NoteInput): NoteResult => {
+                putUp.push(input);
+                return {ok: true, note: {id: 'n'} as Note};
+            },
+            sweepStale: () => {
+                swept++;
+                return Promise.resolve();
+            },
+        },
+        jobs: {get: (job) => options.jobs.find((j) => j.job === job) ?? null},
+        breakNow: () => options.onBreak ?? false,
+        canLook: () => Promise.resolve(options.canLook ?? true),
+        timers: noTimers,
+        clock: {now: () => options.now.t},
+        log: silentLog,
+    });
+    return {worker, putUp, swept: () => swept};
+}
+
+test('a hired job with an adapter looks on the first tick and puts up its drafts', async () => {
+    /* Given */
+    const reviewer = fakeJob('reviewer', () => ({kind: 'found', candidates: [candidate('pr:1')]}));
+    const {worker, putUp, swept} = loop({hired: ['reviewer'], jobs: [reviewer.adapter], now: {t: 0}});
+
+    /* When */
+    await worker.tick();
+
+    /* Then */
+    assert.deepEqual(
+        putUp.map((note) => note.source?.key),
+        ['pr:1'],
+    );
+    assert.equal(swept(), 1);
+});
+
+test('a worker does not look again before its cadence has passed', async () => {
+    /* Given */
+    let looks = 0;
+    const now = {t: 0};
+    const reviewer = fakeJob('reviewer', () => {
+        looks++;
+        return {kind: 'found', candidates: []};
+    });
+    const {worker} = loop({hired: ['reviewer'], jobs: [reviewer.adapter], now});
+    await worker.tick();
+
+    /* When */
+    now.t = JOB_CADENCE_MS.reviewer - 1;
+    await worker.tick();
+    now.t = JOB_CADENCE_MS.reviewer;
+    await worker.tick();
+
+    /* Then */
+    assert.equal(looks, 2);
+});
+
+test('nothing looks on a break or when the share says no', async () => {
+    /* Given */
+    let looks = 0;
+    const reviewer = fakeJob('reviewer', () => {
+        looks++;
+        return {kind: 'found', candidates: []};
+    });
+    const onBreak = loop({hired: ['reviewer'], jobs: [reviewer.adapter], now: {t: 0}, onBreak: true});
+    const outOfShare = loop({hired: ['reviewer'], jobs: [reviewer.adapter], now: {t: 0}, canLook: false});
+
+    /* When */
+    await onBreak.worker.tick();
+    await outOfShare.worker.tick();
+
+    /* Then */
+    assert.equal(looks, 0);
+});
+
+test('a candidate already up at the same version is not drafted again, and at most two are drafted per look', async () => {
+    /* Given */
+    const reviewer = fakeJob('reviewer', () => ({
+        kind: 'found',
+        candidates: [candidate('pr:1'), candidate('pr:2'), candidate('pr:3'), candidate('pr:4')],
+    }));
+    const up = [{worker: 'reviewer', state: 'for-you', source: {key: 'pr:1', version: 'v1'}} as Note];
+    const {worker} = loop({hired: ['reviewer'], jobs: [reviewer.adapter], now: {t: 0}, forYou: up});
+
+    /* When */
+    await worker.tick();
+
+    /* Then */
+    assert.deepEqual(reviewer.drafted, ['pr:2', 'pr:3']);
+});
+
+test('managers and jobs without an adapter are left alone', async () => {
+    /* Given */
+    const {worker, putUp} = loop({hired: ['merge', 'runner'], jobs: [], now: {t: 0}});
+
+    /* When */
+    await worker.tick();
+
+    /* Then */
+    assert.equal(putUp.length, 0);
+});
+
+test('lookDue and alreadyHad', () => {
+    /* Given */
+    const note = {state: 'for-you', source: {key: 'a', version: '2'}} as Note;
+
+    /* When */
+    const dueFirst = lookDue(null, 10, 0);
+    const notYet = lookDue(5, 10, 14);
+    const sameUp = alreadyHad({key: 'a', version: '2'}, [note]);
+    const newerUp = alreadyHad({key: 'a', version: '3'}, [note]);
+    const answered = alreadyHad({key: 'a', version: '2'}, [{...note, state: 'done', outcome: 'dropped'} as Note]);
+
+    /* Then */
+    assert.deepEqual([dueFirst, notYet, sameUp, newerUp, answered], [true, false, true, false, true]);
+});
+
+test('a candidate the user already answered at this version is not drafted again', async () => {
+    /* Given */
+    const reviewer = fakeJob('reviewer', () => ({
+        kind: 'found',
+        candidates: [candidate('pr:1'), candidate('pr:2', 'v2')],
+    }));
+    const answered = [
+        {worker: 'reviewer', state: 'done', outcome: 'dropped', source: {key: 'pr:1', version: 'v1'}} as Note,
+        {worker: 'reviewer', state: 'done', outcome: 'dropped', source: {key: 'pr:2', version: 'v1'}} as Note,
+    ];
+    const {worker} = loop({hired: ['reviewer'], jobs: [reviewer.adapter], now: {t: 0}, history: answered});
+
+    /* When */
+    await worker.tick();
+
+    /* Then */
+    assert.deepEqual(reviewer.drafted, ['pr:2']);
+});

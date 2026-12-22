@@ -1,9 +1,10 @@
 /**
- * Where the office's model comes from (#572): the one place to rewire to the
- * workforce core's store slice (#568) once it lands.
+ * Where the office's model comes from (#572): the workforce core's store
+ * slice (#568). The office shows once a new job is hired (`officeShown`);
+ * until then the empty screen keeps the Patch family. The break is the
+ * core's (#570).
  *
- * Until then nothing is hired, so the office never shows and the empty
- * screen keeps the Patch family. For a look at the office in development,
+ * For a look at the office in development without hiring anyone,
  * `localStorage['sb.office-preview']` set to `'1'` shows it with a demo
  * workforce (the design's line-up, Patsy not hired), and a demo driver that
  * puts a note up every 20 s and has someone fetch water now and then, so the
@@ -14,7 +15,7 @@
  * not snoozed, that are neither working nor waiting on the user.
  */
 import {useEffect, useMemo, useState} from 'react';
-import {HIDDEN_OFFICE, NO_BREAK, officeModelOf} from '../../../domain/office/model';
+import {HIDDEN_OFFICE, NO_BREAK, officeModelOf, officeViewOfCore} from '../../../domain/office/model';
 import {familyMembersIn} from '../../state/family-members';
 import {sessionMap} from '../../state/session-store';
 import {rendererPower} from '../../lib/power';
@@ -57,7 +58,14 @@ const DEMO_WORKERS: readonly DemoWorker[] = [
     {id: 'issue', job: 'issue', name: 'Patience', hired: true, statusLine: 'Next look 13:00', activity: 'idle'},
     {id: 'schedule', job: 'schedule', name: 'Pa', hired: true, statusLine: 'Tonight 03:00', activity: 'idle'},
     {id: 'reviewer', job: 'reviewer', name: 'Patricia', hired: true, statusLine: 'Reading #812', activity: 'idle'},
-    {id: 'correspondent', job: 'correspondent', name: 'Pattie', hired: true, statusLine: 'Next look 14:00', activity: 'idle'},
+    {
+        id: 'correspondent',
+        job: 'correspondent',
+        name: 'Pattie',
+        hired: true,
+        statusLine: 'Next look 14:00',
+        activity: 'idle',
+    },
     {id: 'secretary', job: 'secretary', name: 'Patsy', hired: false, statusLine: 'Prep for 15:00', activity: 'idle'},
     {id: 'runner', job: 'runner', name: 'Paz', hired: true, statusLine: 'Bump Kotlin…', activity: 'working'},
 ];
@@ -128,19 +136,25 @@ export interface OfficeSource {
     waterAfterMs?: number;
 }
 
-/** The office's model as it stands; hidden unless the preview is on (later: the workforce slice says so). */
+/** The office's model as it stands: the workforce's, or the development preview's. */
 export function useOfficeSource(): OfficeSource {
     const [preview] = useState(readPreview);
-    const on = preview !== 'off';
+    const core = useStore((state) => state.workforce.view);
+    const real = core.officeShown;
+    const on = real || preview !== 'off';
     const sessions = useStore((state) => (on ? idleSessionsOf(state) : NO_SESSIONS), sameSessions);
     const demo = useDemo(preview === 'live');
     const onBattery = useBattery();
     const model = useMemo(() => {
+        if (real) return officeModelOf(officeViewOfCore(core), sessions);
         if (!on) return HIDDEN_OFFICE;
         const workers = DEMO_WORKERS.map((worker) =>
             worker.job === 'secretary' ? {...worker, hired: demo.patsyHired} : worker,
         );
-        return officeModelOf({officeShown: true, workers, notes: demo.notes, break: breakOf(preview, onBattery)}, sessions);
-    }, [on, preview, demo, onBattery, sessions]);
-    return on ? {model, waterAfterMs: DEMO_WATER_AFTER_MS} : {model};
+        return officeModelOf(
+            {officeShown: true, workers, notes: demo.notes, break: breakOf(preview, onBattery)},
+            sessions,
+        );
+    }, [real, core, on, preview, demo, onBattery, sessions]);
+    return on && !real ? {model, waterAfterMs: DEMO_WATER_AFTER_MS} : {model};
 }
