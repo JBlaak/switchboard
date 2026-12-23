@@ -42,18 +42,31 @@
     z-index: 0;
     user-select: none;
     -webkit-user-drag: none;
+    /* A layer of its own: thousands of paths, not to be redrawn under every hop. */
+    transform: translateZ(0);
 }
 
-.office.is-break .office-painting {
+.office.is-break .office-painting,
+.office.is-break .office-cut {
     filter: saturate(0.75);
 }
 
 .office-slice {
     position: absolute;
     pointer-events: none;
+    transform: translateZ(0);
+}
+
+/* The painting again, seen through the slice's outline. */
+.office-cut {
+    position: relative;
+    display: block;
+    overflow: hidden;
 
     img {
+        position: absolute;
         display: block;
+        max-width: none;
     }
 }
 

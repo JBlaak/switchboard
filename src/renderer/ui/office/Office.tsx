@@ -21,13 +21,7 @@
  * as fades and drops the loops.
  */
 import {useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState} from 'react';
-import officeArt from './art/office.jpg';
-import r1Art from './art/r1.png';
-import r2Art from './art/r2.png';
-import r3Art from './art/r3.png';
-import plantFrontArt from './art/plant_front.png';
-import plantSofaArt from './art/plant_sofa.png';
-import plantCabArt from './art/plant_cab.png';
+import officeArt from './art/office.svg';
 import {HUDDLE_SPOTS, SCENE_HEIGHT, SCENE_WIDTH, SLICES, SOFA_SEATS, huddleNode} from '../../../domain/office/scene';
 import {admitWalks, assignDesks, earnedWalks, newcomers, thirstiest} from '../../../domain/office/model';
 import {FEET, PatchFigure, figureHeight} from './PatchFigure';
@@ -40,15 +34,6 @@ import type {JSX, RefObject} from 'react';
 import type {OfficeModel, OfficeWorker, WalkKind, WalkRequest} from '../../../domain/office/model';
 import type {Doing, Errand} from './Actor';
 import type {TagTone} from './OfficeTag';
-
-const SLICE_ART: Record<string, string> = {
-    r1: r1Art,
-    r2: r2Art,
-    r3: r3Art,
-    plant_front: plantFrontArt,
-    plant_sofa: plantSofaArt,
-    plant_cab: plantCabArt,
-};
 
 /** How often a seen office checks whether someone has sat idle long enough for water. */
 const THIRST_CHECK_MS = 15_000;
@@ -281,14 +266,22 @@ export function Office({
                         key={slice.name}
                         className="office-slice"
                         style={{left: slice.x, top: slice.y, zIndex: slice.z}}>
-                        <img
-                            className={slice.sways && !onBreak ? 'office-sway' : undefined}
-                            src={SLICE_ART[slice.name]}
-                            alt=""
-                            width={slice.w}
-                            height={slice.h}
-                            style={slice.sways ? {animationDelay: `-${slice.name.length % 4}s`} : undefined}
-                        />
+                        <span
+                            className={`office-cut${slice.sways && !onBreak ? ' office-sway' : ''}`}
+                            style={{
+                                width: slice.w,
+                                height: slice.h,
+                                clipPath: `polygon(${slice.outline})`,
+                                animationDelay: slice.sways ? `-${slice.name.length % 4}s` : undefined,
+                            }}>
+                            <img
+                                src={officeArt}
+                                alt=""
+                                width={SCENE_WIDTH}
+                                height={SCENE_HEIGHT}
+                                style={{left: -slice.x, top: -slice.y}}
+                            />
+                        </span>
                     </span>
                 ))}
 
