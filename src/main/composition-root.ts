@@ -1769,6 +1769,15 @@ export function buildContainer(): Container {
         changed: () => workforce.weeksChanged(),
     });
     let reviewerNow: ReviewerNow | null = null;
+    // The hires' huddles: a hire asks the ones hired beside it what its work depends on.
+    const huddles = new Huddles({
+        jobs: workerJobs,
+        isHired: (job) => workforce.isHired(job),
+        breakNow: () => workforceBreaks.breakNow(),
+        changed: () => workforce.huddlesChanged(),
+        ids,
+        log,
+    });
     const workforce = new WorkforceService({
         store: new SqliteWorkforceStore(database.db),
         settings,
@@ -1782,6 +1791,7 @@ export function buildContainer(): Container {
         log,
         breaks: () => workforceBreaks.state(),
         reviewer: () => reviewerNow,
+        huddles: () => huddles.recent(),
     });
     schedules.onChanged(() => {
         scheduleOn = null;
@@ -1912,6 +1922,7 @@ export function buildContainer(): Container {
     });
     const reviewer = new ReviewerJob({
         github,
+        runs: workerRuns,
         ownPullRequests: async () => {
             const read = await notLanded.read();
             return read.failed ? null : read.pullRequests;
@@ -1919,6 +1930,7 @@ export function buildContainer(): Container {
         stories: new StoryRuns({
             runs: workerRuns,
             memory: workerMemory,
+            huddles,
             git: localWorkspace,
             asks: (repository, number) => pullRequestAsks.of(repository, number),
             screenshots: async (note) => {

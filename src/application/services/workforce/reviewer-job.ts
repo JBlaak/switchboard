@@ -23,6 +23,9 @@
  * - After a push the note stays; ten quiet minutes later the same session
  *   reads what is new and the note is brought up to date.
  * - `prepare`: the user asks for it now, also when idle or out of share.
+ * - `answer`: a colleague asks where a pull request stands: from the search and
+ *   her notes, with no tools. Her own reading may ask her colleagues
+ *   (`StoryRuns`).
  * - `isStale`: merged, closed, landed, or no longer asking for the review.
  *   Notes of before the stories (`kind: 'review'`) go at the first sweep. A
  *   PR that is back at the same head (asked again, unlanded, or she was
@@ -42,10 +45,15 @@ import {
     requestGone,
     reviewKey,
     reviewSource,
+    reviewsData,
+    reviewsPrompt,
     saysNotPrepared,
     stackBottoms,
     storyNoteInput,
 } from '../../../domain/workforce/reviewer';
+import {colleagueData, colleagueLines, parseColleague} from '../../../domain/workforce/huddle';
+import {DRAFT_MODEL} from '../../../domain/workforce/runs';
+import type {ColleagueAnswer, ColleagueAsk} from '../../../domain/workforce/huddle';
 import type {OpenPullRequest} from '../../../domain/merge-manager/not-landed';
 import type {ReviewActionResult} from '../../../domain/workforce/review-page';
 import type {NotReady, OwnPullRequestFacts} from '../../../domain/workforce/review-ready';
@@ -57,6 +65,7 @@ import type {Clock} from '../../ports/clock';
 import type {GitHubReviews} from '../../ports/github-reviews';
 import type {Logger} from '../../ports/logger';
 import type {LookResult, SendResult, WorkCandidate, WorkerJob} from '../../ports/worker-job';
+import type {WorkerLook} from '../../ports/worker-look';
 import type {StoryRuns} from './story-runs';
 
 const WORKER = 'reviewer';
@@ -66,6 +75,8 @@ export interface ReviewerJobDeps {
     /** The user's open PRs in known projects; null when they could not be read now. */
     ownPullRequests(): Promise<readonly OpenPullRequest[] | null>;
     stories: Pick<StoryRuns, 'prepare'>;
+    /** Answers a colleague's question. */
+    runs: WorkerLook;
     workforce: {
         isHired(job: JobId): boolean;
         /** Her notes for the user now. */
@@ -300,6 +311,19 @@ export class ReviewerJob implements WorkerJob {
         return Promise.resolve();
     }
 
+    /** A colleague's question about pull requests, from her last search and her notes. */
+    public async answer(ask: ColleagueAsk): Promise<ColleagueAnswer> {
+        const prepared = this.deps.workforce.openNotes().filter(isReviewNote);
+        const result = await this.deps.runs.look({
+            worker: WORKER,
+            prompt: reviewsPrompt(colleagueLines(ask)),
+            data: `${reviewsData(this.search?.requests ?? [], prepared)}\n\n${colleagueData(ask)}`,
+            model: DRAFT_MODEL,
+            tools: [],
+        });
+        return 'error' in result ? result : parseColleague(result.text, ask);
+    }
+
     public isStale(note: Note): Promise<boolean> {
         return Promise.resolve(this.stale(note));
     }
@@ -502,7 +526,8 @@ export class ReviewerJob implements WorkerJob {
         if (outcome.kind === 'refused') return outcome;
         if (outcome.kind === 'story') {
             this.tries.delete(key);
-            return {kind: 'note', input: storyNoteInput(outcome.note, outcome.sessionId), failed: null};
+            const input = storyNoteInput(outcome.note, outcome.sessionId, outcome.huddle);
+            return {kind: 'note', input, failed: null};
         }
         this.deps.log.warn(`[workforce] reviewer could not prepare ${key}: ${outcome.reason}`);
         if (outcome.why === 'ran-out' && work.look !== null) this.ranOutIn = work.look;
@@ -596,7 +621,7 @@ export class ReviewerJob implements WorkerJob {
         if (note.state !== 'for-you' || !isStoryNote(note.draft)) return [];
         const next: StoryNote = {...note.draft, ...facts};
         if (next.above === note.draft.above && next.checks === note.draft.checks) return [];
-        return [noteCandidate(storyNoteInput(next, note.sessionId))];
+        return [noteCandidate(storyNoteInput(next, note.sessionId, note.huddle))];
     }
 
     private stale(note: Note): boolean {

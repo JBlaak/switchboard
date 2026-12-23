@@ -1,6 +1,7 @@
 /** Patricia's job adapter (#575) with a fake GitHub and fake story runs: look, draft, prepare, held and staleness. */
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
+import type {WorkerLookRequest} from '../src/application/ports/worker-look';
 import type {WorkCandidate} from '../src/application/ports/worker-job';
 import {ReviewerJob} from '../src/application/services/workforce/reviewer-job';
 import type {StoryOutcome, StoryRequest} from '../src/application/services/workforce/story-runs';
@@ -12,7 +13,6 @@ import type {ReviewStory, StoryNote} from '../src/domain/workforce/review-story'
 import {RETRY_AFTER_MS} from '../src/domain/workforce/reviewer';
 import type {PreparationFacts, ReviewRequest, ReviewRequests} from '../src/domain/workforce/reviewer';
 import {silentLog} from './support/fakes';
-import {huddlesWith} from './support/workforce';
 
 const NOW = 1_700_000_000_000;
 const MINUTE = 60_000;
@@ -95,6 +95,7 @@ function setup() {
     };
     const asked: number[][] = [];
     const runs: StoryRequest[] = [];
+    const looks: WorkerLookRequest[] = [];
     const notes: Note[] = [];
     let ids = 0;
     const putUp = (input: NoteInput): NoteResult => {
@@ -117,7 +118,13 @@ function setup() {
             prepare: async (req) => {
                 runs.push(req);
                 const note = {...req.note, story: STORY, worktree: '/w'};
-                return world.outcome ?? {kind: 'story', note, sessionId: `read-${req.note.number}`};
+                return world.outcome ?? {kind: 'story', note, sessionId: `read-${req.note.number}`, huddle: null};
+            },
+        },
+        runs: {
+            look: async (req) => {
+                looks.push(req);
+                return {ok: true, text: JSON.stringify({answer: 'Still in review.'}), costUsd: 0.01};
             },
         },
         workforce: {
@@ -160,7 +167,7 @@ function setup() {
             if ('ok' in ended) notes[i] = ended.note;
         }
     };
-    return {job, world, now, asked, runs, notes, look, round, board, sweep};
+    return {job, world, now, asked, runs, looks, notes, look, round, board, sweep};
 }
 
 test('a look finds review requests and own PRs that are ready, and one draft makes one story note', async () => {
@@ -714,43 +721,37 @@ test('Prepare it refuses an external author, a PR that is not ready, and one tha
     assert.deepEqual(runs, []);
 });
 
-test('a review that needs a colleague goes on in the same session with what was said', async () => {
+test('she tells a colleague where a pull request stands, from her search and notes, with no tools', async () => {
     /* Given */
-    const {huddles} = huddlesWith({correspondent: () => ({answer: 'Jane agreed to keep the old flag.'})});
-    const {job, github, drafts, runAnswers} = setup({huddles});
-    github.read = {requests: [request(12)], complete: true};
-    runAnswers.push({
-        ok: true,
-        text: JSON.stringify({ask: [{who: 'Pattie', question: 'Was dropping the flag agreed?'}]}),
-        sessionId: 'draft-1',
-        worktree: '/code/web/wt',
-        costUsd: 0.1,
-        connectors: {},
-    });
-    const look = await job.look();
-
-    /* When */
-    const input = await job.draft(look.kind === 'found' ? look.candidates[0]! : assert.fail());
-
-    /* Then */
-    assert.equal(drafts.length, 2);
-    assert.deepEqual(drafts[1]!.start, {kind: 'continue', sessionId: 'draft-1', cwd: '/code/web/wt'});
-    assert.match(drafts[1]!.instruction, /SWITCHBOARD-SAID-BEGIN>>>[\s\S]*keep the old flag/);
-    assert.equal(input!.huddle!.length, 2);
-    assert.equal(input!.sessionId, 'draft-1');
-});
-
-test('she tells a colleague where a pull request stands, with no tools', async () => {
-    /* Given */
-    const {job, github, looks} = setup();
-    github.read = {requests: [request(12)], complete: true};
-    await job.look();
+    const {job, world, round, looks} = setup();
+    world.requests = {requests: [request(12)], complete: true};
+    world.own = [open(7)];
+    world.facts = [facts(12), mine(7)];
+    await round();
 
     /* When */
     const answer = await job.answer({from: 'correspondent', question: 'Is #12 in?', said: [], mayAsk: []});
 
     /* Then */
     assert.deepEqual(answer, {answer: 'Still in review.'});
-    assert.deepEqual(looks[0]!.tools, []);
-    assert.match(looks[0]!.data!, /acme\/web#12/);
+    assert.deepEqual(looks[0].tools, []);
+    assert.match(looks[0].data!, /acme\/web#12[\s\S]*Prepared for the user[\s\S]*#7 · Change 7/);
+});
+
+test('what was said for a story stays on its note when only its checks change', async () => {
+    /* Given */
+    const {world, round, notes} = setup();
+    const huddle = [{from: 'reviewer', to: 'correspondent', text: 'Was it agreed?'}] as const;
+    world.own = [open(7)];
+    world.facts = [mine(7)];
+    await round();
+    notes[0] = {...notes[0], huddle};
+
+    /* When */
+    world.own = [open(7, {checks: 'pending'})];
+    await round();
+
+    /* Then */
+    assert.equal((notes[0].draft as StoryNote).checks, 'pending');
+    assert.deepEqual(notes[0].huddle, huddle);
 });

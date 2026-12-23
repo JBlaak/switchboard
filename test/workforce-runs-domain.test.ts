@@ -288,7 +288,7 @@ test("a run on someone's branch loads only the user's settings and has only the 
 
     /* When */
     const plain = draftArgs(draft);
-    const guarded = draftArgs({...draft, userSettingsOnly: true, onlyTools: ['Read', 'Grep']});
+    const guarded = draftArgs({...draft, settingSources: 'user', onlyTools: ['Read', 'Grep']});
 
     /* Then */
     assert.ok(!plain.includes('--setting-sources') && !plain.includes('--tools'));

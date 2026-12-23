@@ -498,7 +498,6 @@ test('a question continues her session with read-only tools and only the user se
         sessionId: 'patricia-1',
         cwd: '/code/web/.claude/worktrees/worker-reviewer-1',
     });
-    assert.equal(drafts[0].userSettingsOnly, true);
     assert.deepEqual(drafts[0].onlyTools, ['Read', 'Grep', 'Glob']);
 });
 

@@ -109,6 +109,8 @@ export interface NoteInput {
     readonly memoryDiff?: MemoryDiff | null;
     /** Goes up as a new note when the last one went stale at this same version: a PR can ask again. */
     readonly afterStale?: boolean;
+    /** What the hires said to each other to make it. */
+    readonly huddle?: readonly HuddleLine[] | null;
 }
 
 /** What `stale` notes say. */

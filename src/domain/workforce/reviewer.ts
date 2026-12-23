@@ -16,6 +16,7 @@
  */
 import {IDLE_MS} from './review-ready';
 import {isStoryNote, storyBrief, storyCounts} from './review-story';
+import type {HuddleLine} from './huddle';
 import type {OwnPullRequestFacts} from './review-ready';
 import type {NotPrepared, StoryNote} from './review-story';
 import type {Note, NoteInput, SourceRef} from './notes';
@@ -225,18 +226,27 @@ function isRiskyPath(path: string): boolean {
 
 // ── Notes ──
 
-/** The note she puts up for a PR, from what it carries. */
-export function storyNoteInput(note: StoryNote, sessionId: string | null): NoteInput {
+export function storyTitle(note: Pick<StoryNote, 'number' | 'prTitle'>): string {
+    return [`#${note.number}`, note.prTitle.trim()].filter(Boolean).join(' · ');
+}
+
+/** The note she puts up for a PR, from what it carries and what was said for it. */
+export function storyNoteInput(
+    note: StoryNote,
+    sessionId: string | null,
+    huddle: readonly HuddleLine[] | null = null,
+): NoteInput {
     const counts = storyCounts(note);
     return {
         worker: 'reviewer',
         kind: 'prepared',
-        title: [`#${note.number}`, note.prTitle.trim()].filter(Boolean).join(' · '),
+        title: storyTitle(note),
         detail: [storyBrief(note), counts].filter(Boolean).join(' · '),
         draft: note,
         source: reviewSource(note),
         sessionId,
         afterStale: true,
+        ...(huddle ? {huddle} : {}),
     };
 }
 
@@ -288,6 +298,31 @@ export function requestGone(note: Note, search: (ReviewRequests & {readonly read
  * five-hour usage limit; the run after the last one is the last.
  */
 export const RETRY_AFTER_MS: readonly number[] = [60 * 60_000, 6 * 60 * 60_000];
+
+// ── A colleague's question ──
+
+/** A colleague's question about pull requests, answered as `rules` say (`colleagueLines`); hers and the question are data. */
+export function reviewsPrompt(rules: readonly string[]): string {
+    return [
+        "You are the user's Reviewer. The data block holds the pull requests waiting on the user's review, the ones you",
+        'prepared that wait on the user, and a question a colleague working on something for the user asks you.',
+        'Answer it from those alone: whether a change is still in review, and what stands in its way.',
+        ...rules,
+    ].join('\n');
+}
+
+/** What she knows of the reviews, as a question reads it. */
+export function reviewsData(
+    requests: readonly ReviewRequest[],
+    notes: readonly Pick<Note, 'title' | 'detail'>[],
+): string {
+    return [
+        '--- Waiting on the user\u2019s review ---',
+        ...requests.map((r) => `- ${r.repository}#${r.number} · ${r.title} · by ${r.author ?? 'unknown'}`),
+        '--- Prepared for the user ---',
+        ...notes.map((note) => `- ${note.title} · ${note.detail}`),
+    ].join('\n');
+}
 
 // ── What is posted ──
 

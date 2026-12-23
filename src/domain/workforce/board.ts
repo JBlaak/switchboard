@@ -46,6 +46,15 @@ export function noteYesLabel(note: Pick<Note, 'worker' | 'draft'>): string {
     return yesLabel(note.worker);
 }
 
+function isArchiveNote(note: Pick<Note, 'worker' | 'draft'>): boolean {
+    return note.worker === 'correspondent' && asArchiveDraft(note.draft) !== null;
+}
+
+/** Whether Change makes sense: an archive suggestion has nothing to redraft, only Yes or No. */
+export function canChange(note: Pick<Note, 'worker' | 'draft'>): boolean {
+    return !isArchiveNote(note);
+}
+
 /** What answers a note on the board: a prepared note's four, a Needs you note's three, a review story's, or a memory change's. */
 export type NoteActions = 'prepared' | 'needs-you' | 'story' | 'memory';
 

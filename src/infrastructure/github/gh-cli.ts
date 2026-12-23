@@ -103,7 +103,15 @@ import type {ReviewEvent} from '../../domain/session-work/review';
 import type {GitHubReviews, ReviewToPost} from '../../application/ports/github-reviews';
 import type {PreparationFacts, PullRequestId, ReviewRequests} from '../../domain/workforce/reviewer';
 import {REVIEW_REQUESTS_SEARCH} from '../../domain/workforce/reviewer';
-import {REVIEW_REQUESTS_QUERY, postedReviewUrl, reviewPath, reviewPayload, toReviewRequests} from './gh-reviews';
+import {
+    REVIEW_REQUESTS_QUERY,
+    postedReviewUrl,
+    preparationQuery,
+    reviewPath,
+    reviewPayload,
+    toPreparationFacts,
+    toReviewRequests,
+} from './gh-reviews';
 import type {GitHubUserReviews, PullRequestNow, ReviewSubmission} from '../../application/ports/github-user-reviews';
 import type {PullRequestFile, UserReview} from '../../domain/workforce/review-actions';
 import {

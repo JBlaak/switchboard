@@ -9,7 +9,9 @@ import {disproveTask, parseVerdicts, readingTask} from '../src/domain/workforce/
 import {parseStory} from '../src/domain/workforce/review-story';
 import type {BeforeAfter, Finding, StoryNote} from '../src/domain/workforce/review-story';
 import type {PreparationFacts} from '../src/domain/workforce/reviewer';
+import type {Huddling} from '../src/application/services/workforce/huddles';
 import {silentLog} from './support/fakes';
+import {huddlesWith} from './support/workforce';
 
 const WORKTREE = '/code/web/.claude/worktrees/worker-reviewer-1';
 const answers = ['why', 'what', 'fit', 'risk', 'right'].map((question) => ({question, answer: `The ${question}.`}));
@@ -91,7 +93,12 @@ function noteOf(pr: PreparationFacts, extra: Partial<StoryNote> = {}): StoryNote
 
 function setup(
     results: WorkerDraftResult[],
-    options: {worktrees?: string[]; asks?: string[]; screenshots?: () => Promise<BeforeAfter[]>} = {},
+    options: {
+        worktrees?: string[];
+        asks?: string[];
+        screenshots?: () => Promise<BeforeAfter[]>;
+        huddles?: Huddling;
+    } = {},
 ) {
     const drafts: WorkerDraftRequest[] = [];
     const runs = new StoryRuns({
@@ -101,6 +108,7 @@ function setup(
                 return results.shift() ?? {error: 'no more runs in this test', sessionId: 'x'};
             },
         },
+        huddles: options.huddles ?? huddlesWith().huddles,
         memory: {promptBlock: (worker, repo) => `memory of ${worker} for ${repo}`},
         git: {
             worktreeRoot: async (path) => ((options.worktrees ?? [WORKTREE]).includes(path) ? path : '/code/web'),
@@ -351,4 +359,36 @@ test('both of her sessions have a title that puts them under Automatic', () => {
 
     /* Then */
     assert.deepEqual(titles.map(isReviewTitle), [true, true], titles.join(' | '));
+});
+
+const ASKING = JSON.stringify({ask: [{who: 'Pattie', question: 'Was dropping the flag agreed?'}]});
+
+test('a reading that needs a colleague goes on in the same session with what was said', async () => {
+    /* Given */
+    const {huddles} = huddlesWith({correspondent: () => ({answer: 'Jane agreed to keep the old flag.'})});
+    const {prepare, drafts} = setup([ran(ASKING), ran(story(), {worktree: null})], {huddles});
+
+    /* When */
+    const outcome = await prepare();
+
+    /* Then */
+    assert.equal(drafts.length, 2);
+    assert.deepEqual(drafts[1].start, {kind: 'continue', sessionId: 'read-1', cwd: WORKTREE});
+    assert.equal(drafts[1].ungated, true);
+    assert.match(drafts[1].instruction, /SWITCHBOARD-SAID-BEGIN>>>[\s\S]*keep the old flag/);
+    assert.ok(outcome.kind === 'story');
+    assert.equal(outcome.note.worktree, WORKTREE);
+    assert.equal(outcome.huddle?.length, 2);
+});
+
+test('a usage limit after a colleague answered still counts as run out', async () => {
+    /* Given */
+    const {huddles} = huddlesWith({correspondent: () => ({answer: 'Yes.'})});
+    const {prepare} = setup([ran(ASKING), {error: 'usage limit', ranOut: true}], {huddles});
+
+    /* When */
+    const outcome = await prepare();
+
+    /* Then */
+    assert.deepEqual(outcome, {kind: 'failed', reason: 'usage limit', sessionId: 'read-1', why: 'ran-out'});
 });

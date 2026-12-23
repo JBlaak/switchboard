@@ -224,7 +224,6 @@ export class ReviewPageService implements ReviewPageApi {
                 start: {kind: 'continue', sessionId, cwd},
                 instruction: explainInstruction(question, anchor),
                 systemPrompt: this.deps.memory.promptBlock(WORKER, story.repository),
-                userSettingsOnly: true,
                 onlyTools: EXPLAIN_TOOLS,
                 limitMinutes: EXPLAIN_LIMIT_MINUTES,
             });

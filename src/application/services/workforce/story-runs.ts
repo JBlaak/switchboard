@@ -5,7 +5,8 @@
  * 1. A run reads the PR in a scratch worktree at its head and tells the
  *    story. After a push the earlier story's session goes on in its own
  *    worktree and reads only what is new; when that worktree is gone, the PR
- *    is read afresh.
+ *    is read afresh. It may ask her colleagues what the PR does not say
+ *    (`Huddles`), and goes on in the same session with their answers.
  * 2. The answer is checked: it parses, and every anchor is a place in the
  *    head commit. If not, the session is told why and answers once more;
  *    after that the PR counts as failed.
@@ -29,17 +30,21 @@ import {
     disproveTask,
     parseVerdicts,
     readingTask,
+    saidInstruction,
     withFindings,
     withVerdicts,
 } from '../../../domain/workforce/review-prompts';
 import {anchorProblems, parseStory, storyAnchors} from '../../../domain/workforce/review-story';
-import {needsDeepReview} from '../../../domain/workforce/reviewer';
+import {withHelp} from '../../../domain/workforce/huddle';
+import {needsDeepReview, storyTitle} from '../../../domain/workforce/reviewer';
+import type {HuddleLine} from '../../../domain/workforce/huddle';
 import type {BugCheck} from '../../../domain/workforce/review-prompts';
 import type {BeforeAfter, ReviewStory, StoryNote} from '../../../domain/workforce/review-story';
 import type {PreparationFacts} from '../../../domain/workforce/reviewer';
 import type {JobId} from '../../../domain/workforce/catalogue';
 import type {GitWorkspace} from '../../ports/git-workspace';
 import type {Logger} from '../../ports/logger';
+import type {Huddling} from './huddles';
 import type {WorkerDraftRequest, WorkerDraftResult} from './worker-runs';
 
 const WORKER = 'reviewer';
@@ -47,6 +52,8 @@ const WORKER = 'reviewer';
 export interface StoryRunsDeps {
     runs: {draft(request: WorkerDraftRequest): Promise<WorkerDraftResult>};
     memory: {promptBlock(worker: JobId, repo: string | null): string};
+    /** Her colleagues, for what a pull request does not say. */
+    huddles: Huddling;
     git: Pick<GitWorkspace, 'worktreeRoot' | 'commitSha' | 'blob'>;
     /** What the user asked of the sessions that wrote their PR; none when unknown. */
     asks(repository: string, number: number): Promise<readonly string[]>;
@@ -69,7 +76,13 @@ export interface StoryRequest {
 }
 
 export type StoryOutcome =
-    | {readonly kind: 'story'; readonly note: StoryNote; readonly sessionId: string | null}
+    | {
+          readonly kind: 'story';
+          readonly note: StoryNote;
+          readonly sessionId: string | null;
+          /** What was said with her colleagues for it; null when she asked nobody. */
+          readonly huddle: readonly HuddleLine[] | null;
+      }
     /** Her share is used up: nothing ran. */
     | {readonly kind: 'refused'; readonly reason: string}
     | {
@@ -99,7 +112,13 @@ export class StoryRuns {
         if (!facts.trusted) return {kind: 'failed', reason: 'External author.', sessionId: null, why: 'answer'};
 
         const first = await this.firstTurn(request);
-        const told = await this.answer(first.run, first.cwd, (text, cwd) => this.readStory(text, cwd, facts.headSha));
+        const {result, said} = await this.read(storyTitle(note), first.run, first.cwd);
+        const told = await this.answer(
+            first.run,
+            first.cwd,
+            (text, cwd) => this.readStory(text, cwd, facts.headSha),
+            result,
+        );
         if ('error' in told) {
             const {error: reason, why, sessionId} = told;
             return why === 'refused' ? {kind: 'refused', reason} : {kind: 'failed', reason, sessionId, why};
@@ -124,6 +143,7 @@ export class StoryRuns {
             kind: 'story',
             note: {...prepared, screenshots: await this.takeScreenshots(prepared)},
             sessionId: told.sessionId,
+            huddle: said,
         };
     }
 
@@ -208,13 +228,50 @@ export class StoryRuns {
         });
     }
 
-    /** Run it and read its answer; one that cannot be used is asked for once more, with the reason. */
+    /**
+     * The reading run, asking her colleagues on the way when it needs them:
+     * what they say goes to the same session, in the same worktree.
+     */
+    private async read(
+        about: string,
+        run: WorkerDraftRequest,
+        known: string | null,
+    ): Promise<{result: WorkerDraftResult; said: readonly HuddleLine[] | null}> {
+        let result: WorkerDraftResult | null = null;
+        const done = await this.deps.huddles.work(WORKER, about, async (help) => {
+            if (!result) {
+                result = await this.deps.runs.draft({...run, instruction: withHelp(run.instruction, help)});
+                return result;
+            }
+            const {sessionId = null, worktree = null} = result;
+            const cwd = known ?? worktree;
+            if (!sessionId || !cwd) {
+                result = {error: 'the session that read it is gone', sessionId};
+                return result;
+            }
+            const next = await this.deps.runs.draft({
+                ...run,
+                start: {kind: 'continue', sessionId, cwd},
+                instruction: saidInstruction(help),
+                ungated: true,
+            });
+            result =
+                'error' in next
+                    ? {...next, sessionId: next.sessionId ?? sessionId}
+                    : {...next, sessionId: next.sessionId ?? sessionId, worktree: cwd};
+            return result;
+        });
+        return {result: result!, said: 'error' in done ? null : done.said};
+    }
+
+    /** Run it, unless it ran already, and read its answer; one that cannot be used is asked for once more, with the reason. */
     private async answer<T>(
         run: WorkerDraftRequest,
         known: string | null,
         read: (text: string, cwd: string) => Read<T> | Promise<Read<T>>,
+        ran?: WorkerDraftResult,
     ): Promise<Answered<T>> {
-        const result = await this.deps.runs.draft(run);
+        const result = ran ?? (await this.deps.runs.draft(run));
         if ('error' in result) {
             const why = result.refused ? 'refused' : notFinished(result);
             return {error: result.error, why, sessionId: result.sessionId ?? null};

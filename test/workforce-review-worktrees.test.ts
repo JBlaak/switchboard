@@ -92,7 +92,7 @@ test('the board says what she holds back and which note she is preparing', () =>
     /* Given */
     const reviewer = {held: 'Not ready yet: 1 draft', isPreparing: (_: string, number: number) => number === 7};
     /* When */
-    const hired = workforceView(['reviewer'], [note({})], [], NOW, undefined, undefined, reviewer);
+    const hired = workforceView(['reviewer'], [note({})], [], NOW, undefined, undefined, undefined, reviewer);
     const alone = workforceView(['reviewer'], [note({})], [], NOW);
     /* Then */
     assert.equal(hired.reviewHeld, 'Not ready yet: 1 draft');

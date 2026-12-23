@@ -6,6 +6,8 @@
  *   work through the user's full review skill with sub-agents.
  * - **After a push** (`deltaInstruction`): the same session reads only what
  *   is new and answers the whole story again.
+ * - **Said** (`saidInstruction`): the same session goes on with what her
+ *   colleagues answered (`huddle.ts`).
  * - **Again** (`againInstruction`): once, when the answer could not be read
  *   or points at lines that are not there.
  * - **Disproving** (`disproveTask`): a run that never saw the first one's
@@ -20,6 +22,7 @@
  */
 import {dataBlock} from '../project/queue-errands';
 import {MAX_DECISIONS, MAX_DIAGRAM_BOXES} from './review-story';
+import type {HuddleHelp} from './huddle';
 import type {Finding, ReviewStory} from './review-story';
 import type {PreparationFacts} from './reviewer';
 
@@ -203,6 +206,15 @@ export function deltaInstruction(
     ]
         .filter(Boolean)
         .join('\n\n');
+}
+
+/** Her next turn once her colleagues answered: what was said, as data, then the story. */
+export function saidInstruction(help: HuddleHelp): string {
+    return [
+        help.prompt,
+        ...(help.data ? [dataBlock('SAID', help.data)] : []),
+        'Otherwise finish preparing the pull request and end with the whole story, in the same JSON shape as asked before.',
+    ].join('\n\n');
 }
 
 /** Once more in the same session, with what was wrong with the answer. */

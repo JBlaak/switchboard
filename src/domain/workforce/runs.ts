@@ -105,8 +105,10 @@ interface RunFlags {
     readonly maxBudgetUsd?: number | null;
     /** A send after the user's Yes: `SEND_INSTRUCTIONS` instead of `WORKER_INSTRUCTIONS`. */
     readonly sending?: boolean;
-    /** Load only the user's own Claude settings: the folder holds someone else's branch, and its settings can run code. */
-    readonly userSettingsOnly?: boolean;
+    /** Whose settings are loaded (`JobSpec.settingSources`); absent, the CLI's default. */
+    readonly settingSources?: 'user';
+    /** Refused, whatever the user's settings allow. */
+    readonly deniedTools?: readonly string[];
     /** The only built-in tools there are, whatever the user's own settings allow. */
     readonly onlyTools?: readonly string[];
 }
@@ -120,14 +122,15 @@ export function runTools(tools: readonly string[], connectors: readonly string[]
 
 function commonFlags(flags: RunFlags): string[] {
     const args = ['--output-format', 'stream-json', '--verbose', '--permission-mode', 'dontAsk'];
-    if (flags.userSettingsOnly) args.push('--setting-sources', 'user');
     if (flags.onlyTools) args.push('--tools', flags.onlyTools.join(','));
     const tools = runTools(flags.tools, flags.connectors);
     // With nothing allowed, dontAsk refuses every call; the flag is left out rather than passed empty.
     if (tools.length > 0) args.push('--allowedTools', tools.join(','));
     if (flags.deniedTools?.length) args.push('--disallowedTools', flags.deniedTools.join(','));
     if (flags.settingSources) args.push('--setting-sources', flags.settingSources);
-    if (flags.connectors.length === 0) args.push('--strict-mcp-config', '--mcp-config', '{"mcpServers":{}}');
+    if (flags.connectors.length === 0) {
+        args.push('--strict-mcp-config', '--mcp-config', flags.mcpConfigPath ?? '{"mcpServers":{}}');
+    }
     if (flags.maxBudgetUsd !== null && flags.maxBudgetUsd !== undefined && flags.maxBudgetUsd > 0) {
         args.push('--max-budget-usd', flags.maxBudgetUsd.toFixed(2));
     }

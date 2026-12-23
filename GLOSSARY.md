@@ -120,6 +120,10 @@ _Avoid_: Open question, to-do
 Something the user wants said about a pull request, on a decision, a finding or lines of code. Raises wait on the page and go out together: to the session that wrote it for an own pull request, as one review for a colleague's.
 _Avoid_: Remark, feedback
 
+**Huddle**:
+Hires talking to each other about one piece of work: the one doing it asks colleagues what it depends on (Pattie asks Patsy when the user is free, Patsy asks Paz what is still due). The office plays it with the hires walking to each other, behind the real talk; the note it leads to keeps what was said.
+_Avoid_: Meeting (that is the calendar's), chat, thread
+
 **Done today**:
 Where an answered or no-longer-needed note goes, with a link to what was sent. It clears overnight; the worker's desk keeps the history.
 
