@@ -4,7 +4,8 @@ import assert from 'node:assert/strict';
 import {StoryRuns} from '../src/application/services/workforce/story-runs';
 import type {StoryRequest} from '../src/application/services/workforce/story-runs';
 import type {WorkerDraftRequest, WorkerDraftResult} from '../src/application/services/workforce/worker-runs';
-import {parseVerdicts} from '../src/domain/workforce/review-prompts';
+import {isReviewTitle} from '../src/domain/session/errand-shelf';
+import {disproveTask, parseVerdicts, readingTask} from '../src/domain/workforce/review-prompts';
 import {parseStory} from '../src/domain/workforce/review-story';
 import type {BeforeAfter, Finding, StoryNote} from '../src/domain/workforce/review-story';
 import type {PreparationFacts} from '../src/domain/workforce/reviewer';
@@ -340,4 +341,14 @@ test('verdicts must speak of every finding, and say what was checked', () => {
 
     /* Then */
     assert.deepEqual(parsed, {error: 'Nothing usable was said of: f2.'});
+});
+
+test('both of her sessions have a title that puts them under Automatic', () => {
+    /* When */
+    const titles = [readingTask(facts(), {bugs: 'default', asks: []}), disproveTask(facts(), [])].map(
+        (prompt) => prompt.task.split('\n')[0],
+    );
+
+    /* Then */
+    assert.deepEqual(titles.map(isReviewTitle), [true, true], titles.join(' | '));
 });

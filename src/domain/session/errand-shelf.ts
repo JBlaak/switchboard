@@ -206,7 +206,7 @@ export function errandsBySession(
     return out;
 }
 
-/** How the title of a pull request's review begins: the first line of the Reviewer's task (`reviewTask`). */
+/** How the title of a pull request's review begins: the first line of the Reviewer's task (`readingTask`, `disproveTask`). */
 const REVIEW_TITLE = 'Review pull request';
 
 /** Whether a session with this title is a pull request's review, which the shelf holds. */

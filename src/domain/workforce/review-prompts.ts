@@ -12,6 +12,9 @@
  *   reasoning tries to prove each finding wrong. Only what stands is kept
  *   (`parseVerdicts`, `withVerdicts`).
  *
+ * Both tasks begin with "Review pull request": that title puts the session under
+ * Automatic (`errand-shelf.ts`) instead of among the user's own.
+ *
  * Everything written outside Switchboard (titles, messages, findings) goes
  * in a data block; what a run reads with its tools it is told to treat so.
  */
@@ -117,7 +120,7 @@ export function readingTask(
     options: {readonly bugs: BugCheck; readonly asks: readonly string[]},
 ): Prompt {
     const task = [
-        `Prepare pull request #${pr.number} of ${pr.repository} so the user can judge it without reading every line.`,
+        `Review pull request #${pr.number} of ${pr.repository}: prepare it so the user can judge it without reading every line.`,
         pr.own
             ? 'The user wrote it, mostly through coding sessions, and decides whether it lands.'
             : 'A colleague wrote it and asked the user for a review.',
@@ -216,7 +219,7 @@ export function againInstruction(reason: string): string {
 /** The second run: it gets the findings, not how they were reached. */
 export function disproveTask(pr: PreparationFacts, findings: readonly Finding[]): Prompt {
     const task = [
-        `Someone reviewed pull request #${pr.number} of ${pr.repository} and claims the problems in the data block. Prove each one wrong if you can.`,
+        `Review pull request #${pr.number} of ${pr.repository} once more: someone claims the problems in the data block. Prove each one wrong if you can.`,
         `This worktree is at its head, ${pr.headSha}.` +
             (pr.baseSha ? ` The change is git diff ${pr.baseSha}...${pr.headSha}.` : ''),
         [
