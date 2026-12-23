@@ -369,6 +369,25 @@ test('an instruction that would loosen the yes is answered but never offered to 
     assert.equal(workforce.view().notesCount, 0);
 });
 
+test('talking to the Task runner gives it the task list, and no other worker', async () => {
+    /* Given */
+    const {memory, look, workforce} = world({answers: [looked('{"answer":"Two."}'), looked('{"answer":"Hi."}')]});
+    workforce.hire('runner');
+
+    /* When */
+    await memory.talk('runner', 'Which tasks are due?');
+    await memory.talk('reviewer', 'Hello');
+
+    /* Then */
+    assert.deepEqual(
+        look.requests.map((request) => [request.worker, request.taskList]),
+        [
+            ['runner', true],
+            ['reviewer', undefined],
+        ],
+    );
+});
+
 test('talking to a worker that is not hired, or saying nothing, asks no look', async () => {
     /* Given */
     const {memory, look} = world({answers: [looked('{"answer":"Hi"}')]});

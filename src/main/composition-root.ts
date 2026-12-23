@@ -205,6 +205,7 @@ import {BackgroundTaskService} from '../application/services/background-task-ser
 import {isRemoteProjectPath, parseRemoteProjectPath} from '../domain/project/remote-target';
 import {routeCandidates} from '../domain/ask/route';
 import {resolveBlaakTasksUrl} from '../domain/settings/settings';
+import {blaakTasksEndpoint} from '../domain/tasks/model';
 import {QuestionHookServer} from '../infrastructure/http/question-hook-server';
 import {ArchiveToolService} from '../application/services/archive-tool-service';
 import {LandToolService} from '../application/services/land-tool-service';
@@ -1778,6 +1779,13 @@ export function buildContainer(): Container {
         workforce,
         lookCwd: paths.homeDir,
         log,
+        // Paz's desk looks tasks up in BlaakTasks: the server with the URL in Settings.
+        taskList: () => {
+            const url = resolveBlaakTasksUrl(settings.global() as Record<string, unknown>);
+            const server = url ? mcpServers.nameFor(blaakTasksEndpoint(url)) : null;
+            const config = server ? mcpServers.write(server) : null;
+            return server && config ? {server, config} : null;
+        },
     });
     // Workers' memory (#571), in `workers/` in the data dir. It learns through
     // the workers' look (#569), and every worker run gets its general memory;

@@ -41,6 +41,7 @@ import {
 } from '../../../domain/workforce/memory';
 import {MEMORY_SOURCE_PREFIX, isMemoryNote} from '../../../domain/workforce/notes';
 import {readTalk, talkData, talkNoteTitle, talkPrompt, talkSourceKey} from '../../../domain/workforce/desk';
+import {talksWithTaskList} from '../../../domain/workforce/runs';
 import type {TalkResult, TalkTurn} from '../../../domain/workforce/desk';
 import {applyUnifiedDiff, splitLines, unifiedDiff} from '../../../domain/workforce/unified-diff';
 import type {JobId} from '../../../domain/workforce/catalogue';
@@ -265,6 +266,7 @@ export class WorkerMemory {
             worker,
             prompt: talkPrompt(worker),
             data: talkData(files, earlier, message),
+            ...(talksWithTaskList(worker) ? {taskList: true} : {}),
         });
         if ('error' in result) return {error: result.error};
         const told = readTalk(

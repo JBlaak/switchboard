@@ -5,7 +5,7 @@ import type {CommandEnding, CommandRunner} from '../src/application/ports/claude
 import type {TimerHandle, Timers} from '../src/application/ports/clock';
 import type {WorkErrandStore} from '../src/application/ports/work-errand-store';
 import {HeadlessRun, KILL_GRACE_MS} from '../src/application/services/headless-run';
-import type {HeadlessResult} from '../src/application/services/headless-run';
+import type {HeadlessLook, HeadlessResult} from '../src/application/services/headless-run';
 import {WorkErrands} from '../src/application/services/workforce/work-errands';
 import {WorkerRuns} from '../src/application/services/workforce/worker-runs';
 import type {Gate} from '../src/domain/workforce/budget';
@@ -430,6 +430,76 @@ test("a look gets the job's tools but never its send tools, unless it names the 
     assert.deepEqual(looks[0].tools, jobSpec('correspondent').allowedTools);
     assert.ok(!looks[0].tools.some((tool) => jobSpec('correspondent').sendTools.includes(tool)));
     assert.deepEqual(looks[1].tools, [send]);
+});
+
+/** Runs whose task list is a config file that notes when it is removed. */
+function taskListRuns(options: {setUp?: boolean; fails?: boolean} = {}) {
+    const looks: HeadlessLook[] = [];
+    const removed: number[] = [];
+    const runs = new WorkerRuns({
+        headless: {
+            look: async (request) => {
+                looks.push(request);
+                assert.equal(removed.length, 0, 'the config is there while the look runs');
+                if (options.fails) throw new Error('no claude');
+                return doneResult();
+            },
+            draft: async () => doneResult(),
+        },
+        budget: fakeBudget(),
+        workforce: fakeWorkforce(),
+        lookCwd: '/home',
+        log: silentLog,
+        taskList: () =>
+            options.setUp === false
+                ? null
+                : {
+                      server: 'my tasks',
+                      config: {path: '/tmp/tasks.json', remove: () => void removed.push(looks.length)},
+                  },
+    });
+    return {runs, looks, removed};
+}
+
+test('a look asked with the task list can only read it, and its config is removed after', async () => {
+    /* Given */
+    const {runs, looks, removed} = taskListRuns();
+
+    /* When */
+    await runs.look({worker: 'runner', prompt: 'Which tasks are due?', taskList: true});
+
+    /* Then */
+    assert.equal(looks[0].mcpConfigPath, '/tmp/tasks.json');
+    assert.deepEqual(looks[0].tools, [...jobSpec('runner').allowedTools, 'mcp__my_tasks__list', 'mcp__my_tasks__get']);
+    assert.deepEqual(removed, [1]);
+});
+
+test('the task list config is removed when the look could not run', async () => {
+    /* Given */
+    const {runs, removed} = taskListRuns({fails: true});
+
+    /* When */
+    const answer = await runs.look({worker: 'runner', prompt: 'p', taskList: true});
+
+    /* Then */
+    assert.deepEqual(answer, {error: 'no claude'});
+    assert.deepEqual(removed, [1]);
+});
+
+test('a look gets no task list when it did not ask for it or none is set up', async () => {
+    /* Given */
+    const asked = taskListRuns({setUp: false});
+    const notAsked = taskListRuns();
+
+    /* When */
+    await asked.runs.look({worker: 'runner', prompt: 'p', taskList: true});
+    await notAsked.runs.look({worker: 'runner', prompt: 'p'});
+
+    /* Then */
+    for (const look of [asked.looks[0], notAsked.looks[0]]) {
+        assert.equal(look.mcpConfigPath, undefined);
+        assert.deepEqual(look.tools, jobSpec('runner').allowedTools);
+    }
 });
 
 test('a connector that needs signing in puts up one reconnect note until it reads again', async () => {

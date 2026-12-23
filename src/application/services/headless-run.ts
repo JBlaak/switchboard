@@ -110,6 +110,8 @@ interface WorkerRunBase {
     readonly tools: readonly string[];
     /** The claude.ai connectors it reads through; empty for most jobs. */
     readonly connectors: readonly string[];
+    /** A config file with the only MCP servers it gets; none when absent. The caller removes it. */
+    readonly mcpConfigPath?: string | null;
     readonly model?: string | null;
     /** The worker's own words (its memory, its job), before the unattended rules. */
     readonly systemPrompt?: string | null;

@@ -13,9 +13,10 @@ import {jobSpec} from '../../../domain/workforce/catalogue';
 import type {JobId, JobSpec} from '../../../domain/workforce/catalogue';
 import type {LedgerStep} from '../../../domain/workforce/ledger';
 import type {NoteInput, NoteResult} from '../../../domain/workforce/notes';
-import {DRAFT_MODEL, LOOK_MODEL, jobConnectors, reconnectNote} from '../../../domain/workforce/runs';
+import {DRAFT_MODEL, LOOK_MODEL, jobConnectors, reconnectNote, taskListTools} from '../../../domain/workforce/runs';
 import type {ConnectorStatus} from '../../../domain/workforce/runs';
 import type {Logger} from '../../ports/logger';
+import type {McpConfigFile} from '../../ports/mcp-servers';
 import type {WorkerLook, WorkerLookRequest, WorkerLookResult} from '../../ports/worker-look';
 import type {HeadlessResult, HeadlessRun} from '../headless-run';
 import type {WorkforceBudget} from './workforce-budget';
@@ -30,6 +31,12 @@ export interface WorkerRunsDeps {
     log: Logger;
     /** The worker's own words for its runs' system prompt (its memory, #571); none when absent. */
     systemPrompt?: (worker: JobId, projectPath: string | null) => string | null;
+    /**
+     * The user's task list (BlaakTasks) as an MCP server: its name in Claude
+     * Code and a config file holding only it, for one run; null when it is
+     * not set up. The file holds the token, so it is removed after the run.
+     */
+    taskList?: () => {readonly server: string; readonly config: McpConfigFile} | null;
 }
 
 /** A draft for one worker (`WorkerRuns.draft`). */
@@ -88,14 +95,17 @@ export class WorkerRuns implements WorkerLook {
         if (refused) return {error: refused};
         const weekBefore = (await this.deps.budget.readWeek()).percent;
         let result: HeadlessResult;
+        let taskList: ReturnType<NonNullable<WorkerRunsDeps['taskList']>> = null;
         try {
+            taskList = request.taskList ? (this.deps.taskList?.() ?? null) : null;
             result = await this.deps.headless.look({
                 name: `${spec.name} ${sending ? 'send' : 'look'}`,
                 prompt: request.prompt,
                 data: request.data ?? null,
                 model: request.model ?? LOOK_MODEL,
-                tools,
+                tools: taskList ? [...tools, ...taskListTools(taskList.server)] : tools,
                 connectors: jobConnectors(worker),
+                ...(taskList ? {mcpConfigPath: taskList.config.path} : {}),
                 systemPrompt: this.deps.systemPrompt?.(worker, null) ?? null,
                 maxBudgetUsd: this.deps.budget.remainingUsd(worker),
                 cwd: this.deps.lookCwd,
@@ -103,6 +113,8 @@ export class WorkerRuns implements WorkerLook {
             });
         } catch (err) {
             return {error: (err as Error).message || 'The look could not run.'};
+        } finally {
+            taskList?.config.remove();
         }
         await this.ended(worker, 'look', request.model ?? LOOK_MODEL, result, weekBefore);
         if (result.status !== 'done' || result.text === null) return {error: result.reason ?? 'The look said nothing.'};
