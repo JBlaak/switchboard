@@ -1,9 +1,10 @@
 /**
  * The office on a break (#572): the lights go down except the Merge
  * manager's lamp, whose desk keeps merging, and the board carries an "On a
- * break" sign. Nothing here moves.
+ * break" sign. The lights stop at the room's edge, so the app's background
+ * around it stays as it is. Nothing here moves.
  */
-import {LAMP_SPOT} from '../../../domain/office/scene';
+import {LAMP_SPOT, ROOM_OUTLINE} from '../../../domain/office/scene';
 import type {JSX} from 'react';
 import type {OfficeBreak} from '../../../domain/office/model';
 
@@ -26,21 +27,23 @@ export function breakTagLine(pause: OfficeBreak): string {
 
 export function BreakLights(): JSX.Element {
     const {x, y} = LAMP_SPOT;
+    const clipPath = `polygon(${ROOM_OUTLINE})`;
     return (
         <>
             <div
                 className="office-dim"
                 style={{
+                    clipPath,
                     background: `radial-gradient(circle at ${x}px ${y}px, rgba(12,16,38,0) 0, rgba(12,16,38,0) 46px, rgba(12,16,38,.52) 150px, rgba(10,14,34,.62) 100%)`,
                 }}
             />
             <div
                 className="office-dim is-lamp"
-                style={{background: `radial-gradient(circle at ${x}px ${y}px, rgba(255,196,110,.38) 0, rgba(255,196,110,0) 110px)`}}
+                style={{clipPath, background: `radial-gradient(circle at ${x}px ${y}px, rgba(255,196,110,.38) 0, rgba(255,196,110,0) 110px)`}}
             />
             <div
                 className="office-dim is-dusk"
-                style={{background: 'radial-gradient(ellipse 300px 140px at 900px 140px, rgba(255,170,120,.12), transparent 70%)'}}
+                style={{clipPath, background: 'radial-gradient(ellipse 300px 140px at 900px 140px, rgba(255,170,120,.12), transparent 70%)'}}
             />
             <span className="office-screen is-break" />
         </>

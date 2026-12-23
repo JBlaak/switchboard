@@ -121,6 +121,11 @@ export const SLICES: readonly Slice[] = [
     },
 ];
 
+/** The room's outer edge in the painting, as CSS polygon points: around it the painting is transparent. */
+export const ROOM_OUTLINE =
+    '64px 340px, 717px 23px, 723px 23px, 1376px 345px, 1376px 557px, 723px 885px, 717px 885px, 480px 766px, ' +
+    '428px 790px, 290px 721px, 290px 703px, 321px 687px, 64px 558px';
+
 /** Where a walker stands at the board, at the cooler and when it comes in. */
 export const BOARD_SPOT: Point = {x: 1045, y: 432};
 export const COOLER_SPOT: Point = {x: 1222, y: 553};
