@@ -11,12 +11,18 @@
  */
 import {dispatch, getState} from '../../state/app-store';
 import {openRow} from '../session-list/actions';
+import type {BoardPlace} from '../../state/workforce-slice';
 import type {NoteResult} from '../../../domain/workforce/notes';
 
 /** The board, only once the office is shown (ground rule 2: nothing new before a new hire). */
 export function openBoard(): void {
     if (!getState().workforce.view.officeShown) return;
     dispatch({type: 'boardOpened'});
+}
+
+/** The board's other view, or another item in it. */
+export function moveBoard(to: Partial<BoardPlace>): void {
+    dispatch({type: 'boardMoved', to});
 }
 
 export function closeBoard(): void {

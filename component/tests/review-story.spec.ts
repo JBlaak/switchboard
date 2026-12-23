@@ -36,6 +36,14 @@ const own = (page: Page) => board(page).getByRole('article', {name: 'acme/planne
 const review = (page: Page, name: string | RegExp = /^Review/) => page.getByRole('region', {name});
 const code = (page: Page) => page.getByRole('complementary', {name: 'Code: OrderSync.php'});
 
+/** Open the board's nth item from the list; its full text shows beside it. */
+async function show(page: Page, nth: number) {
+    await board(page).locator('.wb-item').nth(nth).click();
+    return board(page).getByRole('article');
+}
+const openColleague = async (page: Page): Promise<void> =>
+    (await show(page, 1)).getByRole('button', {name: 'Open', exact: true}).click();
+
 test.use({answers: {workforceView: REVIEW_WORKFORCE}, fakeTimers: true});
 
 test.beforeEach(async ({page, api}) => {
@@ -53,12 +61,23 @@ test('the note asks one thing, with its brief, counts and what is held back', as
     await expect(own(page)).toContainText('Land it?');
     await expect(own(page)).toContainText('planner #191 · yours');
     await expect(own(page)).toContainText('2 decisions for you · 1 possible bug · CI green · 2 more above it');
-    await expect(own(page).getByRole('button')).toHaveText(['Land it?', 'Open', 'Land it', 'Dismiss']);
-    const cards = board(page).getByRole('article');
-    await expect(cards.nth(1).getByRole('button')).toHaveText(['Approve?', 'Open', 'Dismiss']);
-    await expect(cards.nth(2).getByRole('button', {name: 'Prepare it'})).toBeVisible();
-    await expect(cards.nth(3).getByRole('button', {name: 'Prepare it'})).toHaveCount(0);
+    await expect(own(page).getByRole('button')).toHaveText([
+        'Go to Patricia’s desk',
+        'Land it?',
+        'Open',
+        'Land it',
+        'Dismiss',
+    ]);
+    await expect(own(page).getByRole('region', {name: 'What it does'}).getByRole('listitem')).toHaveCount(3);
     await expect(board(page)).toContainText('Not ready yet: 2 CI running · 1 draft');
+    await expect((await show(page, 1)).getByRole('button')).toHaveText([
+        'Go to Patricia’s desk',
+        'Approve?',
+        'Open',
+        'Dismiss',
+    ]);
+    await expect((await show(page, 2)).getByRole('button', {name: 'Prepare it'})).toBeVisible();
+    await expect((await show(page, 3)).getByRole('button', {name: 'Prepare it'})).toHaveCount(0);
 });
 
 test('L asks once about open decisions, and lands only when its Undo time is over', async ({page, api}) => {
@@ -223,7 +242,7 @@ test('leaving the page lets a review finish; closing the window cancels it and s
     expect(calls(api, 'reviewPost')).toEqual([['colleague', COLLEAGUE.headSha, 'COMMENT', 'Please add a test.']]);
 
     /* When: again, and the window goes away under it */
-    await board(page).getByRole('article').nth(1).getByRole('button', {name: 'Open', exact: true}).click();
+    await openColleague(page);
     await post();
     await page.reload();
 
@@ -247,7 +266,7 @@ test('newer commits, a review GitHub never answered, and one she did not prepare
     });
 
     /* When */
-    await board(page).getByRole('article').nth(1).getByRole('button', {name: 'Open', exact: true}).click();
+    await openColleague(page);
 
     /* Then */
     await expect(review(page)).toContainText('There are newer commits (ffee001).');
@@ -403,7 +422,7 @@ test('a push while a comment is edited in the Post box keeps what was typed', as
     const raise = {id: 'r1', about: null, anchor: null, body: 'Rename this.', headSha: COLLEAGUE.headSha};
     const state = {raises: [raise], agreed: [], lastSeenSha: null, unconfirmedPost: null};
     on(api, 'reviewPage', (id) => pageView(id, COLLEAGUE, {state}));
-    await board(page).getByRole('article').nth(1).getByRole('button', {name: 'Open', exact: true}).click();
+    await openColleague(page);
     await page.getByRole('button', {name: 'Post review… (1)'}).click();
     const comment = page.getByRole('textbox', {name: 'Comment'});
     await comment.fill('Rename this, please.');
@@ -420,7 +439,7 @@ test('a push while a comment is edited in the Post box keeps what was typed', as
 
 test('a post GitHub never answered is asked about at once', async ({page, api}) => {
     /* Given */
-    await board(page).getByRole('article').nth(1).getByRole('button', {name: 'Open', exact: true}).click();
+    await openColleague(page);
     await page.getByRole('button', {name: 'Post review…'}).click();
     await page.getByLabel('Approve').check();
     const state = {raises: [], agreed: [], lastSeenSha: null, unconfirmedPost: {headSha: 'x', at: 0}};

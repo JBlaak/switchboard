@@ -90,8 +90,7 @@ const desk = (page: Page, name = 'Patricia') => page.getByRole('region', {name: 
 async function openFromBoard(page: Page, name = 'Patricia'): Promise<void> {
     await page.getByTestId('workforce-line').click();
     await board(page)
-        .getByRole('region', {name: 'Doing now'})
-        .getByRole('button', {name: new RegExp(`^${name}'s desk`)})
+        .getByRole('button', {name: `Go to ${name}’s desk`})
         .click();
     await expect(desk(page, name)).toBeVisible();
 }
@@ -122,7 +121,7 @@ test.describe('with the office shown', () => {
         await expect(page.getByTestId('office')).toBeVisible();
     });
 
-    test('a row of Doing now opens the desk, and Esc goes back to the board', async ({page}) => {
+    test('an open note opens the desk of who made it, and Esc goes back to the board', async ({page}) => {
         /* When */
         await openFromBoard(page);
 
@@ -291,8 +290,9 @@ test.describe('with the office shown', () => {
         await expect(page.getByTestId('desk-page')).toBeHidden();
     });
 
-    test("a manager's desk links to its own page and has no Look now or Let go", async ({page}) => {
+    test("a manager's desk links to its own page and has no Look now or Let go", async ({page, api}) => {
         /* When */
+        await api.emit('onWorkforceChanged', {...VIEW, forYou: [{...REVIEW, worker: 'merge', kind: 'needs-you'}]});
         await openFromBoard(page, 'Pax');
 
         /* Then */

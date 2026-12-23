@@ -4,18 +4,21 @@
  * or the sidebar Workforce line; Esc (or Back to the office) goes back to
  * the office.
  *
- * Four columns, as the core's view has them: For you (the notes, and memory
- * changes still waiting on notes answered today), Doing now (each worker's
- * status line), Tonight (the Schedule manager's runs due tonight, when its
- * facts are in and there are schedules) and Done today, crossed out. The
- * break's controls sit on it: Give them a break, or during one Back to work
- * (and Keep it till morning on battery).
+ * Two views, each a list with the chosen item in full beside it:
  *
- * Keys, while it has the focus and never in a field (`boardKeyAction`): J/K
- * through the notes, Y yes, C change, N no, T take over, O open, D dismiss, and
- * on a review story L land it and P prepare it; the legend shows what works on
- * the chosen note.
- * Esc leaves a field or a box first.
+ * - **For you**: the notes, then the memory changes still waiting on notes
+ *   answered today; tonight's schedules quiet under them. Answering a note
+ *   opens the next.
+ * - **Done today**: what each worker finished (`BoardDone`).
+ *
+ * The break's controls sit on it: Give them a break, or during one Back to
+ * work (and Keep it till morning on battery).
+ *
+ * Keys, while it has the focus and never in a field (`boardKeyAction`): 1 and
+ * 2 the views, J/K through the list, Y yes, C change, N no, T take over, O
+ * open, D dismiss, and on a review story L land it and P prepare it; the
+ * legend shows what works on the chosen item. Esc leaves a field or a box
+ * first.
  *
  * Shown only once the office is (ground rule 2); if the office goes away
  * under it, it closes. Rendered into `#board-page`.
@@ -28,29 +31,27 @@ import {
     breakExplanation,
     breakReason,
     clock,
-    doneLine,
-    notesLine,
     stepNote,
     toRemember,
     tonightRuns,
 } from '../../../domain/workforce/board';
+import {doneGroups, doneLinks, nothingFrom} from '../../../domain/workforce/done';
 import {jobSpec} from '../../../domain/workforce/catalogue';
 import {tonightWindow} from '../../../domain/schedule/times';
 import {useStore} from '../use-store';
-import {PatchFigure} from '../office/PatchFigure';
 import {CloseIcon} from '../merge-manager/CloseIcon';
 import {NoteCard} from './NoteCard';
 import {MoonIcon} from './MoonIcon';
-import {MemoryDiffBlock} from './MemoryDiffBlock';
-import {backToWork, closeBoard, giveThemABreak, noteAnswers, openNoteSession} from './board-actions';
-import {openDesk} from './desk-actions';
-import {isStoryNote} from '../../../domain/workforce/review-story';
+import {BoardDone, openDoneLink} from './BoardDone';
+import {BoardRow, useOpenItem} from './BoardList';
+import {backToWork, closeBoard, giveThemABreak, moveBoard, noteAnswers, openNoteSession} from './board-actions';
+import {isStoryNote, storyAsk, storyBrief} from '../../../domain/workforce/review-story';
 import {storyVersion} from '../../../domain/workforce/review-view';
 import {landQuestion, openReview, prepare, startAct} from '../review/review-actions';
 import type {JSX, KeyboardEvent} from 'react';
 import type {BreakState} from '../../../domain/workforce/break';
 import type {Note} from '../../../domain/workforce/notes';
-import type {WorkforceView} from '../../../domain/workforce/view';
+import type {BoardView} from '../../../domain/workforce/board';
 import type {ScheduleManagerFacts} from '../../../domain/schedule/manager';
 import type {NoteBox, NoteCardActions} from './NoteCard';
 
@@ -70,7 +71,8 @@ function Board(): JSX.Element {
     const facts = useStore((state) => state.scheduleManager.facts);
     const now = useStore((state) => state.sessionList.now) || Date.now();
 
-    const [selected, setSelected] = useState<string | null>(null);
+    const place = useStore((state) => state.workforce.board);
+    const merge = useStore((state) => state.mergeManager.state);
     const [box, setBox] = useState<{noteId: string; box: NoteBox} | null>(null);
     /** What Land it asked on a review story, until it is answered. */
     const [asked, setQuestion] = useState<{noteId: string; story: string; text: string} | null>(null);
@@ -80,17 +82,22 @@ function Board(): JSX.Element {
     const [busy, setBusy] = useState<ReadonlySet<string>>(new Set());
     const [notice, setNotice] = useState<string | null>(null);
 
-    const ids = useMemo(() => view.forYou.map((note) => note.id), [view.forYou]);
-    const chosen = selected !== null && ids.includes(selected) ? selected : (ids[0] ?? null);
+    const remember = useMemo(() => toRemember(view.doneToday), [view.doneToday]);
+    const listed = useMemo(() => [...view.forYou, ...remember], [view.forYou, remember]);
+    const ids = useMemo(() => listed.map((note) => note.id), [listed]);
+    const chosen = useOpenItem(ids, place.note, openNote, root);
+    const shown = listed.find((note) => note.id === chosen) ?? null;
+
+    const groups = useMemo(() => doneGroups({view, merge, schedule: facts, now}), [view, merge, facts, now]);
+    const done = useMemo(() => groups.flatMap((group) => group.items), [groups]);
+    const doneIds = useMemo(() => done.map((item) => item.id), [done]);
+    const chosenDone = useOpenItem(doneIds, place.done, openDone, root);
+    const shownDone = done.find((item) => item.id === chosenDone) ?? null;
+    const onDone = place.view === 'done';
 
     useLayoutEffect(() => {
         root.current?.focus({preventScroll: true});
     }, []);
-
-    useEffect(() => {
-        if (!chosen) return;
-        root.current?.querySelector(`[data-note-id="${CSS.escape(chosen)}"]`)?.scrollIntoView({block: 'nearest'});
-    }, [chosen]);
 
     /** Run an answer with its note busy; main's refusal shows as the notice. */
     const busyNow = useRef(new Set<string>());
@@ -112,10 +119,8 @@ function Board(): JSX.Element {
             root.current?.focus({preventScroll: true});
         };
         return {
-            select: setSelected,
             yes: (id) => void run(id, () => noteAnswers.yes(id)),
             openBox: (id, which) => {
-                setSelected(id);
                 if (which) setBox({noteId: id, box: which});
                 else closeBox();
             },
@@ -139,7 +144,6 @@ function Board(): JSX.Element {
             land: (id, sure) => {
                 const draft = view.forYou.find((note) => note.id === id)?.draft;
                 if (!isStoryNote(draft)) return;
-                setSelected(id);
                 setQuestion(null);
                 void run(id, async () => {
                     if (!sure) {
@@ -197,14 +201,23 @@ function Board(): JSX.Element {
             e.preventDefault();
             e.stopPropagation();
         }
-        const note = view.forYou.find((entry) => entry.id === chosen) ?? null;
+        if (onDone && (key === 'o' || key === 'Enter')) {
+            const link = shownDone && doneLinks(shownDone)[0];
+            if (link) openDoneLink(link);
+            return;
+        }
+        const note = onDone ? null : (view.forYou.find((entry) => entry.id === chosen) ?? null);
         const action = boardKeyAction(key, note);
         if (!action) return;
         e.preventDefault();
         e.stopPropagation();
         switch (action.kind) {
             case 'step':
-                setSelected(stepNote(ids, chosen, action.step));
+                if (onDone) openDone(stepNote(doneIds, chosenDone, action.step));
+                else openNote(stepNote(ids, chosen, action.step));
+                break;
+            case 'view':
+                moveBoard({view: action.view});
                 break;
             case 'yes':
                 actions.yes(action.noteId);
@@ -236,8 +249,6 @@ function Board(): JSX.Element {
         }
     };
 
-    const remember = toRemember(view.doneToday);
-
     return (
         <div
             ref={root}
@@ -258,13 +269,15 @@ function Board(): JSX.Element {
                     </button>
                     <div className="sw-heading">
                         <h1 className="sw-title">The board</h1>
-                        <div className="sw-subline">
-                            <span>
-                                {view.break.on
-                                    ? `On a break · ${breakReason(view.break)}`
-                                    : `${notesLine(view.notesCount)} · ${view.doneToday.length} done today`}
-                            </span>
-                        </div>
+                        {view.break.on && (
+                            <div className="sw-subline">
+                                <span>On a break · {breakReason(view.break)}</span>
+                            </div>
+                        )}
+                    </div>
+                    <div className="wb-views" role="group" aria-label="View">
+                        <ViewButton view="for-you" now={place.view} label="For you" count={view.notesCount} />
+                        <ViewButton view="done" now={place.view} label="Done today" count={done.length} />
                     </div>
                     {!view.break.on && (
                         <button type="button" className="sw-btn" onClick={giveThemABreak}>
@@ -281,63 +294,58 @@ function Board(): JSX.Element {
                 </div>
             )}
 
-            <div className="wb-body">
-                {view.break.on && <BreakCard pause={view.break} />}
-                <section className="wb-column wb-for-you" aria-label="For you">
-                    <h2 className="wb-heading">
-                        For you <span>{view.notesCount || ''}</span>
-                    </h2>
-                    {remember.map((note) => (
-                        <article key={note.id} className="wb-note is-remember" aria-label={`${note.title}: memory`}>
-                            <header className="wb-note-who">
-                                <PatchFigure kind={note.worker} size={34} shadow={false} />
-                                <span className="wb-note-name">
-                                    <span>{jobSpec(note.worker).name}</span>
-                                    <span>{doneLine(note)}</span>
-                                </span>
-                            </header>
-                            <MemoryDiffBlock
-                                note={note}
-                                memoryDiff={note.memoryDiff!}
-                                busy={busy.has(note.id)}
-                                actions={actions}
-                            />
-                        </article>
-                    ))}
-                    {view.forYou.length === 0 && remember.length === 0 && (
-                        <p className="wb-empty">
-                            Nothing for you. The team puts notes up here when they need your yes.
-                        </p>
+            {view.break.on && <BreakCard pause={view.break} />}
+            {onDone ? (
+                <BoardDone
+                    groups={groups}
+                    nothing={nothingFrom(view.workers, groups)}
+                    open={shownDone}
+                    onOpen={openDone}
+                />
+            ) : (
+                <div className="wb-panes">
+                    <section className="wb-list" aria-label="For you">
+                        {listed.length === 0 && (
+                            <p className="wb-empty">
+                                Nothing for you. The team puts notes up here when they need your yes.
+                            </p>
+                        )}
+                        <ul className="wb-items">
+                            {listed.map((note) => (
+                                <li key={note.id}>
+                                    <NoteRow note={note} current={note.id === chosen} />
+                                </li>
+                            ))}
+                        </ul>
+                        {view.reviewHeld && <p className="wb-quiet">{view.reviewHeld}</p>}
+                        <Tonight facts={facts} now={now} />
+                    </section>
+                    {shown && (
+                        <NoteCard
+                            key={shown.id}
+                            note={shown}
+                            box={box?.noteId === shown.id ? box.box : null}
+                            question={question?.noteId === shown.id ? question.text : null}
+                            busy={busy.has(shown.id)}
+                            actions={actions}
+                        />
                     )}
-                    <div className="wb-notes" role="list">
-                        {view.forYou.map((note) => (
-                            <div role="listitem" key={note.id}>
-                                <NoteCard
-                                    note={note}
-                                    selected={note.id === chosen}
-                                    box={box?.noteId === note.id ? box.box : null}
-                                    question={question?.noteId === note.id ? question.text : null}
-                                    busy={busy.has(note.id)}
-                                    actions={actions}
-                                />
-                            </div>
-                        ))}
-                    </div>
-                    {view.reviewHeld && <p className="wb-held">{view.reviewHeld}</p>}
-                </section>
-
-                <div className="wb-side">
-                    <DoingNow view={view} />
-                    <Tonight facts={facts} now={now} />
-                    <DoneToday notes={view.doneToday} />
                 </div>
-            </div>
+            )}
 
             <footer className="tk-keys" aria-label="Keys">
                 <span>
                     <kbd className="sw-kbd">J</kbd>/<kbd className="sw-kbd">K</kbd> next, previous
                 </span>
-                {boardKeys(view.forYou.find((note) => note.id === chosen) ?? null).map(([key, does]) => (
+                <span>
+                    <kbd className="sw-kbd">1</kbd>/<kbd className="sw-kbd">2</kbd> for you, done today
+                </span>
+                {(onDone
+                    ? shownDone && doneLinks(shownDone).length > 0
+                        ? ([['O', 'open']] as const)
+                        : []
+                    : boardKeys(view.forYou.find((note) => note.id === chosen) ?? null)
+                ).map(([key, does]) => (
                     <span key={key}>
                         <kbd className="sw-kbd">{key}</kbd> {does}
                     </span>
@@ -369,50 +377,19 @@ function BreakCard({pause}: {pause: BreakState}): JSX.Element {
     );
 }
 
-function DoingNow({view}: {view: WorkforceView}): JSX.Element {
-    return (
-        <section className="wb-column" aria-label="Doing now">
-            <h2 className="wb-heading">Doing now</h2>
-            <ul className="wb-rows">
-                {view.workers.map((worker) => (
-                    <li key={worker.job}>
-                        <button
-                            type="button"
-                            className="wb-row is-desk"
-                            aria-label={`${worker.name}'s desk: ${worker.status}`}
-                            onClick={() => openDesk(worker.job, 'board')}>
-                            <PatchFigure
-                                kind={worker.job}
-                                size={30}
-                                shadow={false}
-                                sleep={view.break.on && worker.job !== 'merge'}
-                            />
-                            <span>
-                                <span className="wb-row-name">{worker.name}</span>
-                                <span className="wb-row-line">{worker.status}</span>
-                            </span>
-                        </button>
-                    </li>
-                ))}
-            </ul>
-        </section>
-    );
-}
-
 function Tonight({facts, now}: {facts: ScheduleManagerFacts | null; now: number}): JSX.Element | null {
     if (!facts || facts.schedules.length === 0) return null;
     const runs = tonightRuns(facts.schedules, tonightWindow(now), now);
     return (
-        <section className="wb-column" aria-label="Tonight">
-            <h2 className="wb-heading">Tonight</h2>
+        <section className="wb-quiet" aria-label="Tonight">
+            <h2>Tonight</h2>
             {runs.length === 0 ? (
-                <p className="wb-empty">Nothing tonight.</p>
+                <p>Nothing tonight.</p>
             ) : (
-                <ul className="wb-rows">
+                <ul>
                     {runs.map((entry) => (
-                        <li key={entry.key} className="wb-row is-plain">
-                            <span className="wb-row-time">{clock(entry.at)}</span>
-                            <span className="wb-row-line">{entry.name}</span>
+                        <li key={entry.key}>
+                            <span>{clock(entry.at)}</span> {entry.name}
                         </li>
                     ))}
                 </ul>
@@ -421,31 +398,49 @@ function Tonight({facts, now}: {facts: ScheduleManagerFacts | null; now: number}
     );
 }
 
-function DoneToday({notes}: {notes: readonly Note[]}): JSX.Element {
+const openNote = (id: string | null): void => moveBoard({note: id});
+const openDone = (id: string | null): void => moveBoard({done: id});
+
+function ViewButton({
+    view,
+    now,
+    label,
+    count,
+}: {
+    view: BoardView;
+    now: BoardView;
+    label: string;
+    count: number;
+}): JSX.Element {
     return (
-        <section className="wb-column" aria-label="Done today">
-            <h2 className="wb-heading">Done today</h2>
-            {notes.length === 0 ? (
-                <p className="wb-empty">Nothing yet today.</p>
-            ) : (
-                <ul className="wb-rows">
-                    {notes.map((note) => (
-                        <li key={note.id} className="wb-row is-plain is-done">
-                            <s>{doneLine(note)}</s>
-                            {note.sentLink && (
-                                <a
-                                    href={note.sentLink}
-                                    onClick={(e) => {
-                                        e.preventDefault();
-                                        void window.api.openExternal(note.sentLink!);
-                                    }}>
-                                    View
-                                </a>
-                            )}
-                        </li>
-                    ))}
-                </ul>
-            )}
-        </section>
+        <button type="button" aria-pressed={view === now} onClick={() => moveBoard({view})}>
+            {label} <span>{count}</span>
+        </button>
+    );
+}
+
+/** A note in the list; one answered today is there for its memory change. */
+function NoteRow({note, current}: {note: Note; current: boolean}): JSX.Element {
+    const story = isStoryNote(note.draft) ? note.draft : null;
+    const answered = note.state === 'done';
+    return (
+        <BoardRow
+            id={note.id}
+            current={current}
+            figure={note.worker}
+            meta={`${jobSpec(note.worker).name}, ${clock(note.createdAt)}`}
+            pill={
+                answered ? (
+                    <span className="wb-pill">To remember</span>
+                ) : note.redrafting ? (
+                    <span className="wb-pill">{story ? 'Preparing…' : 'Redrafting…'}</span>
+                ) : note.kind === 'needs-you' ? (
+                    <span className="wb-pill is-needs-you">Needs you</span>
+                ) : null
+            }
+            title={story ? `${storyAsk(story)} ${story.prTitle}` : note.title}
+            line={story ? storyBrief(story) : note.detail}
+            onOpen={openNote}
+        />
     );
 }

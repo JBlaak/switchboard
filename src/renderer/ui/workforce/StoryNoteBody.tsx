@@ -9,7 +9,6 @@ import {openDecisions} from '../../../domain/workforce/review-page';
 import {canPrepare} from '../../../domain/workforce/review-view';
 import {actFor} from '../../state/review-slice';
 import {useStore} from '../use-store';
-import {InlineMarkdown} from '../grill/Markdown';
 import {Question} from '../review/ReviewBar';
 import type {JSX} from 'react';
 import type {Note} from '../../../domain/workforce/notes';
@@ -27,6 +26,33 @@ export interface StoryNoteActions {
 export function StoryNoteBody({
     note,
     story,
+    actions,
+}: {
+    note: Note;
+    story: StoryNote;
+    actions: Pick<StoryNoteActions, 'openReview'>;
+}): JSX.Element {
+    const read = useStore((state) => state.review.views[note.id]);
+    const state = read?.note.headSha === story.headSha ? read.state : null;
+    const counts = storyCounts(story, state ? openDecisions(story, state).length : undefined);
+    return (
+        <>
+            <button type="button" className="wb-note-title is-link" onClick={() => actions.openReview(note.id)}>
+                {storyAsk(story)}
+            </button>
+            <p className="wb-story-where">
+                {storyWhere(story)} · {story.prTitle}
+            </p>
+            {!story.story && <p className="wb-note-detail">{storyBrief(story)}</p>}
+            {counts && <p className="wb-story-counts">{counts}</p>}
+        </>
+    );
+}
+
+/** Its answers: Open, Land it, Prepare it, Dismiss; or what Land it asks first. */
+export function StoryNoteAnswers({
+    note,
+    story,
     question,
     busy,
     actions,
@@ -39,9 +65,6 @@ export function StoryNoteBody({
     actions: StoryNoteActions;
 }): JSX.Element {
     const pending = useStore((state) => actFor(state.review, note.id));
-    const read = useStore((state) => state.review.views[note.id]);
-    const state = read?.note.headSha === story.headSha ? read.state : null;
-    const counts = storyCounts(story, state ? openDecisions(story, state).length : undefined);
     const off = busy || pending !== null;
     const act = (run: () => void) => () => {
         if (!off) run();
@@ -49,14 +72,6 @@ export function StoryNoteBody({
     const mayPrepare = canPrepare(story);
     return (
         <>
-            <button type="button" className="wb-note-title is-link" onClick={() => actions.openReview(note.id)}>
-                {storyAsk(story)}
-            </button>
-            <p className="wb-story-where">{storyWhere(story)}</p>
-            <p className="wb-note-detail">
-                <InlineMarkdown text={storyBrief(story)} />
-            </p>
-            {counts && <p className="wb-story-counts">{counts}</p>}
             {pending ? (
                 <p className="wb-story-counts" role="status">
                     {pending.text}…

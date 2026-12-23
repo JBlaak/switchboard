@@ -1,7 +1,7 @@
 /**
  * A worker's desk (#574, decisions #559–#561): what the main area shows
  * while its route is `desk`. Opened from a desk in the office or a row of the
- * board's Doing now; Esc (or Back) goes back there.
+ * board's open note; Esc (or Back) goes back there.
  *
  * - The header: its figure, name and job, its status line; Look now for a
  *   new job (not on a break), a link to its own page for a manager.

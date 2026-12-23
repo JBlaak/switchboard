@@ -14,8 +14,10 @@ import {outOfShareLabel} from './budget';
 import {jobSpec} from './catalogue';
 import {officeShown} from './hire';
 import {huddleStatus} from './huddle';
-import {doneToday, notesForYou} from './notes';
+import {workErrandState} from './finish-work';
+import {doneToday, notesForYou, startOfDay} from './notes';
 import type {BreakState} from './break';
+import type {WorkErrand, WorkErrandState} from './finish-work';
 import type {JobId, Share} from './catalogue';
 import type {Huddle} from './huddle';
 import type {WeekUse} from './ledger';
@@ -57,6 +59,25 @@ export interface ReviewerNow {
     isPreparing(repository: string, number: number): boolean;
 }
 
+/** Work a yes started, as the board tells it: what came of it, in the worker's own words. */
+export interface WorkView {
+    readonly id: string;
+    readonly worker: JobId;
+    /** The note whose yes started it. */
+    readonly noteId: string | null;
+    readonly title: string;
+    readonly state: WorkErrandState;
+    /** Finished, and nothing needed doing. */
+    readonly nothing: boolean;
+    /** Its closing note, or why it stopped; null while it runs. */
+    readonly said: string | null;
+    /** Where the work can be seen: a draft pull request. */
+    readonly link: string | null;
+    readonly startedAt: number;
+    readonly endedAt: number | null;
+    readonly sessionId: string;
+}
+
 export interface WorkforceView {
     /** The hired workers, managers first. */
     readonly workers: readonly WorkerView[];
@@ -64,6 +85,8 @@ export interface WorkforceView {
     readonly forYou: readonly Note[];
     /** Answered since local midnight, newest first. */
     readonly doneToday: readonly Note[];
+    /** The work behind today's yeses, and what ended today from an earlier one; left out when there is none. */
+    readonly work?: readonly WorkView[];
     readonly officeShown: boolean;
     /** How many notes are for you: the sidebar Workforce line's number. */
     readonly notesCount: number;
@@ -104,9 +127,16 @@ export function workforceView(
     weekOf?: (job: JobId) => WorkerWeekView,
     huddles: readonly Huddle[] = [],
     reviewer: ReviewerNow | null = null,
+    errands: readonly WorkErrand[] = [],
 ): WorkforceView {
     const onBoard = notes.filter((note) => hired.includes(note.worker));
     const forYou = notesForYou(onBoard).map((note) => preparing(note, reviewer));
+    const done = doneToday(onBoard, now);
+    const work = workToday(
+        errands.filter((errand) => hired.includes(errand.worker)),
+        done,
+        now,
+    );
     return {
         workers: hired.map((job) => {
             const spec = jobSpec(job);
@@ -130,7 +160,8 @@ export function workforceView(
             };
         }),
         forYou,
-        doneToday: doneToday(onBoard, now),
+        doneToday: done,
+        ...(work.length > 0 ? {work} : {}),
         officeShown: officeShown(hired),
         notesCount: forYou.length,
         workerSessions: [...workerSessions].sort(),
@@ -138,6 +169,29 @@ export function workforceView(
         huddles,
         ...(reviewer?.held && hired.includes('reviewer') ? {reviewHeld: reviewer.held} : {}),
     };
+}
+
+/** The errands Done today tells of: started by a note answered today, or ended today. */
+function workToday(errands: readonly WorkErrand[], done: readonly Note[], now: number): WorkView[] {
+    const since = startOfDay(now);
+    return errands
+        .map((errand): WorkView => {
+            const state = workErrandState(errand);
+            return {
+                id: errand.id,
+                worker: errand.worker,
+                noteId: errand.noteId,
+                title: errand.title,
+                state,
+                nothing: errand.finished?.outcome === 'nothing',
+                said: errand.finished?.note ?? errand.stoppedWhy,
+                link: errand.finished?.link ?? null,
+                startedAt: errand.startedAt,
+                endedAt: errand.finished?.at ?? errand.stoppedAt,
+                sessionId: errand.currentId,
+            };
+        })
+        .filter((work) => (work.endedAt ?? 0) >= since || done.some((note) => note.id === work.noteId));
 }
 
 /** A PR's note while she reads it, first or again: shown as being worked on, never stored so. */

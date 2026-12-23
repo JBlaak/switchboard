@@ -1,8 +1,8 @@
 /**
  * The board and the sidebar Workforce line (#573): hidden without a new
  * hire; with the office shown, the line counts the notes for you and opens
- * the board, as the office's whiteboard does; the board's columns; each
- * note answer and memory answer goes to the workforce core with the note's
+ * the board, as the office's whiteboard does; the board's two
+ * views, each a list with the chosen item in full beside it; each note answer and memory answer goes to the workforce core with the note's
  * id; the break's wording and controls; Esc back to the office.
  *
  * Labels, lines, Tonight and the keys' meaning are unit tested
@@ -143,6 +143,15 @@ const FACTS: ScheduleManagerFacts = {
 const line = (page: Page) => page.getByTestId('workforce-line');
 const board = (page: Page) => page.getByRole('region', {name: 'The board'});
 const card = (page: Page, title: string) => board(page).getByRole('article', {name: title, exact: true});
+const forYou = (page: Page) => board(page).getByRole('region', {name: 'For you'});
+const done = (page: Page) => board(page).getByRole('region', {name: 'Done today'});
+/** An item in the list, by its title. */
+const row = (page: Page, title: string) => board(page).getByRole('button').filter({hasText: title});
+/** Open an item from the list; its full text shows beside it. */
+async function show(page: Page, title: string) {
+    await row(page, title).click();
+    return card(page, title);
+}
 
 const ok = (n: Note) => ({ok: true as const, note: n});
 
@@ -190,39 +199,126 @@ test.describe('with the office shown', () => {
         await expect(page.getByTestId('office')).toBeVisible();
     });
 
-    test('the board shows For you, Doing now, Tonight and Done today crossed out', async ({page}) => {
+    test('For you lists the notes with the first one open beside them, and Tonight under them', async ({page}) => {
         /* When */
         await line(page).click();
 
         /* Then */
-        const forYou = board(page).getByRole('region', {name: 'For you'});
-        await expect(forYou.getByRole('listitem')).toHaveCount(3);
+        await expect(forYou(page).locator('.wb-item')).toHaveCount(4);
+        await expect(board(page).getByRole('article')).toHaveCount(1);
         await expect(card(page, REVIEW.title).getByRole('button', {name: 'Post review'})).toBeVisible();
-        await expect(card(page, REPLY.title).getByRole('button', {name: 'Send reply'})).toBeVisible();
-        await expect(card(page, STUCK.title)).toContainText('Needs you');
-        await expect(card(page, STUCK.title).getByRole('button', {name: 'Dismiss'})).toBeVisible();
+        await expect(row(page, STUCK.title)).toContainText('Needs you');
+        await expect(forYou(page).getByRole('region', {name: 'Tonight'})).toContainText('03:00');
+        await expect(forYou(page).getByRole('region', {name: 'Tonight'})).toContainText('Dependency sweep');
 
-        const doing = board(page).getByRole('region', {name: 'Doing now'});
-        await expect(doing).toContainText('Patricia');
-        await expect(doing).toContainText('Pax');
-        await expect(board(page).getByRole('region', {name: 'Tonight'})).toContainText('03:00');
-        await expect(board(page).getByRole('region', {name: 'Tonight'})).toContainText('Dependency sweep');
+        /* When */
+        const stuck = await show(page, STUCK.title);
 
-        const done = board(page).getByRole('region', {name: 'Done today'});
-        await expect(done.locator('s', {hasText: 'Replied to Ben'})).toBeVisible();
-        await expect(done.locator('s', {hasText: 'Review ready for acme-web #9 · dropped'})).toBeVisible();
-        await expect(done.getByRole('link', {name: 'View'})).toHaveAttribute('href', SENT.sentLink!);
+        /* Then */
+        await expect(stuck.getByRole('button', {name: 'Dismiss'})).toBeVisible();
+        await expect(card(page, REVIEW.title)).toHaveCount(0);
+    });
+
+    test('Done today groups finished work by worker and opens what was sent, word for word', async ({page, api}) => {
+        /* Given */
+        await api.emit('onWorkforceChanged', {...VIEW, doneToday: [DROPPED, {...SENT, draft: REPLY.draft}]});
+        await line(page).click();
+
+        /* When */
+        await page.keyboard.press('2');
+
+        /* Then */
+        await expect(board(page).getByRole('button', {name: 'Done today 2'})).toHaveAttribute('aria-pressed', 'true');
+        await expect(done(page).getByRole('region', {name: 'Patricia'})).toContainText('1 put away');
+        await expect(done(page).getByRole('region', {name: 'Pattie'})).toContainText('Reply sent');
+        await expect(done(page)).toContainText('Nothing recorded today from Pax.');
+
+        /* When */
+        const sent = await show(page, SENT.title);
+
+        /* Then */
+        await expect(sent.getByRole('region', {name: 'Reply as sent'})).toContainText(
+            'Here it is: https://staging.example.com',
+        );
+        await expect(sent.getByRole('button', {name: 'Send reply'})).toHaveCount(0);
+
+        /* When */
+        await page.keyboard.press('o');
+
+        /* Then */
+        await expect.poll(() => api.callsTo('openExternal')).toEqual([[SENT.sentLink]]);
+    });
+
+    test("Paz's closing note and pull request show once his work is done", async ({page, api}) => {
+        /* Given */
+        const chore = note('chore', {worker: 'runner', title: 'I can do this: Rename the flag', draft: null});
+        const runner: WorkerView = {
+            job: 'runner',
+            name: 'Paz',
+            title: 'Task runner',
+            manager: false,
+            status: '',
+            ...WEEK,
+        };
+        await api.emit('onWorkforceChanged', {
+            ...VIEW,
+            workers: [runner],
+            doneToday: [{...chore, state: 'done', outcome: 'sent', answeredAt: FIXTURE_NOW - HOUR}],
+            work: [
+                {
+                    id: 'e1',
+                    worker: 'runner',
+                    noteId: 'chore',
+                    title: 'Rename the flag',
+                    state: 'finished',
+                    nothing: false,
+                    said: 'Renamed it. All tests pass.',
+                    link: 'https://github.com/acme/web/pull/214',
+                    startedAt: FIXTURE_NOW - HOUR,
+                    endedAt: FIXTURE_NOW,
+                    sessionId: 'work-session',
+                },
+            ],
+        });
+        await line(page).click();
+
+        /* When */
+        await board(page).getByRole('button', {name: 'Done today 1'}).click();
+
+        /* Then */
+        const work = card(page, chore.title);
+        await expect(work.getByRole('region', {name: 'What was done'})).toContainText('All tests pass.');
+        await work.getByRole('button', {name: 'Open the pull request'}).click();
+        await expect.poll(() => api.callsTo('openExternal')).toEqual([['https://github.com/acme/web/pull/214']]);
+    });
+
+    test('a desk opened from Done today comes back to the same item', async ({page}) => {
+        /* Given */
+        await line(page).click();
+        await page.keyboard.press('2');
+        const sent = await show(page, SENT.title);
+
+        /* When */
+        await sent.getByRole('button', {name: 'Go to Pattie’s desk'}).click();
+        await expect(page.getByRole('region', {name: "Pattie's desk"})).toBeVisible();
+        await page.keyboard.press('Escape');
+
+        /* Then */
+        await expect(card(page, SENT.title)).toBeVisible();
     });
 
     test("a Correspondent's note shows the reply it sends, word for word", async ({page}) => {
-        /* When */
+        /* Given */
         await line(page).click();
+        await expect(card(page, REVIEW.title).getByRole('blockquote')).toHaveCount(0);
+
+        /* When */
+        await show(page, REPLY.title);
 
         /* Then */
         await expect(card(page, REPLY.title).getByRole('blockquote', {name: 'Reply'})).toHaveText(
             'Here it is: https://staging.example.com',
         );
-        await expect(card(page, REVIEW.title).getByRole('blockquote')).toHaveCount(0);
     });
 
     test("Pattie's archive suggestion says why, and Archive answers it", async ({page, api}) => {
@@ -230,13 +326,12 @@ test.describe('with the office shown', () => {
         api.handle('workforceYes', () => ok({...ARCHIVE, state: 'done', outcome: 'sent'}));
         await line(page).click();
         await api.emit('onWorkforceChanged', {...VIEW, forYou: [ARCHIVE, REPLY], notesCount: 2});
-        const suggestion = card(page, ARCHIVE.title);
+        const suggestion = await show(page, ARCHIVE.title);
 
         /* Then */
         await expect(suggestion).toContainText('Alex confirmed the payment; nothing left to answer.');
         await expect(suggestion.getByRole('button', {name: 'No, because…'})).toBeVisible();
         await expect(suggestion.getByRole('button', {name: 'Change'})).toHaveCount(0);
-        await expect(card(page, REPLY.title).getByRole('button', {name: 'Change'})).toBeVisible();
 
         /* When */
         await suggestion.getByRole('button', {name: 'Archive'}).click();
@@ -245,7 +340,7 @@ test.describe('with the office shown', () => {
         expect(api.callsTo('workforceYes')).toEqual([['archive']]);
     });
 
-    test('Yes hands main the note and the card moves to Done today when main pushes', async ({page, api}) => {
+    test('Yes hands main the note and the next one opens when main pushes', async ({page, api}) => {
         /* Given */
         api.handle('workforceYes', () => ok({...REVIEW, state: 'done', outcome: 'sent'}));
         await line(page).click();
@@ -265,11 +360,15 @@ test.describe('with the office shown', () => {
         });
 
         /* Then */
-        await expect(card(page, REVIEW.title)).toHaveCount(0);
-        await expect(
-            board(page).getByRole('region', {name: 'Done today'}).locator('s', {hasText: REVIEW.title}),
-        ).toBeVisible();
+        await expect(row(page, REVIEW.title)).toHaveCount(0);
+        await expect(card(page, REPLY.title)).toBeVisible();
         await expect(line(page)).toHaveAccessibleName('Workforce, 2 for you');
+
+        /* When: the keys go on working, though the button that had the focus is gone */
+        await page.keyboard.press('2');
+
+        /* Then */
+        await expect(row(page, REVIEW.title)).toContainText('Review posted');
     });
 
     test('Change and No, because… open a box and send what was typed', async ({page, api}) => {
@@ -288,6 +387,7 @@ test.describe('with the office shown', () => {
         await expect(card(page, REVIEW.title).getByLabel('What to change')).toHaveCount(0);
 
         /* When */
+        await show(page, REPLY.title);
         await card(page, REPLY.title).getByRole('button', {name: 'No, because…'}).click();
         await card(page, REPLY.title).getByLabel('No, because…').fill('Ben already has it');
         await page.keyboard.press('Enter');
@@ -304,6 +404,7 @@ test.describe('with the office shown', () => {
 
         /* When */
         await card(page, REVIEW.title).getByRole('button', {name: 'Take over'}).click();
+        await show(page, STUCK.title);
         await card(page, STUCK.title).getByRole('button', {name: 'Dismiss'}).click();
 
         /* Then */
@@ -316,6 +417,7 @@ test.describe('with the office shown', () => {
         /* Given */
         api.handle('workforceDismiss', () => ok({...REPLY, state: 'done', outcome: 'dismissed'}));
         await line(page).click();
+        await show(page, REPLY.title);
 
         /* When */
         await card(page, REPLY.title).getByRole('button', {name: 'Dismiss'}).click();
@@ -341,13 +443,13 @@ test.describe('with the office shown', () => {
         api.handle('workforceYes', () => ok(REPLY));
         api.handle('workforceTakeOver', () => ok(REPLY));
         await line(page).click();
-        await expect(card(page, REVIEW.title)).toHaveAttribute('aria-current', 'true');
+        await expect(row(page, REVIEW.title)).toHaveAttribute('aria-current', 'true');
 
         /* When */
         await page.keyboard.press('j');
 
         /* Then */
-        await expect(card(page, REPLY.title)).toHaveAttribute('aria-current', 'true');
+        await expect(row(page, REPLY.title)).toHaveAttribute('aria-current', 'true');
 
         /* When */
         await page.keyboard.press('y');
@@ -379,6 +481,8 @@ test.describe('with the office shown', () => {
         api.handle('workforceMemoryOnce', () => ok({...DROPPED, memoryDiff: null}));
         api.handle('workforceMemoryEdit', () => ok({...DROPPED, memoryDiff: null}));
         await line(page).click();
+        await expect(row(page, DROPPED.title)).toContainText('To remember');
+        await show(page, DROPPED.title);
         const memory = board(page).getByRole('region', {name: 'Patricia will remember'});
         await expect(memory).toContainText('from your No, because… · general.md');
         await expect(memory).toContainText('+No comments on string formatting.');
@@ -552,7 +656,10 @@ test.describe("Patricia's drafted review (#575)", () => {
         await line(page).click();
 
         /* Then */
-        await expect(card(page, REPLY.title).getByRole('region', {name: 'Drafted review'})).toHaveCount(0);
+        await expect(row(page, DRAFTED.title)).toBeVisible();
+        const reply = await show(page, REPLY.title);
+        await expect(reply.getByRole('region', {name: 'Drafted review'})).toHaveCount(0);
+        await show(page, REVIEW.title);
         await expect(card(page, REVIEW.title).getByRole('region', {name: 'Drafted review'})).toHaveCount(0);
         await expect(card(page, REVIEW.title).getByRole('button', {name: 'Post review'})).toBeVisible();
     });
@@ -614,7 +721,7 @@ test.describe("the Secretary's notes", () => {
         await expect(invite.getByLabel('Response')).toContainText('Decline');
         await expect(invite.getByLabel('Response')).toContainText('Could we move it to Thursday?');
         await expect(invite.getByRole('button', {name: 'Send response'})).toBeVisible();
-        const prep = card(page, PREP.title);
+        const prep = await show(page, PREP.title);
         await expect(prep.getByLabel('Prep note')).toContainText('Bring the release notes.');
         await expect(prep.getByRole('button', {name: 'Done', exact: true})).toBeVisible();
     });

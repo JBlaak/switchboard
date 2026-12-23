@@ -1778,6 +1778,7 @@ export function buildContainer(): Container {
         ids,
         log,
     });
+    const workErrandStore = new SqliteWorkErrandStore(database.db);
     const workforce = new WorkforceService({
         store: new SqliteWorkforceStore(database.db),
         settings,
@@ -1792,6 +1793,7 @@ export function buildContainer(): Container {
         breaks: () => workforceBreaks.state(),
         reviewer: () => reviewerNow,
         huddles: () => huddles.recent(),
+        work: () => workErrandStore.all(),
     });
     schedules.onChanged(() => {
         scheduleOn = null;
@@ -1842,7 +1844,7 @@ export function buildContainer(): Container {
     };
     // Workers' work errands (#569): errand sessions finished with finish_work.
     const workErrands = new WorkErrands({
-        store: new SqliteWorkErrandStore(database.db),
+        store: workErrandStore,
         sessions: errandSessions,
         archive: archiveTool,
         worktrees: headless,
@@ -1853,6 +1855,8 @@ export function buildContainer(): Container {
         clock,
         log,
     });
+
+    workErrands.onFinished(() => workforce.workChanged());
 
     // The new jobs (#575–#578), each only working once hired (#579).
     // Patsy, the Secretary (#577): her calendar looks, drafts and responses go

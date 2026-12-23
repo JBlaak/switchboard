@@ -70,6 +70,7 @@ import type {QuestionView} from './answers-slice';
 import type {QuestionMoment} from '../../domain/companion/question-beats';
 import type {DialogRequest} from './dialog-slice';
 import type {SettingsRecord} from './settings-slice';
+import type {BoardPlace} from './workforce-slice';
 import type {ShellProfile} from '../../domain/shell/shell-profile';
 import type {AskPatchResult} from '../../domain/ask/model';
 import type {TasksUpdate} from '../../domain/tasks/surface';
@@ -378,8 +379,10 @@ export type LocalEvent =
     | {type: 'screenCleared'}
     /** The workforce's board (#573): opened from the office's whiteboard or the sidebar line, closed back to the office. */
     | {type: 'boardOpened'}
+    /** The board's other view, or another item in it. */
+    | {type: 'boardMoved'; to: Partial<BoardPlace>}
     | {type: 'boardClosed'}
-    /** A worker's desk (#574): from the office or the board's Doing now; closed back to where it came from. */
+    /** A worker's desk (#574): from the office or an open note on the board; closed back to where it came from. */
     | {type: 'deskOpened'; worker: JobId; from: 'office' | 'board'}
     | {type: 'deskClosed'}
     /** One PR's review page, from its note on the board or J/K; closed back to the board. */

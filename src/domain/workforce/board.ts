@@ -1,17 +1,14 @@
 /**
- * The board (#573): what its columns and the sidebar Workforce line say, and
- * what a key does on it. Pure, so it is tested in node; the board page and
- * the sidebar line draw it.
+ * The board (#573): what its For you view and the sidebar Workforce line say,
+ * and what a key does on it. Pure, so it is tested in node; the board page
+ * and the sidebar line draw it. Its other view, Done today, is `done.ts`.
  *
  * - **For you**: the notes for you, newest first, and the memory changes
  *   still waiting for Keep, Edit or Only this once on notes answered today
  *   (No, because… and Take over leave the note done, and the worker's
  *   proposed change arrives on it afterwards).
- * - **Doing now**: each hired worker's status line.
  * - **Tonight**: the Schedule manager's runs due tonight, when its facts are
- *   in.
- * - **Done today**: crossed out, how each note ended, with a link to what
- *   was sent.
+ *   in, quiet under the notes.
  */
 import {asArchiveDraft} from './correspondent';
 import {isTalkNote} from './desk';
@@ -46,7 +43,7 @@ export function noteYesLabel(note: Pick<Note, 'worker' | 'draft'>): string {
     return yesLabel(note.worker);
 }
 
-function isArchiveNote(note: Pick<Note, 'worker' | 'draft'>): boolean {
+export function isArchiveNote(note: Pick<Note, 'worker' | 'draft'>): boolean {
     return note.worker === 'correspondent' && asArchiveDraft(note.draft) !== null;
 }
 
@@ -77,22 +74,6 @@ export function memoryCause(note: Note): string {
     if (note.outcome === 'taken-over') return 'from your Take over';
     if (note.changes.length > 0) return 'from your Change';
     return 'from your answer';
-}
-
-/** A Done today line: how the note ended, to be drawn crossed out. */
-export function doneLine(note: Note): string {
-    switch (note.outcome) {
-        case 'dropped':
-            return `${note.title} · dropped`;
-        case 'taken-over':
-            return `${note.title} · taken over`;
-        case 'stale':
-            return `${note.title} · no longer needed`;
-        case 'dismissed':
-            return `${note.title} · dismissed`;
-        default:
-            return note.title;
-    }
 }
 
 /** One line of the unified diff, as the memory block draws it. */
@@ -169,19 +150,23 @@ export function tonightRuns(
         .sort((a, b) => a.at - b.at);
 }
 
+/** The board's two views: what waits for you, and what each worker finished today. */
+export type BoardView = 'for-you' | 'done';
+
 /** What a key does on the board, for the chosen note. */
 export type BoardKeyAction =
     | {readonly kind: 'step'; readonly step: 1 | -1}
+    | {readonly kind: 'view'; readonly view: BoardView}
     | {
           readonly kind: 'yes' | 'change' | 'no' | 'takeOver' | 'open' | 'dismiss' | 'openReview' | 'land' | 'prepare';
           readonly noteId: string;
       };
 
 /** The letters the board keeps for itself, even with no note chosen: N is No, never a quick session. */
-export const BOARD_LETTERS: ReadonlySet<string> = new Set(['j', 'k', 'y', 'c', 'n', 't', 'o', 'd', 'l', 'p']);
+export const BOARD_LETTERS: ReadonlySet<string> = new Set(['j', 'k', 'y', 'c', 'n', 't', 'o', 'd', 'l', 'p', '1', '2']);
 
 /**
- * A key on the board: J/K (or ↓/↑) move through the notes for you; on a
+ * A key on the board: 1 For you, 2 Done today; J/K (or ↓/↑) move through the notes for you; on a
  * prepared note Y yes, C change, N no, T take over, D dismiss; on a Needs
  * you note O (or ⏎) open, T take over, D dismiss; on a review story O (or ⏎)
  * open its page, L land it (the user's own PR), P prepare it (when it is not),
@@ -190,6 +175,8 @@ export const BOARD_LETTERS: ReadonlySet<string> = new Set(['j', 'k', 'y', 'c', '
 export function boardKeyAction(key: string, note: Note | null): BoardKeyAction | null {
     if (key === 'j' || key === 'ArrowDown') return {kind: 'step', step: 1};
     if (key === 'k' || key === 'ArrowUp') return {kind: 'step', step: -1};
+    if (key === '1') return {kind: 'view', view: 'for-you'};
+    if (key === '2') return {kind: 'view', view: 'done'};
     if (!note) return null;
     const actions = noteActions(note);
     if (actions === 'memory') return null;
@@ -247,4 +234,19 @@ export function stepNote(ids: readonly string[], current: string | null, step: 1
     const at = current === null ? -1 : ids.indexOf(current);
     if (at === -1) return step === 1 ? ids[0]! : ids[ids.length - 1]!;
     return ids[Math.min(ids.length - 1, Math.max(0, at + step))]!;
+}
+
+/**
+ * The note to show after the list changed: the chosen one while it is there;
+ * once it was answered, the one that came after it, else the one before; the
+ * first when nothing was chosen.
+ */
+export function keptChoice(before: readonly string[], now: readonly string[], chosen: string | null): string | null {
+    if (chosen !== null && now.includes(chosen)) return chosen;
+    const at = chosen === null ? -1 : before.indexOf(chosen);
+    if (at !== -1) {
+        const near = [...before.slice(at + 1), ...before.slice(0, at).reverse()].find((id) => now.includes(id));
+        if (near) return near;
+    }
+    return now[0] ?? null;
 }

@@ -1,10 +1,10 @@
 /* ========== THE BOARD (#573) ==========
-   The office's whiteboard zoomed in: For you on the left, Doing now,
-   Tonight and Done today stacked on the right, the break card above them
-   during a break. Quiet chrome, as the Merge and Bug manager pages: the
-   painted office stays the only rich thing. The header, buttons and keys
-   are the shared ones (.sw-header, .sw-btn, .tk-keys). Also the sidebar
-   Workforce line (#sidebar-workforce). */
+   The office's whiteboard zoomed in: two views, For you and Done today, each
+   a list on the left with the chosen item in full beside it, its answers at
+   the foot; the break card above them during a break. Quiet chrome, as the
+   Merge and Bug manager pages: the painted office stays the only rich thing.
+   The header, buttons and keys are the shared ones (.sw-header, .sw-btn,
+   .tk-keys). Also the sidebar Workforce line (#sidebar-workforce). */
 
 #board-page {
     position: absolute;
@@ -14,33 +14,179 @@
     background: var(--sb-bg-base);
 }
 
-.wb-body {
+.wb-page {
+    container: board / inline-size;
+}
+
+/* The header's switch between the two views. */
+.wb-views {
+    display: flex;
+    flex-shrink: 0;
+    padding: 3px;
+    border-radius: var(--sb-r-control);
+    background: rgba(var(--sb-overlay-rgb), 0.06);
+
+    button {
+        height: 28px;
+        padding: 0 12px;
+        border: none;
+        border-radius: 8px;
+        background: none;
+        font: 700 12px var(--sb-font-head);
+        color: var(--sb-text-muted);
+        cursor: pointer;
+
+        &:hover {
+            color: var(--sb-text-strong);
+        }
+        &:focus-visible {
+            outline: none;
+            box-shadow: inset 0 0 0 1.5px var(--sb-accent);
+        }
+        &[aria-pressed='true'] {
+            background: var(--sb-bg-raised);
+            box-shadow: 0 1px 2px rgba(var(--sb-shadow-rgb), calc(0.2 * var(--sb-shadow-k)));
+            color: var(--sb-text-strong);
+        }
+        span {
+            margin-left: 4px;
+            font-variant-numeric: tabular-nums;
+        }
+    }
+}
+
+.wb-panes {
     flex: 1;
     min-height: 0;
-    overflow: auto;
     display: grid;
-    grid-template-columns: minmax(0, 1.55fr) minmax(260px, 1fr);
-    align-content: start;
-    gap: 24px 32px;
-    padding: 24px 32px 32px;
+    grid-template-columns: minmax(260px, 34%) minmax(0, 1fr);
+    grid-template-rows: minmax(0, 1fr);
 }
 
-.wb-break {
-    grid-column: 1 / -1;
+/* ---- The list ---- */
+.wb-list {
+    min-width: 0;
+    overflow-y: auto;
+    padding: 8px;
+    border-right: 1px solid var(--sb-line);
+
+    > .wb-empty {
+        padding: 12px;
+    }
 }
 
-.wb-column {
+.wb-group {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 12px 12px 4px;
+
+    h2 {
+        margin: 0;
+        font: 700 13px var(--sb-font-head);
+        color: var(--sb-text-strong);
+    }
+    > span {
+        font-size: 12px;
+        color: var(--sb-text-muted);
+    }
+}
+
+.wb-items {
     display: flex;
     flex-direction: column;
-    gap: 12px;
-    min-width: 0;
+    gap: 2px;
+    margin: 0;
+    padding: 0;
+    list-style: none;
 }
 
-.wb-side {
+.wb-item {
+    display: flex;
+    gap: 10px;
+    width: 100%;
+    padding: 10px 12px;
+    border: none;
+    border-radius: var(--sb-r-row);
+    background: none;
+    font: inherit;
+    text-align: left;
+    color: inherit;
+    cursor: pointer;
+
+    > svg {
+        flex-shrink: 0;
+    }
+    &:hover {
+        background: rgba(var(--sb-overlay-rgb), 0.05);
+    }
+    &:focus-visible {
+        outline: none;
+        background: rgba(var(--sb-overlay-rgb), 0.08);
+    }
+    &[aria-current] {
+        background: var(--sb-bg-raised);
+        box-shadow: inset 0 0 0 1.5px var(--sb-accent);
+    }
+}
+
+.wb-item-text {
+    flex: 1;
+    min-width: 0;
     display: flex;
     flex-direction: column;
-    gap: 28px;
-    min-width: 0;
+    gap: 2px;
+}
+
+.wb-item-meta {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    font-size: 12px;
+    color: var(--sb-text-muted);
+    font-variant-numeric: tabular-nums;
+}
+
+.wb-item-title {
+    font: 600 13px/1.35 var(--sb-font-head);
+    color: var(--sb-text-strong);
+    overflow-wrap: anywhere;
+}
+
+.wb-item-line {
+    display: -webkit-box;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+    overflow: hidden;
+    font-size: 12px;
+    line-height: 1.4;
+    color: var(--sb-text-muted);
+    overflow-wrap: anywhere;
+}
+
+/* Tonight, what is held back, who has nothing: under the list. */
+.wb-quiet {
+    margin: 12px 12px 4px;
+    font-size: 12px;
+    line-height: 1.5;
+    color: var(--sb-text-muted);
+
+    h2 {
+        margin: 0;
+        font: 600 12px var(--sb-font-head);
+    }
+    p {
+        margin: 0;
+    }
+    ul {
+        margin: 0;
+        padding: 0;
+        list-style: none;
+    }
+    li > span {
+        font-variant-numeric: tabular-nums;
+    }
 }
 
 .wb-heading {
@@ -64,31 +210,43 @@
     color: var(--sb-text-faint);
 }
 
-/* ---- A note ---- */
-.wb-notes {
-    display: grid;
-    grid-template-columns: repeat(auto-fill, minmax(280px, 1fr));
-    gap: 12px;
-}
-
+/* ---- The open item ---- */
 .wb-note {
+    min-width: 0;
+    min-height: 0;
     display: flex;
     flex-direction: column;
-    gap: 8px;
-    padding: 12px 16px 16px;
-    border-radius: var(--sb-r-row);
-    background: var(--sb-bg-panel);
-    box-shadow: inset 0 0 0 1px var(--sb-line);
-    transition: box-shadow 0.15s;
 
-    &.is-selected {
-        box-shadow: inset 0 0 0 1.5px var(--sb-accent);
-    }
-    &.is-remember {
-        background: var(--sb-bg-raised);
-    }
     &[aria-busy='true'] {
         opacity: 0.7;
+    }
+}
+
+.wb-read {
+    flex: 1;
+    min-height: 0;
+    overflow-y: auto;
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+    padding: 16px 28px 28px;
+
+    > * {
+        flex-shrink: 0;
+        width: 100%;
+        max-width: 720px;
+    }
+}
+
+/* Its answers, in reach however long the text over them is. */
+.wb-answer {
+    flex-shrink: 0;
+    padding: 12px 28px;
+    border-top: 1px solid var(--sb-line);
+    background: var(--sb-bg-panel);
+
+    .wb-actions {
+        margin-top: 0;
     }
 }
 
@@ -97,6 +255,16 @@
     align-items: center;
     gap: 8px;
     min-width: 0;
+
+    .sw-btn.is-ghost {
+        background: none;
+        border-color: transparent;
+        color: var(--sb-text-muted);
+
+        &:hover {
+            color: var(--sb-text-strong);
+        }
+    }
 }
 
 .wb-note-name {
@@ -127,9 +295,18 @@
     font: 600 11px var(--sb-font-body);
     color: var(--sb-text-muted);
 
-    &.is-needs-you {
+    &.is-needs-you,
+    &.is-trouble {
         background: var(--sb-peach);
         color: var(--sb-orange);
+    }
+    &.is-done {
+        background: var(--sb-mint);
+        color: var(--sb-green-soft);
+    }
+    &.is-working {
+        background: var(--sb-blue-tint);
+        color: var(--sb-blue);
     }
 }
 
@@ -138,9 +315,10 @@
     padding: 0;
     border: none;
     background: none;
-    font: 600 14px/1.35 var(--sb-font-head);
+    font: 700 18px/1.3 var(--sb-font-head);
     color: var(--sb-text-strong);
     text-align: left;
+    overflow-wrap: anywhere;
 
     &.is-link {
         cursor: pointer;
@@ -155,46 +333,85 @@
 
 .wb-note-detail {
     margin: 0;
-    font-size: 13px;
-    line-height: 1.45;
+    font-size: 14px;
+    line-height: 1.5;
     color: var(--sb-text-dim);
+    overflow-wrap: anywhere;
+}
+
+/* What they made, framed: the one thing on the page to read word for word. */
+.wb-output {
+    border: 1px solid var(--sb-line);
+    border-radius: var(--sb-r-row);
+    background: var(--sb-bg-raised);
+
+    > header {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: baseline;
+        justify-content: space-between;
+        gap: 2px 12px;
+        padding: 8px 16px;
+        border-bottom: 1px solid var(--sb-line);
+        font-size: 12px;
+        color: var(--sb-text-muted);
+    }
+    > header h3 {
+        margin: 0;
+        font: 700 12px var(--sb-font-head);
+        color: var(--sb-text-strong);
+    }
+}
+
+.wb-output-body {
+    padding: 12px 16px 16px;
+    font-size: 14px;
+    line-height: 1.55;
+    color: var(--sb-text);
+    overflow-wrap: anywhere;
+
+    > p {
+        margin: 0;
+    }
+    > h4 {
+        margin: 12px 0 4px;
+        font: 700 13px var(--sb-font-head);
+        color: var(--sb-text-strong);
+    }
+    > ul {
+        margin: 0;
+        padding-left: 20px;
+    }
 }
 
 .wb-note-plan {
     margin: 0;
     padding-left: 20px;
-    font-size: 13px;
-    line-height: 1.45;
-    color: var(--sb-text-dim);
+
+    li + li {
+        margin-top: 4px;
+    }
 }
 
 /* A Correspondent's reply, as it is sent. */
 .wb-note-reply {
     margin: 0;
-    padding: 8px 12px;
-    border-left: 3px solid var(--sb-line);
-    border-radius: 4px;
-    background: var(--sb-bg-raised);
-    font-size: 13px;
-    line-height: 1.45;
-    color: var(--sb-text-strong);
     white-space: pre-wrap;
-    overflow-wrap: anywhere;
-    max-height: 180px;
-    overflow-y: auto;
 }
 
-/* What the hires said to each other to make the note. */
-.wb-note-talk {
+/* What it was made from, and what was said about it. */
+.wb-fold {
     font-size: 13px;
     color: var(--sb-text-muted);
 
     summary {
         cursor: pointer;
         width: fit-content;
+        font: 600 13px var(--sb-font-head);
     }
 
-    ol {
+    ol,
+    ul {
         margin: 8px 0 0;
         padding: 0;
         list-style: none;
@@ -206,9 +423,10 @@
     li {
         display: flex;
         flex-direction: column;
-        line-height: 1.4;
+        line-height: 1.45;
         color: var(--sb-text);
         overflow-wrap: anywhere;
+        white-space: pre-wrap;
     }
 
     b {
@@ -240,10 +458,6 @@
     flex-direction: column;
     align-items: flex-start;
     gap: 6px;
-    padding: 10px 12px;
-    border-radius: var(--sb-r-control);
-    background: var(--sb-bg-raised);
-    box-shadow: inset 0 0 0 1px var(--sb-line);
 }
 
 .wb-draft-answer {
@@ -253,9 +467,6 @@
 
 .wb-draft-text {
     margin: 0;
-    font-size: 13px;
-    line-height: 1.45;
-    color: var(--sb-text-dim);
     white-space: pre-wrap;
 
     &.is-empty {
@@ -302,11 +513,6 @@
     gap: 8px;
     padding-top: 12px;
     border-top: 1px solid var(--sb-line);
-
-    .wb-note.is-remember & {
-        padding-top: 0;
-        border-top: none;
-    }
 }
 
 .wb-memory-head {
@@ -370,14 +576,7 @@
 .wb-review {
     display: flex;
     flex-direction: column;
-    gap: 8px;
-    padding: 10px 12px;
-    border: 1px solid var(--sb-line);
-    border-radius: 8px;
-    background: var(--sb-bg-base);
-    font-size: 13px;
-    line-height: 1.45;
-    color: var(--sb-text-dim);
+    gap: 12px;
 
     .wb-pill.is-changes {
         background: var(--sb-peach);
@@ -409,7 +608,7 @@
 .wb-review-comments {
     display: flex;
     flex-direction: column;
-    gap: 8px;
+    gap: 12px;
     margin: 0;
     padding: 8px 0 0;
     border-top: 1px solid var(--sb-line);
@@ -427,71 +626,10 @@
     color: var(--sb-text-muted);
 }
 
-/* ---- Doing now, Tonight, Done today ---- */
-.wb-rows {
-    display: flex;
-    flex-direction: column;
-    gap: 8px;
-    margin: 0;
-    padding: 0;
-    list-style: none;
-}
-
-.wb-row {
-    display: flex;
-    align-items: center;
-    gap: 8px;
-    min-width: 0;
-    font-size: 13px;
-
-    > span {
-        display: flex;
-        flex-direction: column;
-        min-width: 0;
-        line-height: 1.3;
-    }
-    &.is-plain {
-        gap: 12px;
-    }
-    &.is-done {
-        color: var(--sb-text-faint);
-
-        s {
-            min-width: 0;
-            overflow: hidden;
-            text-overflow: ellipsis;
-            white-space: nowrap;
-            text-decoration-thickness: 1px;
-        }
-        a {
-            flex-shrink: 0;
-            font-size: 12px;
-            color: var(--sb-accent);
-        }
-    }
-}
-
-.wb-row-name {
-    font: 600 13px var(--sb-font-head);
-    color: var(--sb-text-strong);
-}
-
-.wb-row-line {
-    color: var(--sb-text-muted);
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-}
-
-.wb-row-time {
-    flex-shrink: 0;
-    font: 600 12px var(--sb-font-body);
-    color: var(--sb-text-faint);
-    font-variant-numeric: tabular-nums;
-}
-
 /* ---- The break ---- */
 .wb-break {
+    flex-shrink: 0;
+    margin: 16px 24px;
     display: flex;
     flex-direction: column;
     gap: 8px;
@@ -627,25 +765,22 @@
     text-align: center;
 }
 
-/* Doing now's rows open the worker's desk (#574). */
-.wb-row.is-desk {
-    width: 100%;
-    margin: -4px -8px;
-    padding: 4px 8px;
-    border: none;
-    border-radius: 8px;
-    background: none;
-    font: inherit;
-    text-align: left;
-    color: inherit;
-    cursor: pointer;
-    box-sizing: content-box;
-
-    &:hover {
-        background: rgba(var(--sb-overlay-rgb), 0.06);
+/* Narrow: the list over the open item. */
+@container board (max-width: 720px) {
+    .sw-header-row {
+        flex-wrap: wrap;
     }
-    &:focus-visible {
-        outline: none;
-        box-shadow: inset 0 0 0 1.5px var(--sb-accent);
+    .wb-panes {
+        grid-template-columns: minmax(0, 1fr);
+        grid-template-rows: minmax(120px, 38%) minmax(0, 1fr);
+    }
+    .wb-list {
+        border-right: none;
+        border-bottom: 1px solid var(--sb-line);
+    }
+    .wb-read,
+    .wb-answer {
+        padding-left: 16px;
+        padding-right: 16px;
     }
 }
