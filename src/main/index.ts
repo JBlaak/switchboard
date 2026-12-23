@@ -96,6 +96,8 @@ function main(): void {
         container.touchIdWatch.stop();
         container.scheduleManager.stop();
         container.questionHook.stop();
+        // A project it runs for pictures ends with the app.
+        void container.reviewScreens.dispose();
         // Close the VM links first: their sessions keep running on the VM.
         container.agents.shutdown();
         // Whatever ends from here on was running when the app quit, and comes back.

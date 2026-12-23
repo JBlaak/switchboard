@@ -105,6 +105,9 @@ import {ReviewerJob} from '../application/services/workforce/reviewer-job';
 import {REVIEW_WORKTREE_SWEEP_MS, ReviewWorktreeSweep} from '../application/services/workforce/review-worktree-sweep';
 import {heldLine} from '../domain/workforce/review-ready';
 import type {ReviewerNow} from '../domain/workforce/view';
+import {screenshotFolder} from '../domain/workforce/review-actions';
+import {createReviewScreens} from './review-screens';
+import type {ReviewScreens} from '../application/services/workforce/review-screens';
 import {StoryRuns} from '../application/services/workforce/story-runs';
 import {PullRequestAsks} from '../application/services/workforce/pull-request-asks';
 import {isSamePullRequest} from '../domain/merge-manager/archive-on-merge';
@@ -367,6 +370,7 @@ export interface Container {
     readonly workforce: WorkforceService;
     /** The review page: a story note's diff, what the user raised, and Land, Send and Post. */
     readonly reviewPages: ReviewPageService;
+    readonly reviewScreens: ReviewScreens;
     /** Workers' memory files (#571): prompts, learning diffs, hiring answers, tidy-ups. */
     readonly workerMemory: WorkerMemory;
     /** Each job's adapter, once it has one (#575–#578); empty for now. */
@@ -1899,6 +1903,12 @@ export function buildContainer(): Container {
                 .flatMap(({sessionId, folder}) => (folder && !isVmFolder(folder) ? [{sessionId, folder}] : [])),
         transcripts,
     });
+    const reviewScreens = createReviewScreens({
+        settingsFile: fs.join(resolveDataDir(), 'review-screens.json'),
+        picturesDir: fs.join(resolveDataDir(), 'review-screenshots'),
+        loginEnv: toolEnv,
+        log,
+    });
     const reviewer = new ReviewerJob({
         github,
         ownPullRequests: async () => {
@@ -1910,6 +1920,24 @@ export function buildContainer(): Container {
             memory: workerMemory,
             git: localWorkspace,
             asks: (repository, number) => pullRequestAsks.of(repository, number),
+            screenshots: async (note) => {
+                const repoPath = await checkoutOf(note.repository);
+                if (!repoPath || !note.baseSha) return [];
+                const taken = await reviewScreens.take({
+                    repository: note.repository,
+                    repoPath,
+                    baseSha: note.baseSha,
+                    headSha: note.headSha,
+                    folder: screenshotFolder(note),
+                    // Only a trusted author's PR gets a story, and only a story gets pictures.
+                    authorTrusted: true,
+                });
+                if ('none' in taken) {
+                    log.info(`[workforce] no screenshots of ${note.repository}#${note.number}: ${taken.none}`);
+                    return [];
+                }
+                return taken.screenshots;
+            },
             log,
         }),
         workforce: {
@@ -2360,6 +2388,7 @@ export function buildContainer(): Container {
         bugTriage: bugTriageService,
         workforce,
         reviewPages,
+        reviewScreens,
         workerMemory,
         workerJobs,
         workforceBreaks,

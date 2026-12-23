@@ -94,7 +94,7 @@ const QUICK = [
     'For such a change set "quick" to "Nothing for you: <what it is>." and leave answers, behaviours, decisions, findings and diagram empty.',
 ].join('\n');
 
-const DIAGRAM = `Diagram: only when three or more modules matter to understand the change; at most ${MAX_DIAGRAM_BOXES} boxes, the changed ones and what they lean on. Every box needs an anchor; for something outside the repository, the lines that call it.`;
+const DIAGRAM = `Diagram: draw one whenever the change touches three or more modules or files that work together, and leave it out otherwise; at most ${MAX_DIAGRAM_BOXES} boxes, the changed ones and what they lean on. Every box needs an anchor; for something outside the repository, the lines that call it.`;
 
 const FINDINGS: Record<BugCheck, string> = {
     none: 'Findings: leave them empty. The bugs in this change were reviewed separately.',
