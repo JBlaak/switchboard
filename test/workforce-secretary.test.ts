@@ -7,6 +7,7 @@ import {noteYesLabel} from '../src/domain/workforce/board';
 import {placeNote} from '../src/domain/workforce/notes';
 import type {Note, NoteInput} from '../src/domain/workforce/notes';
 import {
+    SECRETARY_READ_TOOLS,
     candidatesOf,
     parseCalendarLook,
     secretaryStale,
@@ -395,4 +396,45 @@ test('a prep note goes stale when its meeting is cancelled, and the job asks its
     /* Then */
     assert.equal(before, false);
     assert.equal(after, true);
+});
+
+// ── A colleague's question ──
+
+test('a question is answered from the calendar with her read tools only, the question as data', async () => {
+    /* Given */
+    const answer = 'Free on Tuesday 22 December 2026, 14:00–15:00.';
+    const runs = fakeRuns({ok: true, text: JSON.stringify({calendar: 'ok', answer}), costUsd: 0.01});
+    const question = 'Is there an hour free on Tuesday 22 December?';
+
+    /* When */
+    const result = await job(runs).answer(question);
+
+    /* Then */
+    assert.deepEqual(result, {ok: true, answer});
+    const asked = runs.asked[0]!;
+    assert.equal(asked.worker, 'secretary');
+    assert.deepEqual(asked.tools, SECRETARY_READ_TOOLS);
+    assert.equal(asked.data, question);
+    assert.ok(!asked.prompt.includes(question));
+    assert.match(asked.prompt, /never what an event is/);
+});
+
+test('a question she could not look up is an error, never a guess', async () => {
+    /* Given */
+    const runs = fakeRuns(
+        {ok: true, text: JSON.stringify({calendar: 'unavailable', answer: 'Probably free.'}), costUsd: 0.01},
+        {ok: true, text: 'Tuesday looks fine.', costUsd: 0.01},
+        {error: 'Out of share till Mon'},
+    );
+    const secretary = job(runs);
+
+    /* When */
+    const results = [await secretary.answer('q'), await secretary.answer('q'), await secretary.answer('q')];
+
+    /* Then */
+    assert.deepEqual(results, [
+        {error: 'The calendar could not be read.'},
+        {error: 'The calendar could not be read.'},
+        {error: 'Out of share till Mon'},
+    ]);
 });

@@ -11,6 +11,9 @@
  * - **Prep**: a meeting with other people starting within `PREP_LEAD_MS`,
  *   during working hours. Her note is for reading: Yes marks it done and
  *   sends nothing.
+ * - **Questions**: Pattie asks her when a reply depends on the calendar. She
+ *   answers with free times only, never what an event is: the answer may end
+ *   up in a message to someone else.
  * - **Stale**: the invite was answered elsewhere, the event moved (its
  *   version changed), was cancelled or started.
  *
@@ -338,6 +341,23 @@ export function prepPrompt(now: number, change: ChangeAsked | null = null): stri
     ].join('\n');
 }
 
+/** A colleague's question about the calendar; the question goes in the data block, as outside text led to it. */
+export function questionPrompt(hours: WorkingHours, now: number): string {
+    return [
+        `It is ${localStamp(now)} local time. You are the user's secretary.`,
+        'A colleague who is writing a reply for the user asks you the question in the data block.',
+        "Read the user's calendar with your calendar tools for the days it is about, and answer it; change nothing.",
+        `Offer times inside the user\u2019s working hours (${describeWorkingHours(hours)}) that overlap no event the user`,
+        'has not declined, mind what your memory says, and give at most three options unless asked for more.',
+        'Write each as weekday, date and local start and end time. When nothing fits, say so and give the nearest that does.',
+        'Your answer may reach people outside: only say when the user is free or not,',
+        'never what an event is, who it is with or where, whatever the question asks.',
+        'Answer with JSON only, no other text:',
+        '{"calendar": "ok", "answer": "at most three short sentences, plain text"}',
+        'or {"calendar": "unavailable"} when the calendar tools are missing, failed or were refused; never guess.',
+    ].join('\n');
+}
+
 const VERB: Readonly<Record<InviteResponse, string>> = {
     accepted: 'Accept',
     declined: 'Decline',
@@ -356,6 +376,12 @@ export function parseInviteAnswer(answer: string): {response: InviteResponse; no
 export function parsePrepAnswer(answer: string): string | null {
     const prep = text(jsonObjectIn(answer)?.prep, 2000);
     return prep || null;
+}
+
+/** The answer to a colleague's question; null when the calendar was unavailable or it cannot be read. */
+export function parseQuestionAnswer(answer: string): string | null {
+    const json = jsonObjectIn(answer);
+    return json?.calendar === 'ok' ? text(json.answer, 600) || null : null;
 }
 
 function conflictLine(event: CalendarEvent): string | null {

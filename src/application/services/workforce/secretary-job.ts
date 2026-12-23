@@ -11,6 +11,8 @@
  * - `send`: an invite's stored response, exactly, through a send run that
  *   has only `respond_to_event`; a prep note sends nothing.
  * - `redraft`: the same draft again with the user's change.
+ * - `answer`: a colleague's question about the calendar (Pattie's), with her
+ *   read tools only and on her share.
  * - `isStale`: against what her last look saw.
  *
  * Her runs carry her memory in their system prompt (`WorkerRuns`); the
@@ -20,6 +22,7 @@ import type {Note, NoteInput} from '../../../domain/workforce/notes';
 import {DRAFT_MODEL} from '../../../domain/workforce/runs';
 import {
     RESPOND_TOOL,
+    SECRETARY_READ_TOOLS,
     candidatesOf,
     eventData,
     inviteNote,
@@ -28,10 +31,12 @@ import {
     parseCalendarLook,
     parseInviteAnswer,
     parsePrepAnswer,
+    parseQuestionAnswer,
     parseSendAnswer,
     prepNote,
     prepPrompt,
     previousLine,
+    questionPrompt,
     secretaryDraft,
     secretaryStale,
     sendPrompt,
@@ -41,7 +46,7 @@ import {
 import type {CalendarEvent, CalendarSnapshot, ChangeAsked, SecretaryWork} from '../../../domain/workforce/secretary';
 import type {Clock} from '../../ports/clock';
 import type {Logger} from '../../ports/logger';
-import type {LookResult, SendResult, WorkCandidate, WorkerJob} from '../../ports/worker-job';
+import type {CalendarAnswer, LookResult, SendResult, WorkCandidate, WorkerJob} from '../../ports/worker-job';
 import type {WorkerLook} from '../../ports/worker-look';
 import type {WorkingHoursSource} from '../../ports/working-hours';
 import type {WorkforceService} from './workforce-service';
@@ -123,6 +128,20 @@ export class SecretaryJob implements WorkerJob {
             return;
         }
         this.deps.workforce.redrafted(note.id, made.note.draft, made.note.detail);
+    }
+
+    /** Answer a colleague's question from the calendar: when the user is free, never what an event is. */
+    public async answer(question: string): Promise<CalendarAnswer> {
+        const result = await this.deps.runs.look({
+            worker: this.job,
+            prompt: questionPrompt(await this.deps.hours.read(), this.deps.clock.now()),
+            data: question,
+            model: DRAFT_MODEL,
+            tools: SECRETARY_READ_TOOLS,
+        });
+        if ('error' in result) return result;
+        const answer = parseQuestionAnswer(result.text);
+        return answer ? {ok: true, answer} : {error: 'The calendar could not be read.'};
     }
 
     public isStale(note: Note): Promise<boolean> {
