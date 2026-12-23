@@ -20,7 +20,7 @@
  * asleep at their desk but the Merge manager, an "On a break" sign on the board. Reduced motion keeps the walks
  * as fades and drops the loops.
  */
-import {useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState} from 'react';
+import {useCallback, useEffect, useMemo, useRef, useState} from 'react';
 import officeArt from './art/office.jpg';
 import r1Art from './art/r1.png';
 import r2Art from './art/r2.png';
@@ -34,9 +34,10 @@ import {FEET, PatchFigure, figureHeight} from './PatchFigure';
 import {Actor, FIGURE_SIZE} from './Actor';
 import {useHuddlePlay} from './use-huddle-play';
 import {OfficeTag} from './OfficeTag';
+import {useFit} from './use-fit';
 import {Ambient} from './Ambient';
 import {BreakLights, BreakSign, breakTagLine} from './BreakLights';
-import type {JSX, RefObject} from 'react';
+import type {JSX} from 'react';
 import type {OfficeModel, OfficeWorker, WalkKind, WalkRequest} from '../../../domain/office/model';
 import type {Doing, Errand} from './Actor';
 import type {TagTone} from './OfficeTag';
@@ -76,24 +77,6 @@ function toneOf(worker: OfficeWorker): TagTone {
     return worker.state === 'busy' ? 'working' : worker.state === 'note' ? 'note' : 'idle';
 }
 
-/** Fit the scene in its box, centred: answers the scale. */
-function useFit(box: RefObject<HTMLDivElement | null>): number {
-    const [scale, setScale] = useState(1);
-    useLayoutEffect(() => {
-        const element = box.current;
-        if (!element) return;
-        const fit = (): void => {
-            const {width, height} = element.getBoundingClientRect();
-            if (width > 0 && height > 0) setScale(Math.min(width / SCENE_WIDTH, height / SCENE_HEIGHT));
-        };
-        fit();
-        const observer = new ResizeObserver(fit);
-        observer.observe(element);
-        return () => observer.disconnect();
-    }, [box]);
-    return scale;
-}
-
 export function Office({
     model,
     still,
@@ -104,7 +87,7 @@ export function Office({
     onOpenSession,
 }: OfficeProps): JSX.Element {
     const box = useRef<HTMLDivElement>(null);
-    const scale = useFit(box);
+    const scale = useFit(box, SCENE_WIDTH, SCENE_HEIGHT);
     const onBreak = model.break.on;
     const hold = still || onBreak;
     const {seated} = useMemo(() => assignDesks(model.workers), [model.workers]);
