@@ -1,8 +1,8 @@
 /**
- * The row's snooze menu: the times `snoozeOptions` offers right now, and Wake
- * once the session is snoozed.
+ * The snooze menu of a session row, and of a note on the board: the times `snoozeOptions` offers right now, and Wake
+ * once it is snoozed.
  *
- * It hangs below the moon in a portal on the body, out of the row's clipped,
+ * It hangs below its button (above it, when there is no room below) in a portal on the body, out of the row's clipped,
  * fading action strip, and goes on a choice, Escape, a click elsewhere or a
  * scroll of the list.
  */
@@ -12,9 +12,9 @@ import {snoozeOptions} from '../../../domain/session/snooze';
 import type {JSX, KeyboardEvent as ReactKeyboardEvent} from 'react';
 
 export interface SnoozeMenuProps {
-    /** The moon it hangs from. */
+    /** The button it hangs from. */
     anchor: HTMLElement;
-    /** The ISO time the session is snoozed until, if it is. */
+    /** The ISO time it is snoozed until, if it is. */
     snoozedUntil: string | null;
     /** A time to snooze until, or null to wake. */
     onPick(until: Date | null): void;
@@ -38,11 +38,18 @@ export function SnoozeMenu({anchor, snoozedUntil, onPick, onClose}: SnoozeMenuPr
 
     useLayoutEffect(() => {
         const r = anchor.getBoundingClientRect();
-        setPlace({top: r.bottom + 4, right: window.innerWidth - r.right});
+        const height = menu.current?.offsetHeight ?? 0;
+        const below = r.bottom + 4;
+        const top = below + height <= window.innerHeight ? below : Math.max(4, r.top - 4 - height);
+        setPlace({top, right: window.innerWidth - r.right});
     }, [anchor]);
 
+    // Only once it has its place: until then it is hidden, and cannot take the focus.
     useEffect(() => {
-        menu.current?.querySelector<HTMLElement>('[role="menuitem"]')?.focus();
+        if (place) menu.current?.querySelector<HTMLElement>('[role="menuitem"]')?.focus({preventScroll: true});
+    }, [place]);
+
+    useEffect(() => {
         const onDown = (e: MouseEvent): void => {
             const target = e.target as Node;
             if (!menu.current?.contains(target) && !anchor.contains(target)) onClose();

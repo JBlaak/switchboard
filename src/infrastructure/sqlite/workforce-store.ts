@@ -47,6 +47,9 @@ function toNote(row: Row): Note | null {
             changes: Array.isArray(note.changes) ? note.changes : [],
             redrafting: note.redrafting === true,
             memoryDiff: toMemoryDiff(note.memoryDiff),
+            ...(note.snoozedUntil !== undefined
+                ? {snoozedUntil: typeof note.snoozedUntil === 'string' ? note.snoozedUntil : null}
+                : {}),
             ...(note.huddle ? {huddle: asHuddleLines(note.huddle)} : {}),
         };
     } catch {

@@ -7,8 +7,8 @@
  * Two views, each a list with the chosen item in full beside it:
  *
  * - **For you**: the notes, then the memory changes still waiting on notes
- *   answered today; tonight's schedules quiet under them. Answering a note
- *   opens the next.
+ *   answered today; the snoozed notes and tonight's schedules quiet under
+ *   them. Answering or snoozing a note opens the next.
  * - **Done today**: what each worker finished (`BoardDone`).
  *
  * The break's controls sit on it: Give them a break, or during one Back to
@@ -16,7 +16,7 @@
  *
  * Keys, while it has the focus and never in a field (`boardKeyAction`): 1 and
  * 2 the views, J/K through the list, Y yes, C change, N no, T take over, O
- * open, D dismiss, and on a review story L land it and P prepare it; the
+ * open, S snooze, D dismiss, and on a review story L land it and P prepare it; the
  * legend shows what works on the chosen item. Esc leaves a field or a box
  * first.
  *
@@ -31,6 +31,7 @@ import {
     breakExplanation,
     breakReason,
     clock,
+    keptChoice,
     stepNote,
     toRemember,
     tonightRuns,
@@ -45,6 +46,8 @@ import {MoonIcon} from './MoonIcon';
 import {BoardDone, openDoneLink} from './BoardDone';
 import {BoardRow, useOpenItem} from './BoardList';
 import {backToWork, closeBoard, giveThemABreak, moveBoard, noteAnswers, openNoteSession} from './board-actions';
+import {pressSnooze, snoozedLabel} from './SnoozeButton';
+import {openNotes} from '../../../domain/workforce/view';
 import {isStoryNote, storyAsk, storyBrief} from '../../../domain/workforce/review-story';
 import {storyVersion} from '../../../domain/workforce/review-view';
 import {landQuestion, openReview, prepare, startAct} from '../review/review-actions';
@@ -76,8 +79,10 @@ function Board(): JSX.Element {
     const [box, setBox] = useState<{noteId: string; box: NoteBox} | null>(null);
     /** What Land it asked on a review story, until it is answered. */
     const [asked, setQuestion] = useState<{noteId: string; story: string; text: string} | null>(null);
+    /** Every note not answered yet, snoozed or not. */
+    const waiting = useMemo(() => openNotes(view), [view]);
     // A yes is to the story that was asked about, not to one that came after.
-    const about = asked && view.forYou.find((note) => note.id === asked.noteId)?.draft;
+    const about = asked && waiting.find((note) => note.id === asked.noteId)?.draft;
     const question = asked && isStoryNote(about) && storyVersion(about) === asked.story ? asked : null;
     const [busy, setBusy] = useState<ReadonlySet<string>>(new Set());
     const [notice, setNotice] = useState<string | null>(null);
@@ -85,8 +90,12 @@ function Board(): JSX.Element {
     const remember = useMemo(() => toRemember(view.doneToday), [view.doneToday]);
     const listed = useMemo(() => [...view.forYou, ...remember], [view.forYou, remember]);
     const ids = useMemo(() => listed.map((note) => note.id), [listed]);
-    const chosen = useOpenItem(ids, place.note, openNote, root);
-    const shown = listed.find((note) => note.id === chosen) ?? null;
+    const snoozed = view.snoozed ?? NONE;
+    const allIds = useMemo(() => [...ids, ...snoozed.map((note) => note.id)], [ids, snoozed]);
+    // A snoozed note is open only when the user went to it, never as the next one.
+    const onSnoozed = snoozed.some((note) => note.id === place.note);
+    const chosen = useOpenItem(onSnoozed ? allIds : ids, place.note, openNote, root);
+    const shown = [...listed, ...snoozed].find((note) => note.id === chosen) ?? null;
 
     const groups = useMemo(() => doneGroups({view, merge, schedule: facts, now}), [view, merge, facts, now]);
     const done = useMemo(() => groups.flatMap((group) => group.items), [groups]);
@@ -133,16 +142,27 @@ function Board(): JSX.Element {
                     if (ok) closeBox();
                 }),
             takeOver: (id) => {
-                const sessionId = view.forYou.find((note) => note.id === id)?.sessionId ?? null;
+                const sessionId = waiting.find((note) => note.id === id)?.sessionId ?? null;
                 void run(id, () => noteAnswers.takeOver(id)).then((ok) => {
                     if (ok && sessionId) openNoteSession(sessionId);
                 });
             },
             dismiss: (id) => void run(id, () => noteAnswers.dismiss(id)),
+            snooze: (id, until) => {
+                // It stays listed under Snoozed, so the next one is opened here.
+                const next = keptChoice(
+                    ids,
+                    ids.filter((other) => other !== id),
+                    id,
+                );
+                void run(id, () => noteAnswers.snooze(id, until)).then((ok) => {
+                    if (ok && until && ids.includes(id)) openNote(next);
+                });
+            },
             open: openNoteSession,
             openReview,
             land: (id, sure) => {
-                const draft = view.forYou.find((note) => note.id === id)?.draft;
+                const draft = waiting.find((note) => note.id === id)?.draft;
                 if (!isStoryNote(draft)) return;
                 setQuestion(null);
                 void run(id, async () => {
@@ -170,7 +190,7 @@ function Board(): JSX.Element {
             edit: (id, diff) => void run(id, () => noteAnswers.edit(id, diff)),
             once: (id) => void run(id, () => noteAnswers.once(id)),
         };
-    }, [run, view.forYou]);
+    }, [run, waiting, ids]);
 
     const onKeyDown = (e: KeyboardEvent<HTMLDivElement>): void => {
         if (e.metaKey || e.ctrlKey || e.altKey) return;
@@ -201,12 +221,14 @@ function Board(): JSX.Element {
             e.preventDefault();
             e.stopPropagation();
         }
+        // The snooze menu's own keys: it is drawn outside the board, but its events come by here.
+        if (!root.current?.contains(target)) return;
         if (onDone && (key === 'o' || key === 'Enter')) {
             const link = shownDone && doneLinks(shownDone)[0];
             if (link) openDoneLink(link);
             return;
         }
-        const note = onDone ? null : (view.forYou.find((entry) => entry.id === chosen) ?? null);
+        const note = onDone ? null : (waiting.find((entry) => entry.id === chosen) ?? null);
         const action = boardKeyAction(key, note);
         if (!action) return;
         e.preventDefault();
@@ -214,7 +236,7 @@ function Board(): JSX.Element {
         switch (action.kind) {
             case 'step':
                 if (onDone) openDone(stepNote(doneIds, chosenDone, action.step));
-                else openNote(stepNote(ids, chosen, action.step));
+                else openNote(stepNote(allIds, chosen, action.step));
                 break;
             case 'view':
                 moveBoard({view: action.view});
@@ -236,6 +258,9 @@ function Board(): JSX.Element {
                 break;
             case 'dismiss':
                 actions.dismiss(action.noteId);
+                break;
+            case 'snooze':
+                pressSnooze(root.current, action.noteId);
                 break;
             case 'openReview':
                 actions.openReview(action.noteId);
@@ -317,6 +342,18 @@ function Board(): JSX.Element {
                                 </li>
                             ))}
                         </ul>
+                        {snoozed.length > 0 && (
+                            <section className="wb-snoozed" aria-label="Snoozed">
+                                <h2>Snoozed</h2>
+                                <ul className="wb-items">
+                                    {snoozed.map((note) => (
+                                        <li key={note.id}>
+                                            <NoteRow note={note} current={note.id === chosen} />
+                                        </li>
+                                    ))}
+                                </ul>
+                            </section>
+                        )}
                         {view.reviewHeld && <p className="wb-quiet">{view.reviewHeld}</p>}
                         <Tonight facts={facts} now={now} />
                     </section>
@@ -344,7 +381,7 @@ function Board(): JSX.Element {
                     ? shownDone && doneLinks(shownDone).length > 0
                         ? ([['O', 'open']] as const)
                         : []
-                    : boardKeys(view.forYou.find((note) => note.id === chosen) ?? null)
+                    : boardKeys(waiting.find((note) => note.id === chosen) ?? null)
                 ).map(([key, does]) => (
                     <span key={key}>
                         <kbd className="sw-kbd">{key}</kbd> {does}
@@ -398,6 +435,8 @@ function Tonight({facts, now}: {facts: ScheduleManagerFacts | null; now: number}
     );
 }
 
+const NONE: readonly Note[] = [];
+
 const openNote = (id: string | null): void => moveBoard({note: id});
 const openDone = (id: string | null): void => moveBoard({done: id});
 
@@ -423,6 +462,7 @@ function ViewButton({
 function NoteRow({note, current}: {note: Note; current: boolean}): JSX.Element {
     const story = isStoryNote(note.draft) ? note.draft : null;
     const answered = note.state === 'done';
+    const asleep = snoozedLabel(note);
     return (
         <BoardRow
             id={note.id}
@@ -432,6 +472,8 @@ function NoteRow({note, current}: {note: Note; current: boolean}): JSX.Element {
             pill={
                 answered ? (
                     <span className="wb-pill">To remember</span>
+                ) : asleep ? (
+                    <span className="wb-pill">{asleep}</span>
                 ) : note.redrafting ? (
                     <span className="wb-pill">{story ? 'Preparing…' : 'Redrafting…'}</span>
                 ) : note.kind === 'needs-you' ? (

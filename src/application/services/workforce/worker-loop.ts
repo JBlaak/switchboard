@@ -29,6 +29,7 @@ import {
     lookDue,
 } from '../../../domain/workforce/cadence';
 import {isNewJob} from '../../../domain/workforce/catalogue';
+import {openNotes} from '../../../domain/workforce/view';
 import type {JobId, NewJob} from '../../../domain/workforce/catalogue';
 import type {Clock, TimerHandle, Timers} from '../../ports/clock';
 import type {Logger} from '../../ports/logger';
@@ -101,7 +102,7 @@ export class WorkerLoop {
                 return;
             }
             const had = [
-                ...this.deps.workforce.view().forYou.filter((note) => note.worker === worker),
+                ...openNotes(this.deps.workforce.view()).filter((note) => note.worker === worker),
                 ...this.deps.workforce.history(worker),
             ];
             const fresh = result.candidates.filter(

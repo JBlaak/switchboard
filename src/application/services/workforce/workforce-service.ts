@@ -17,6 +17,7 @@
  *   same note stays for you until `redrafted` brings the new draft.
  * - No, because… drops it with the reason; Take over ends it and gives its
  *   session back to the user's list; Dismiss puts a note away;
+ *   Snooze keeps it off the board until a time, and pushes when that comes;
  *   `markStale` (or `sweepStale`, asking each job) ends it as no longer
  *   needed.
  *
@@ -40,11 +41,13 @@ import {
     placeNote,
     redrafted,
     sent,
+    snoozed,
     startOfDay,
     takenOver,
     wentStale,
     withMemoryDiff,
 } from '../../../domain/workforce/notes';
+import {nextWake} from '../../../domain/session/snooze';
 import {workforceView} from '../../../domain/workforce/view';
 import type {Huddle, HuddleLine} from '../../../domain/workforce/huddle';
 import type {BreakState} from '../../../domain/workforce/break';
@@ -53,7 +56,7 @@ import type {WorkErrand} from '../../../domain/workforce/finish-work';
 import type {ManagerSwitches} from '../../../domain/workforce/hire';
 import type {MemoryDiff, Note, NoteInput, NoteResult} from '../../../domain/workforce/notes';
 import type {ReviewerNow, WorkerWeekView, WorkforceView} from '../../../domain/workforce/view';
-import type {Clock} from '../../ports/clock';
+import type {Clock, TimerHandle, Timers} from '../../ports/clock';
 import type {IdGenerator} from '../../ports/ids';
 import type {Logger} from '../../ports/logger';
 import type {RendererGateway} from '../../ports/renderer-gateway';
@@ -70,6 +73,12 @@ export interface LearnEvent {
     readonly said: string | null;
 }
 
+/**
+ * Never wait longer than this before checking a snooze again: a timer can
+ * sleep through the Mac sleeping, and would then wake the note late.
+ */
+const WAKE_CHECK_MS = 60_000;
+
 export interface WorkforceServiceDeps {
     store: WorkforceStore;
     settings: Pick<SettingsService, 'get' | 'set'>;
@@ -80,6 +89,8 @@ export interface WorkforceServiceDeps {
     archive: (sessionId: string) => void;
     renderer: Pick<RendererGateway, 'workforceChanged'>;
     clock: Clock;
+    /** What brings a snoozed note back at its time; absent, it comes back with the next push. */
+    timers?: Timers;
     ids: IdGenerator;
     log: Logger;
     /** The break as it stands (#570). Absent, never on a break. */
@@ -103,11 +114,13 @@ export class WorkforceService {
     private readonly changeListeners = new Set<(view: WorkforceView) => void>();
     /** The view last pushed, or as it stood at launch: the renderer asks for that one itself (`view`). */
     private pushed = '';
+    private wakeTimer: TimerHandle | null = null;
 
     constructor(private readonly deps: WorkforceServiceDeps) {
         for (const note of deps.store.current(startOfDay(deps.clock.now()))) this.notes.set(note.id, note);
         this.sessions = deps.store.workerSessions();
         this.pushed = JSON.stringify(this.view());
+        this.awaitWake();
     }
 
     // ── Reading ──
@@ -335,6 +348,11 @@ export class WorkforceService {
         return this.apply(id, (note) => dismissed(note, this.deps.clock.now()));
     }
 
+    /** Snooze a note until `until` (an ISO time), or wake it (null). */
+    public snooze(id: string, until: string | null): NoteResult {
+        return this.apply(id, (note) => snoozed(note, until));
+    }
+
     /** Its source moved on: no longer needed. */
     public markStale(id: string): NoteResult {
         return this.apply(id, (note) => wentStale(note, this.deps.clock.now()));
@@ -454,7 +472,23 @@ export class WorkforceService {
         }
     }
 
+    /** Push once the next snoozed note wakes. */
+    private awaitWake(): void {
+        const {timers, clock} = this.deps;
+        if (!timers) return;
+        timers.clearTimeout(this.wakeTimer);
+        this.wakeTimer = null;
+        const now = clock.now();
+        const at = nextWake(
+            [...this.notes.values()].map((note) => note.snoozedUntil),
+            now,
+        );
+        if (at === null) return;
+        this.wakeTimer = timers.setTimeout(() => this.push(), Math.min(WAKE_CHECK_MS, at - now));
+    }
+
     private push(): void {
+        this.awaitWake();
         const view = this.view();
         const text = JSON.stringify(view);
         if (text === this.pushed) return;

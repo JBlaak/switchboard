@@ -40,6 +40,7 @@ import {MemoryDiffBlock} from './MemoryDiffBlock';
 import {noteAnswers, openNoteSession} from './board-actions';
 import {closeDesk, deskCalls, openManagerOwnPage} from './desk-actions';
 import {JOB_SETTINGS} from './job-settings';
+import {openNotes} from '../../../domain/workforce/view';
 import type {JSX, KeyboardEvent} from 'react';
 import type {JobId} from '../../../domain/workforce/catalogue';
 import type {ShareChoice, TalkTurn} from '../../../domain/workforce/desk';
@@ -84,8 +85,8 @@ function Desk({worker, view, from}: {worker: WorkerView; view: WorkforceView; fr
     };
 
     const today = useMemo(
-        () => [...view.forYou, ...view.doneToday].filter((note) => note.worker === worker.job),
-        [view.forYou, view.doneToday, worker.job],
+        () => [...openNotes(view), ...view.doneToday].filter((note) => note.worker === worker.job),
+        [view, worker.job],
     );
 
     return (
@@ -285,7 +286,7 @@ function TalkMemory({
     busy: ReadonlySet<string>;
     actions: MemoryDiffActions;
 }): JSX.Element | null {
-    const waiting = view.forYou.find((note) => note.id === noteId);
+    const waiting = openNotes(view).find((note) => note.id === noteId);
     if (waiting?.memoryDiff) {
         return (
             <MemoryDiffBlock note={waiting} memoryDiff={waiting.memoryDiff} busy={busy.has(noteId)} actions={actions} />
@@ -340,7 +341,7 @@ function NoteRows({notes}: {notes: readonly Note[]}): JSX.Element {
                     ) : (
                         <span className="dk-row-title">{note.title}</span>
                     )}
-                    <span className="dk-row-state">{historyState(note)}</span>
+                    <span className="dk-row-state">{historyState(note, Date.now())}</span>
                     {note.sentLink && (
                         <a
                             href={note.sentLink}

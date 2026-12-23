@@ -155,19 +155,33 @@ test('the never-list starts with the yes', () => {
 // ── History ──
 
 test("a history line's state says how the note ended", () => {
+    /* Given */
+    const NOW = Date.parse('2026-12-20T09:00:00Z');
+
     /* When */
     const states = [
-        historyState(note('1')),
-        historyState(note('2', {redrafting: true})),
-        historyState(note('3', {state: 'done', outcome: 'sent'})),
-        historyState(note('4', {state: 'done', outcome: 'stale'})),
+        historyState(note('0', {snoozedUntil: '2026-12-20T14:00:00Z'}), NOW),
+        historyState(note('0', {snoozedUntil: '2026-12-20T08:00:00Z'}), NOW),
+        historyState(note('1'), NOW),
+        historyState(note('2', {redrafting: true}), NOW),
+        historyState(note('3', {state: 'done', outcome: 'sent'}), NOW),
+        historyState(note('4', {state: 'done', outcome: 'stale'}), NOW),
         historyState(
             note('5', {state: 'done', outcome: 'sent', draft: {action: 'archive', threadId: 't', latest: 'm'}}),
+            NOW,
         ),
     ];
 
     /* Then */
-    assert.deepEqual(states, ['Waiting for you', 'Redrafting', 'Sent', 'No longer needed', 'Archived']);
+    assert.deepEqual(states, [
+        'Snoozed',
+        'Waiting for you',
+        'Waiting for you',
+        'Redrafting',
+        'Sent',
+        'No longer needed',
+        'Archived',
+    ]);
 });
 
 test('Earlier leaves out what Today shows', () => {

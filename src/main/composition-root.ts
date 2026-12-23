@@ -33,6 +33,7 @@ import {SessionBringBackService} from '../application/services/session-bring-bac
 import {VmTranscripts} from '../application/services/vm-transcripts';
 import {VmSchedulesService} from '../application/services/vm-schedules-service';
 import {VmRegistryService} from '../application/services/vm-registry-service';
+import {openNotes} from '../domain/workforce/view';
 import type {VmRegistry} from '../application/services/vm-registry';
 import {DroppedFilesService} from '../application/services/dropped-files-service';
 import {isVmFolder, splitVmPath, vmHostPath} from '../domain/agent/vm-paths';
@@ -1788,6 +1789,7 @@ export function buildContainer(): Container {
         archive: (sessionId) => archiveSession(sessionId),
         renderer,
         clock,
+        timers,
         ids,
         log,
         breaks: () => workforceBreaks.state(),
@@ -1877,7 +1879,7 @@ export function buildContainer(): Container {
         new CorrespondentJob({
             runs: workerRuns,
             workforce,
-            openNotes: () => workforce.view().forYou.filter((note) => note.worker === 'correspondent'),
+            openNotes: () => openNotes(workforce.view()).filter((note) => note.worker === 'correspondent'),
             workingHours: () => DEFAULT_WORKING_HOURS,
             huddles,
             clock,
@@ -1959,7 +1961,7 @@ export function buildContainer(): Container {
         }),
         workforce: {
             isHired: (job) => workforce.isHired(job),
-            openNotes: () => workforce.view().forYou.filter((note) => note.worker === 'reviewer'),
+            openNotes: () => openNotes(workforce.view()).filter((note) => note.worker === 'reviewer'),
             latestAbout: (worker, sourceKey) => workforce.latestAbout(worker, sourceKey),
             note: (id) => workforce.note(id),
             putUp: (input) => workforce.putUp(input),

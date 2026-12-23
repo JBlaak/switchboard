@@ -158,19 +158,35 @@ export type BoardKeyAction =
     | {readonly kind: 'step'; readonly step: 1 | -1}
     | {readonly kind: 'view'; readonly view: BoardView}
     | {
-          readonly kind: 'yes' | 'change' | 'no' | 'takeOver' | 'open' | 'dismiss' | 'openReview' | 'land' | 'prepare';
+          readonly kind:
+              'yes' | 'change' | 'no' | 'takeOver' | 'open' | 'dismiss' | 'snooze' | 'openReview' | 'land' | 'prepare';
           readonly noteId: string;
       };
 
 /** The letters the board keeps for itself, even with no note chosen: N is No, never a quick session. */
-export const BOARD_LETTERS: ReadonlySet<string> = new Set(['j', 'k', 'y', 'c', 'n', 't', 'o', 'd', 'l', 'p', '1', '2']);
+export const BOARD_LETTERS: ReadonlySet<string> = new Set([
+    'j',
+    'k',
+    'y',
+    'c',
+    'n',
+    't',
+    'o',
+    'd',
+    's',
+    'l',
+    'p',
+    '1',
+    '2',
+]);
 
 /**
  * A key on the board: 1 For you, 2 Done today; J/K (or ↓/↑) move through the notes for you; on a
  * prepared note Y yes, C change, N no, T take over, D dismiss; on a Needs
  * you note O (or ⏎) open, T take over, D dismiss; on a review story O (or ⏎)
  * open its page, L land it (the user's own PR), P prepare it (when it is not),
- * D dismiss. A memory note takes none of them: its buttons answer it.
+ * D dismiss. S snoozes any of these. A memory note takes none of them: its
+ * buttons answer it.
  */
 export function boardKeyAction(key: string, note: Note | null): BoardKeyAction | null {
     if (key === 'j' || key === 'ArrowDown') return {kind: 'step', step: 1};
@@ -180,6 +196,7 @@ export function boardKeyAction(key: string, note: Note | null): BoardKeyAction |
     if (!note) return null;
     const actions = noteActions(note);
     if (actions === 'memory') return null;
+    if (key === 's') return {kind: 'snooze', noteId: note.id};
     if (isStoryNote(note.draft)) {
         if (key === 'o' || key === 'Enter') return {kind: 'openReview', noteId: note.id};
         if (key === 'l') return note.draft.owner === 'own' ? {kind: 'land', noteId: note.id} : null;
@@ -206,6 +223,7 @@ export function boardKeys(note: Note | null): readonly (readonly [key: string, d
             ['O', 'open'],
             ...(note.draft.owner === 'own' ? [['L', 'land it'] as const] : []),
             ...(canPrepare(note.draft) ? [['P', 'prepare it'] as const] : []),
+            ['S', 'snooze'],
             ['D', 'dismiss'],
         ];
     }
@@ -215,6 +233,7 @@ export function boardKeys(note: Note | null): readonly (readonly [key: string, d
             ['C', 'change'],
             ['N', 'no, because…'],
             ['T', 'take over'],
+            ['S', 'snooze'],
             ['D', 'dismiss'],
         ];
     }
@@ -222,6 +241,7 @@ export function boardKeys(note: Note | null): readonly (readonly [key: string, d
         return [
             ['O', 'open'],
             ['T', 'take over'],
+            ['S', 'snooze'],
             ['D', 'dismiss'],
         ];
     }

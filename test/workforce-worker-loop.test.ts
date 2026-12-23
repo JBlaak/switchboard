@@ -52,6 +52,7 @@ function loop(options: {
     onBreak?: boolean;
     canLook?: boolean;
     forYou?: Note[];
+    snoozed?: Note[];
     history?: Note[];
 }) {
     const putUp: NoteInput[] = [];
@@ -59,7 +60,7 @@ function loop(options: {
     const worker = new WorkerLoop({
         workforce: {
             hired: () => options.hired,
-            view: () => ({...EMPTY_WORKFORCE_VIEW, forYou: options.forYou ?? []}),
+            view: () => ({...EMPTY_WORKFORCE_VIEW, forYou: options.forYou ?? [], snoozed: options.snoozed}),
             history: () => options.history ?? [],
             putUp: (input: NoteInput): NoteResult => {
                 putUp.push(input);
@@ -149,6 +150,19 @@ test('a candidate already up at the same version is not drafted again, and at mo
 
     /* Then */
     assert.deepEqual(reviewer.drafted, ['pr:2', 'pr:3']);
+});
+
+test('what a snoozed note is about is not drafted again', async () => {
+    /* Given */
+    const reviewer = fakeJob('reviewer', () => ({kind: 'found', candidates: [candidate('pr:1'), candidate('pr:2')]}));
+    const asleep = [{worker: 'reviewer', state: 'for-you', source: {key: 'pr:1', version: 'v1'}} as Note];
+    const {worker} = loop({hired: ['reviewer'], jobs: [reviewer.adapter], now: {t: 0}, snoozed: asleep});
+
+    /* When */
+    await worker.tick();
+
+    /* Then */
+    assert.deepEqual(reviewer.drafted, ['pr:2']);
 });
 
 test('managers and jobs without an adapter are left alone', async () => {

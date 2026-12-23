@@ -413,6 +413,98 @@ test.describe('with the office shown', () => {
         await expect(card(page, STUCK.title).getByRole('button', {name: 'Open'})).toBeVisible();
     });
 
+    // FIXTURE_NOW is Wednesday 10 June 2026, 14:00 UTC, and the app runs in UTC.
+    test("Snooze offers the session list's times, opens the next note, and Wake brings it back", async ({
+        page,
+        api,
+    }) => {
+        /* Given */
+        const until = '2026-06-10T18:00:00.000Z';
+        const menu = page.getByRole('menu', {name: 'Snooze until'});
+        const asleep = board(page).getByRole('region', {name: 'Snoozed'});
+        api.handle('workforceSnooze', () => ok({...REVIEW, snoozedUntil: until}));
+        await line(page).click();
+
+        /* When */
+        await card(page, REVIEW.title).getByRole('button', {name: 'Snooze'}).click();
+
+        /* Then */
+        await expect(menu.getByRole('menuitem')).toHaveText([
+            'Later today15:00',
+            'This evening18:00',
+            'TomorrowThu 08:00',
+            'This weekendFri 18:00',
+            'Next weekMon 08:00',
+        ]);
+        await expect(menu).toBeInViewport({ratio: 1});
+
+        /* When */
+        await menu.getByText('This evening').click();
+        await api.emit('onWorkforceChanged', {
+            ...VIEW,
+            forYou: [REPLY, STUCK],
+            snoozed: [{...REVIEW, snoozedUntil: until}],
+            notesCount: 2,
+        });
+
+        /* Then */
+        await expect.poll(() => api.callsTo('workforceSnooze')).toEqual([['12', until]]);
+        await expect(card(page, REPLY.title)).toBeVisible();
+        await expect(asleep).toContainText('Snoozed until 18:00');
+        await expect(line(page)).toHaveAccessibleName('Workforce, 2 for you');
+
+        /* When */
+        await asleep.getByRole('button').click();
+        await card(page, REVIEW.title).getByRole('button', {name: 'Snoozed until 18:00'}).click();
+        await menu.getByText('Wake').click();
+
+        /* Then */
+        await expect
+            .poll(() => api.callsTo('workforceSnooze'))
+            .toEqual([
+                ['12', until],
+                ['12', null],
+            ]);
+    });
+
+    test('S opens the snooze menu, whose arrows stay in it, and Esc closes only the menu', async ({page, api}) => {
+        /* Given */
+        const menu = page.getByRole('menu', {name: 'Snooze until'});
+        api.handle('workforceSnooze', () => ok({...REVIEW, snoozedUntil: '2026-06-10T18:00:00.000Z'}));
+        await line(page).click();
+        await expect(row(page, REVIEW.title)).toHaveAttribute('aria-current', 'true');
+
+        /* When */
+        await page.keyboard.press('s');
+        await page.keyboard.press('ArrowDown');
+
+        /* Then */
+        await expect(menu.getByRole('menuitem', {name: 'This evening'})).toBeFocused();
+        await expect(row(page, REVIEW.title)).toHaveAttribute('aria-current', 'true');
+
+        /* When */
+        await page.keyboard.press('Escape');
+
+        /* Then */
+        await expect(menu).toHaveCount(0);
+        await expect(board(page)).toBeVisible();
+
+        /* When */
+        await page.keyboard.press('s');
+        await page.keyboard.press('ArrowDown');
+        await page.keyboard.press('Enter');
+
+        /* Then */
+        await expect.poll(() => api.callsTo('workforceSnooze')).toEqual([['12', '2026-06-10T18:00:00.000Z']]);
+        await expect(card(page, REPLY.title)).toBeVisible();
+
+        /* When */
+        await page.keyboard.press('j');
+
+        /* Then */
+        await expect(card(page, STUCK.title)).toBeVisible();
+    });
+
     test('a prepared note can be dismissed too', async ({page, api}) => {
         /* Given */
         api.handle('workforceDismiss', () => ok({...REPLY, state: 'done', outcome: 'dismissed'}));

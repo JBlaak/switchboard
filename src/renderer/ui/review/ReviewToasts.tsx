@@ -8,6 +8,7 @@ import {useEffect, useRef, useState} from 'react';
 import {REVIEW_UNDO_MS} from '../../../domain/workforce/review-page';
 import {useStore} from '../use-store';
 import {closeNotice, openReview, sendAct, undoAct} from './review-actions';
+import {openNotes} from '../../../domain/workforce/view';
 import type {JSX} from 'react';
 import type {PendingAct, ReviewNotice} from '../../state/review-slice';
 
@@ -67,7 +68,7 @@ function ActToast({act}: {act: PendingAct}): JSX.Element {
 /** Went through: gone by itself. Did not: stays until it is put away, and opens the PR again. */
 function NoticeToast({notice}: {notice: ReviewNotice}): JSX.Element {
     const failed = notice.tone === 'failed';
-    const waiting = useStore((state) => state.workforce.view.forYou.some((note) => note.id === notice.noteId));
+    const waiting = useStore((state) => openNotes(state.workforce.view).some((note) => note.id === notice.noteId));
 
     useEffect(() => {
         if (failed) return;

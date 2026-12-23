@@ -42,6 +42,7 @@ import {
 import {MEMORY_SOURCE_PREFIX, isMemoryNote} from '../../../domain/workforce/notes';
 import {readTalk, talkData, talkNoteTitle, talkPrompt, talkSourceKey} from '../../../domain/workforce/desk';
 import {talksWithTaskList} from '../../../domain/workforce/runs';
+import {openNotes} from '../../../domain/workforce/view';
 import type {TalkResult, TalkTurn} from '../../../domain/workforce/desk';
 import {applyUnifiedDiff, splitLines, unifiedDiff} from '../../../domain/workforce/unified-diff';
 import type {JobId} from '../../../domain/workforce/catalogue';
@@ -309,7 +310,7 @@ export class WorkerMemory {
         const text = this.deps.files.read(worker, file);
         if (text === null || splitLines(text).length <= TIDY_LINES) return;
         if (this.tidying.has(key) || this.tidied.get(key) === text || !this.deps.workforce.isHired(worker)) return;
-        if (this.deps.workforce.view().forYou.some((note) => note.source?.key === key)) return;
+        if (openNotes(this.deps.workforce.view()).some((note) => note.source?.key === key)) return;
         this.tidying.add(key);
         try {
             const result = await this.deps.look.look({worker, prompt: this.tidyPrompt(worker, file), data: text});

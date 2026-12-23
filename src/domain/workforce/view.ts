@@ -15,7 +15,7 @@ import {jobSpec} from './catalogue';
 import {officeShown} from './hire';
 import {huddleStatus} from './huddle';
 import {workErrandState} from './finish-work';
-import {doneToday, notesForYou, startOfDay} from './notes';
+import {doneToday, notesForYou, snoozedNotes, startOfDay} from './notes';
 import type {BreakState} from './break';
 import type {WorkErrand, WorkErrandState} from './finish-work';
 import type {JobId, Share} from './catalogue';
@@ -81,8 +81,10 @@ export interface WorkView {
 export interface WorkforceView {
     /** The hired workers, managers first. */
     readonly workers: readonly WorkerView[];
-    /** Notes for you from hired workers, newest first. */
+    /** Notes for you from hired workers, newest first, without the snoozed ones. */
     readonly forYou: readonly Note[];
+    /** Notes for you that are snoozed, the first to wake first; left out when there are none. */
+    readonly snoozed?: readonly Note[];
     /** Answered since local midnight, newest first. */
     readonly doneToday: readonly Note[];
     /** The work behind today's yeses, and what ended today from an earlier one; left out when there is none. */
@@ -111,6 +113,11 @@ export const EMPTY_WORKFORCE_VIEW: WorkforceView = {
     huddles: [],
 };
 
+/** Every note not answered yet, the snoozed ones included: what a worker has up already. */
+export function openNotes(view: Pick<WorkforceView, 'forYou' | 'snoozed'>): Note[] {
+    return [...view.forYou, ...(view.snoozed ?? [])];
+}
+
 /** A worker's status line from its notes for you. */
 export function workerStatus(forYou: readonly Note[]): string {
     if (forYou.some((note) => note.redrafting)) return 'Redrafting a note';
@@ -130,7 +137,8 @@ export function workforceView(
     errands: readonly WorkErrand[] = [],
 ): WorkforceView {
     const onBoard = notes.filter((note) => hired.includes(note.worker));
-    const forYou = notesForYou(onBoard).map((note) => preparing(note, reviewer));
+    const forYou = notesForYou(onBoard, now).map((note) => preparing(note, reviewer));
+    const asleep = snoozedNotes(onBoard, now).map((note) => preparing(note, reviewer));
     const done = doneToday(onBoard, now);
     const work = workToday(
         errands.filter((errand) => hired.includes(errand.worker)),
@@ -160,6 +168,7 @@ export function workforceView(
             };
         }),
         forYou,
+        ...(asleep.length > 0 ? {snoozed: asleep} : {}),
         doneToday: done,
         ...(work.length > 0 ? {work} : {}),
         officeShown: officeShown(hired),

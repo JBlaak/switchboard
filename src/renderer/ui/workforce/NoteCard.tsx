@@ -6,11 +6,11 @@
  *
  * - Prepared: Yes (as its job says it: Post review, Send reply…), Change
  *   (a small box: what to change), No, because… (a box with the reason),
- *   Take over and Dismiss (put away unanswered). An archive suggestion has
+ *   Take over, Snooze and Dismiss (put away unanswered). An archive suggestion has
  *   no Change: there is nothing to redraft.
- * - Needs you: Open (its session) · Take over · Dismiss.
+ * - Needs you: Open (its session) · Take over · Snooze · Dismiss.
  * - A review story: Open its page, Land it on the user's own PR, Prepare it
- *   when it is not, Dismiss (`StoryNoteAnswers`).
+ *   when it is not, Snooze, Dismiss (`StoryNoteAnswers`).
  * - A memory tidy-up, or a note answered today whose memory change waits:
  *   only the memory change, answered by Keep, Edit or Only this once.
  */
@@ -21,6 +21,7 @@ import {isStoryNote} from '../../../domain/workforce/review-story';
 import {StoryNoteAnswers, StoryNoteBody} from './StoryNoteBody';
 import {MadeBy} from './BoardList';
 import {NoteOutput} from './NoteOutput';
+import {SnoozeButton} from './SnoozeButton';
 import type {JSX} from 'react';
 import type {Note} from '../../../domain/workforce/notes';
 import type {MemoryDiffActions} from './MemoryDiffBlock';
@@ -144,6 +145,7 @@ function NoteAnswers({note, busy, actions}: Pick<NoteCardProps, 'note' | 'busy' 
                         onClick={act(() => actions.takeOver(note.id))}>
                         Take over
                     </button>
+                    <SnoozeButton note={note} off={busy} actions={actions} />
                     <button
                         type="button"
                         className="sw-btn is-ghost"
@@ -170,6 +172,7 @@ function NoteAnswers({note, busy, actions}: Pick<NoteCardProps, 'note' | 'busy' 
                         onClick={act(() => actions.takeOver(note.id))}>
                         Take over
                     </button>
+                    <SnoozeButton note={note} off={busy} actions={actions} />
                     <button
                         type="button"
                         className="sw-btn is-ghost"

@@ -18,6 +18,11 @@
  * Change keeps the note for you: the instruction is stored and the worker
  * redrafts the same note (`redrafting` until it does).
  *
+ * Snooze keeps the note for you but off the board until a time
+ * (`snoozedUntil`): the same times a session is snoozed to, and as with a
+ * session only the time, or Wake, brings it back. It can still be answered,
+ * brought up to date or go stale meanwhile; ending it ends the snooze.
+ *
  * A note can carry a proposed change to the worker's memory (`memoryDiff`,
  * #571): after No because, Change or Take over, or a whole note of its own
  * when a memory file wants tidying (a **memory note**, source `memory:…`).
@@ -27,6 +32,7 @@
  * the first look after midnight, and the notes themselves stay in SQLite for
  * the desks' history. Times are epoch ms.
  */
+import {isSnoozed} from '../session/snooze';
 import type {JobId} from './catalogue';
 import type {HuddleLine} from './huddle';
 
@@ -94,6 +100,8 @@ export interface Note {
     readonly memoryDiff: MemoryDiff | null;
     /** What the hires said to each other to make it; absent or null when it asked nobody. */
     readonly huddle?: readonly HuddleLine[] | null;
+    /** The ISO time it is snoozed until, like a session's; absent or null when it is not. */
+    readonly snoozedUntil?: string | null;
 }
 
 /** What a worker puts up. */
@@ -183,7 +191,8 @@ function forYou(note: Note): string | null {
 }
 
 function done(note: Note, outcome: NoteOutcome, now: number, extra: Partial<Note> = {}): Note {
-    return {...note, ...extra, state: 'done', outcome, answeredAt: now, redrafting: false};
+    const awake = note.snoozedUntil ? {snoozedUntil: null} : {};
+    return {...note, ...awake, ...extra, state: 'done', outcome, answeredAt: now, redrafting: false};
 }
 
 /** Yes went through: the worker sent the draft, `link` is what it sent. */
@@ -272,6 +281,12 @@ export function dismissed(note: Note, now: number): NoteResult {
     return refused ? {error: refused} : {ok: true, note: done(note, 'dismissed', now)};
 }
 
+/** Snooze: off the board until `until` (an ISO time); null wakes it. */
+export function snoozed(note: Note, until: string | null): NoteResult {
+    const refused = forYou(note);
+    return refused ? {error: refused} : {ok: true, note: {...note, snoozedUntil: until}};
+}
+
 /** Its source moved on: done as "no longer needed". */
 export function wentStale(note: Note, now: number): NoteResult {
     const refused = forYou(note);
@@ -285,9 +300,18 @@ export function startOfDay(now: number): number {
     return day.getTime();
 }
 
-/** The notes for you, newest first. */
-export function notesForYou(notes: readonly Note[]): Note[] {
-    return notes.filter((note) => note.state === 'for-you').sort((a, b) => b.createdAt - a.createdAt);
+/** The notes for you, newest first, without the ones still snoozed. */
+export function notesForYou(notes: readonly Note[], now: number): Note[] {
+    return notes
+        .filter((note) => note.state === 'for-you' && !isSnoozed(note.snoozedUntil, now))
+        .sort((a, b) => b.createdAt - a.createdAt);
+}
+
+/** The notes for you still snoozed, the first to wake first. */
+export function snoozedNotes(notes: readonly Note[], now: number): Note[] {
+    return notes
+        .filter((note) => note.state === 'for-you' && isSnoozed(note.snoozedUntil, now))
+        .sort((a, b) => Date.parse(a.snoozedUntil!) - Date.parse(b.snoozedUntil!));
 }
 
 /** Done today: answered since local midnight, newest first. Earlier ones are only history. */
