@@ -9,7 +9,6 @@ import {
     REVIEW_REQUESTS_SEARCH,
     isReviewDraft,
     isSettled,
-    latestNotes,
     needsDeepReview,
     requestGone,
     reviewSource,
@@ -144,6 +143,38 @@ test('a stack is its bottom PR with the number above it; a fork with the same br
             [1, 2],
             [4, 0],
             [5, 0],
+        ],
+    );
+});
+
+test('a PR from a long-lived branch is not a step of a stack: the PRs into that branch stand on their own', () => {
+    /* Given */
+    const onto = (number: number, headRef: string, baseRef: string) => ({
+        ...{repository: 'acme/web', crossRepository: false},
+        ...{number, headRef, baseRef},
+    });
+    const prs = [
+        onto(1, 'develop', 'main'),
+        onto(2, 'feature', 'develop'),
+        onto(3, 'more', 'feature'),
+        onto(4, 'release/2.0', 'main'),
+        onto(5, 'fix', 'release/2.0'),
+        onto(6, 'develop-login', 'main'),
+        onto(7, 'login-tests', 'develop-login'),
+    ];
+
+    /* When */
+    const bottoms = stackBottoms(prs);
+
+    /* Then */
+    assert.deepEqual(
+        bottoms.map(({pr: bottom, above}) => [bottom.number, above]),
+        [
+            [1, 0],
+            [2, 1],
+            [4, 0],
+            [5, 0],
+            [6, 1],
         ],
     );
 });
@@ -374,22 +405,6 @@ test('a note says what the PR does and what is left, or why there is no story', 
     assert.equal(external.detail, 'External author, not prepared');
 });
 
-test('the note for the user counts before a newer one that is done', () => {
-    /* Given */
-    const source = {key: 'review:acme/web#12', version: 'head12'};
-    const open = note(source, {id: 'open', createdAt: 1});
-    const done = note(source, {id: 'done', createdAt: 2, state: 'done'});
-
-    /* When */
-    const latest = latestNotes([done, open, note({key: 'connector:Slack', version: null}, {id: 'other'})]);
-
-    /* Then */
-    assert.deepEqual(
-        [...latest.values()].map((n) => n.id),
-        ['open'],
-    );
-});
-
 test('a PR is settled by a story, a failed run, an external author or an answer, not by waiting', () => {
     /* Given */
     const source = {key: 'review:acme/web#12', version: 'head12'};
@@ -411,6 +426,7 @@ test('a PR is settled by a story, a failed run, an external author or an answer,
     assert.deepEqual(settled, [true, true, true, true]);
     assert.deepEqual(open, [false, false, false, false]);
     assert.equal(isSettled(note(source, {draft: storyNote()}), 'pushed'), false);
+    assert.equal(isSettled(note(source, {state: 'done', outcome: 'stale'}), 'head12'), false);
 });
 
 test('a review request is gone once a full search after the note no longer has it; a push is not gone', () => {

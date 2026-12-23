@@ -24,6 +24,7 @@
  * `--output-format json` prints.
  */
 import {dataBlock} from '../project/queue-errands';
+import {parseCliResult} from '../schedule/outcome';
 import type {JobId} from './catalogue';
 
 /** A look's model when the request does not name one. */
@@ -275,4 +276,14 @@ export function reconnectNote(connector: string): {title: string; detail: string
             `${connector} needs signing in again, and nobody can do that during a background run. ` +
             'Reconnect it at claude.ai/customize/connectors; until then this source reads as unknown, not as nothing new.',
     };
+}
+
+/** How the CLI words an account that may not run more for now. */
+const USAGE_LIMIT = /\b(hit|reached) your\b.*\blimit\b|\busage limit\b|\bout of usage credits\b|\bcredit balance\b/i;
+
+/** Whether a run was ended by the account's usage limit or its own budget: the next one would be too. */
+export function ranOut(stdout: string): boolean {
+    const ended = parseCliResult(stdout);
+    if (!ended?.isError) return false;
+    return ended.subtype === 'error_max_budget_usd' || USAGE_LIMIT.test(ended.result ?? '');
 }

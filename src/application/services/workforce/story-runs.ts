@@ -72,13 +72,23 @@ export type StoryOutcome =
     | {readonly kind: 'story'; readonly note: StoryNote; readonly sessionId: string | null}
     /** Her share is used up: nothing ran. */
     | {readonly kind: 'refused'; readonly reason: string}
-    | {readonly kind: 'failed'; readonly reason: string; readonly sessionId: string | null};
+    | {
+          readonly kind: 'failed';
+          readonly reason: string;
+          readonly sessionId: string | null;
+          /**
+           * `answer`: it ran and what it said cannot be used, so another run would
+           * not help. `run`: a run did not finish. `ran-out`: nor would any other now.
+           */
+          readonly why: FailedWhy;
+      };
+export type FailedWhy = 'answer' | 'run' | 'ran-out';
 
 /** A run's answer read into `T`, or why not. */
 type Read<T> = {readonly ok: true; readonly value: T} | {readonly error: string};
 type Answered<T> =
     | {readonly ok: true; readonly value: T; readonly sessionId: string | null; readonly cwd: string}
-    | {readonly error: string; readonly refused: boolean; readonly sessionId: string | null};
+    | {readonly error: string; readonly why: FailedWhy | 'refused'; readonly sessionId: string | null};
 
 export class StoryRuns {
     constructor(private readonly deps: StoryRunsDeps) {}
@@ -86,14 +96,13 @@ export class StoryRuns {
     public async prepare(request: StoryRequest): Promise<StoryOutcome> {
         const {facts, note} = request;
         // The last gate before any run: nobody else's code is ever checked out.
-        if (!facts.trusted) return {kind: 'failed', reason: 'External author.', sessionId: null};
+        if (!facts.trusted) return {kind: 'failed', reason: 'External author.', sessionId: null, why: 'answer'};
 
         const first = await this.firstTurn(request);
         const told = await this.answer(first.run, first.cwd, (text, cwd) => this.readStory(text, cwd, facts.headSha));
         if ('error' in told) {
-            return told.refused
-                ? {kind: 'refused', reason: told.error}
-                : {kind: 'failed', reason: told.error, sessionId: told.sessionId};
+            const {error: reason, why, sessionId} = told;
+            return why === 'refused' ? {kind: 'refused', reason} : {kind: 'failed', reason, sessionId, why};
         }
 
         let story = first.bugs === 'none' ? withFindings(told.value, []) : told.value;
@@ -104,6 +113,7 @@ export class StoryRuns {
                     kind: 'failed',
                     reason: `The second check of her findings did not finish: ${checked.error}`,
                     sessionId: told.sessionId,
+                    why: checked.why === 'refused' ? 'run' : checked.why,
                 };
             }
             story = withVerdicts(story, checked.value);
@@ -206,13 +216,14 @@ export class StoryRuns {
     ): Promise<Answered<T>> {
         const result = await this.deps.runs.draft(run);
         if ('error' in result) {
-            return {error: result.error, refused: result.refused === true, sessionId: result.sessionId ?? null};
+            const why = result.refused ? 'refused' : notFinished(result);
+            return {error: result.error, why, sessionId: result.sessionId ?? null};
         }
         const {sessionId} = result;
         const cwd = known ?? result.worktree ?? (run.start.kind === 'new' ? run.start.projectPath : run.start.cwd);
         const first = await read(result.text, cwd);
         if ('ok' in first) return {ok: true, value: first.value, sessionId, cwd};
-        if (!sessionId) return {error: first.error, refused: false, sessionId};
+        if (!sessionId) return {error: first.error, why: 'answer', sessionId};
 
         this.deps.log.info(`[workforce] reviewer's answer could not be used, asking once more: ${first.error}`);
         const again = await this.deps.runs.draft({
@@ -221,10 +232,10 @@ export class StoryRuns {
             instruction: againInstruction(first.error),
             ungated: true,
         });
-        if ('error' in again) return {error: again.error, refused: false, sessionId};
+        if ('error' in again) return {error: again.error, why: notFinished(again), sessionId};
         const second = await read(again.text, cwd);
         if ('ok' in second) return {ok: true, value: second.value, sessionId: again.sessionId ?? sessionId, cwd};
-        return {error: second.error, refused: false, sessionId};
+        return {error: second.error, why: 'answer', sessionId};
     }
 
     private async readStory(text: string, cwd: string, headSha: string): Promise<Read<ReviewStory>> {
@@ -253,6 +264,10 @@ export class StoryRuns {
             return [];
         }
     }
+}
+
+function notFinished(result: {readonly ranOut?: true}): FailedWhy {
+    return result.ranOut ? 'ran-out' : 'run';
 }
 
 function where(pr: {readonly repository: string; readonly number: number}): string {

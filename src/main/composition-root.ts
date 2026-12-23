@@ -1944,7 +1944,7 @@ export function buildContainer(): Container {
         workforce: {
             isHired: (job) => workforce.isHired(job),
             openNotes: () => workforce.view().forYou.filter((note) => note.worker === 'reviewer'),
-            history: (worker) => workforce.history(worker),
+            latestAbout: (worker, sourceKey) => workforce.latestAbout(worker, sourceKey),
             note: (id) => workforce.note(id),
             putUp: (input) => workforce.putUp(input),
             redrafted: (id, draft, detail) => workforce.redrafted(id, draft, detail),

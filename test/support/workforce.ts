@@ -25,6 +25,11 @@ export class MemoryWorkforceStore implements WorkforceStore {
             .slice(0, limit);
     }
 
+    public latestAbout(worker: JobId, sourceKey: string): Note | null {
+        const about = this.history(worker, Infinity).filter((note) => note.source?.key === sourceKey);
+        return about[0] ?? null;
+    }
+
     public save(note: Note): void {
         this.notes.set(note.id, structuredClone(note));
     }

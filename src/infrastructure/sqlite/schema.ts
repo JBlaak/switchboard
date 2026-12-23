@@ -269,12 +269,16 @@ const TABLES = [
   )`,
 ];
 
+/** What a worker's note is about, from its JSON; a damaged row has none. Written as the index has it, or it goes unused. */
+export const NOTE_SOURCE_KEY = "CASE WHEN json_valid(note) THEN json_extract(note, '$.source.key') END";
+
 const INDEXES = [
     'CREATE INDEX IF NOT EXISTS idx_lane_savings_at ON lane_savings(at)',
     'CREATE INDEX IF NOT EXISTS idx_schedule_runs_key ON schedule_runs(schedule_key)',
     'CREATE INDEX IF NOT EXISTS idx_schedule_runs_status ON schedule_runs(status)',
     'CREATE INDEX IF NOT EXISTS idx_worker_notes_state ON worker_notes(state, answered_at)',
     'CREATE INDEX IF NOT EXISTS idx_worker_notes_worker ON worker_notes(worker, created_at)',
+    `CREATE INDEX IF NOT EXISTS idx_worker_notes_source ON worker_notes(worker, ${NOTE_SOURCE_KEY}, created_at)`,
     'CREATE INDEX IF NOT EXISTS idx_worker_ledger_ended ON worker_ledger(ended_at)',
     'CREATE INDEX IF NOT EXISTS idx_session_cache_folder ON session_cache(folder)',
     'CREATE INDEX IF NOT EXISTS idx_session_cache_slug ON session_cache(slug)',

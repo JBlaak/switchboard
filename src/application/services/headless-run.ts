@@ -28,6 +28,7 @@ import {
     draftWorktree,
     DRAFT_LIMIT_MINUTES,
     lookArgs,
+    ranOut,
     workerPrompt,
 } from '../../domain/workforce/runs';
 import type {ConnectorStatus} from '../../domain/workforce/runs';
@@ -89,6 +90,8 @@ export interface HeadlessResult {
     readonly status: RunOutcome['status'];
     /** Why it failed or stopped; null when done. */
     readonly reason: string | null;
+    /** The account's usage limit or the run's own budget ended it. */
+    readonly ranOut?: true;
     /** The run's final text (the result envelope's `result`). */
     readonly text: string | null;
     readonly cost: CliCost | null;
@@ -311,6 +314,7 @@ export class HeadlessRun {
                     resolve({
                         status: outcome.status,
                         reason: outcome.reason,
+                        ...(ranOut(ending.stdout) ? {ranOut: true} : {}),
                         text: outcome.report,
                         cost: parseCliCost(ending.stdout),
                         connectors: connectorHealth(ending.stdout, connectors),

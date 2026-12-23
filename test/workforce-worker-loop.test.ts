@@ -236,3 +236,74 @@ test('a job whose look is free looks on when its share is used up, and may bring
     /* Then */
     assert.equal(putUp.length, 1);
 });
+
+test("a free look goes on while the drafts of the last one run, still one batch at a time; another job's does not", async () => {
+    /* Given */
+    const now = {t: 0};
+    const setup = (freeLook: boolean) => {
+        let looks = 0;
+        const going: (() => void)[] = [];
+        const {adapter} = fakeJob('reviewer', () => {
+            looks++;
+            return {
+                kind: 'found',
+                candidates: [candidate(`run:${looks}`), {...candidate(`free:${looks}`), free: true}],
+            };
+        });
+        const job: WorkerJob = {
+            ...adapter,
+            freeLook,
+            draft: async (c) => {
+                if (!c.free) await new Promise<void>((resolve) => void going.push(resolve));
+                return adapter.draft(c);
+            },
+        };
+        const {worker, putUp, swept} = loop({hired: ['reviewer'], jobs: [job], now});
+        const flush = () => new Promise<void>((resolve) => setImmediate(resolve));
+        const state = () => ({looks, going: going.length, up: putUp.map((note) => note.title), swept: swept()});
+        return {worker, going, flush, state};
+    };
+    const free = setup(true);
+    const other = setup(false);
+
+    /* When */
+    const ticks: Promise<void>[] = [];
+    for (const at of [0, 1, 2]) {
+        now.t = at * JOB_CADENCE_MS.reviewer;
+        for (const {worker, flush} of [free, other]) {
+            ticks.push(worker.tick());
+            await flush();
+        }
+    }
+    const during = [free.state(), other.state()];
+    for (const {going} of [free, other]) going.forEach((end) => end());
+    await Promise.all(ticks);
+    now.t = 3 * JOB_CADENCE_MS.reviewer;
+    void free.worker.tick();
+    await free.flush();
+
+    /* Then */
+    assert.deepEqual(during, [
+        {looks: 3, going: 1, up: ['free:1', 'free:2', 'free:3'], swept: 3},
+        {looks: 1, going: 1, up: ['free:1'], swept: 0},
+    ]);
+    assert.equal(free.state().going, 2);
+    assert.ok(free.state().up.includes('run:1'));
+});
+
+test('Pattie, Patsy and Paz do not draft again what went stale or was dropped at the same version', async () => {
+    for (const job of ['correspondent', 'secretary', 'runner'] as const) {
+        /* Given */
+        const had = (['stale', 'dropped'] as const).map(
+            (outcome) => ({worker: job, state: 'done', outcome, source: {key: outcome, version: 'v1'}}) as Note,
+        );
+        const found = fakeJob(job, () => ({kind: 'found', candidates: [candidate('stale'), candidate('dropped')]}));
+        const {worker} = loop({hired: [job], jobs: [found.adapter], now: {t: 0}, history: had});
+
+        /* When */
+        await worker.tick();
+
+        /* Then */
+        assert.deepEqual(found.drafted, []);
+    }
+});

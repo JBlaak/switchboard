@@ -5,10 +5,11 @@ import type {WorkCandidate} from '../src/application/ports/worker-job';
 import {ReviewerJob} from '../src/application/services/workforce/reviewer-job';
 import type {StoryOutcome, StoryRequest} from '../src/application/services/workforce/story-runs';
 import type {OpenPullRequest} from '../src/domain/merge-manager/not-landed';
-import {placeNote} from '../src/domain/workforce/notes';
+import {placeNote, takenOver, wentStale} from '../src/domain/workforce/notes';
 import type {Note, NoteInput, NoteResult} from '../src/domain/workforce/notes';
 import {IDLE_MS, REQUEST_WAIT_MS, heldLine} from '../src/domain/workforce/review-ready';
 import type {ReviewStory, StoryNote} from '../src/domain/workforce/review-story';
+import {RETRY_AFTER_MS} from '../src/domain/workforce/reviewer';
 import type {PreparationFacts, ReviewRequest, ReviewRequests} from '../src/domain/workforce/reviewer';
 import {silentLog} from './support/fakes';
 import {huddlesWith} from './support/workforce';
@@ -122,7 +123,7 @@ function setup() {
         workforce: {
             isHired: () => true,
             openNotes: () => notes.filter((note) => note.state === 'for-you'),
-            history: () => notes,
+            latestAbout: (_worker, key) => notes.filter((note) => note.source?.key === key).at(-1) ?? null,
             note: (id) => notes.find((note) => note.id === id) ?? null,
             putUp,
             redrafted: () => ({error: 'not kept in this fake'}),
@@ -151,7 +152,15 @@ function setup() {
             .filter((note) => note.state === 'for-you')
             .map((note) => note.draft as StoryNote)
             .map((draft) => [draft.number, draft.story ? 'story' : (draft.notPrepared?.why ?? 'waiting')]);
-    return {job, world, now, asked, runs, notes, look, round, board};
+    /** What the loop does after a look. */
+    const sweep = async (): Promise<void> => {
+        for (const [i, note] of notes.entries()) {
+            if (note.state !== 'for-you' || !(await job.isStale(note))) continue;
+            const ended = wentStale(note, now.t);
+            if ('ok' in ended) notes[i] = ended.note;
+        }
+    };
+    return {job, world, now, asked, runs, notes, look, round, board, sweep};
 }
 
 test('a look finds review requests and own PRs that are ready, and one draft makes one story note', async () => {
@@ -343,12 +352,12 @@ test('after a push the note stays, and ten quiet minutes later it is brought up 
     assert.equal(notes[0].source?.version, 'pushed');
 });
 
-test('a failed run goes up as failed and is not tried again at that head', async () => {
+test('an answer that cannot be used goes up as failed and is not tried again at that head', async () => {
     /* Given */
     const {world, round, board, runs, notes} = setup();
     world.requests = {requests: [request(12)], complete: true};
     world.facts = [facts(12)];
-    world.outcome = {kind: 'failed', reason: 'its 30 min limit', sessionId: 'r'};
+    world.outcome = {kind: 'failed', reason: 'no readable JSON', sessionId: 'r', why: 'answer'};
 
     /* When */
     await round();
@@ -356,7 +365,7 @@ test('a failed run goes up as failed and is not tried again at that head', async
 
     /* Then */
     assert.deepEqual(board(), [[12, 'failed']]);
-    assert.equal((notes[0].draft as StoryNote).notPrepared?.detail, 'its 30 min limit');
+    assert.equal((notes[0].draft as StoryNote).notPrepared?.detail, 'no readable JSON');
     assert.equal(runs.length, 1);
 });
 
@@ -421,6 +430,230 @@ test('a review drafted before the stories goes stale; her memory and connector n
     assert.deepEqual(stale, [true, false, false]);
 });
 
+// ── Back again ──
+
+test('a PR that is back at the same head after its note went stale is prepared again, a landed one is not', async () => {
+    /* Given */
+    const {world, now, round, sweep, board, runs} = setup();
+    const both = {requests: [request(12), request(13)], complete: true};
+    world.requests = both;
+    world.own = [open(1)];
+    world.facts = [facts(12), facts(13), mine(1)];
+    await round();
+    await round();
+    const first = runs.length;
+    now.t += MINUTE;
+
+    /* When */
+    // 12 no longer asked of the user, 13 landed, 1 closed.
+    world.requests = {requests: [request(13)], complete: true};
+    world.landed.add(13);
+    world.own = [];
+    world.facts = [mine(1, {state: 'CLOSED'})];
+    await round();
+    await sweep();
+    const gone = board();
+    await round();
+    const whileGone = runs.length;
+    now.t += MINUTE;
+    world.requests = both;
+    world.landed.clear();
+    world.own = [open(1)];
+    world.facts = [facts(12), facts(13), mine(1)];
+    await round();
+    await round();
+    await sweep();
+
+    /* Then */
+    assert.deepEqual([first, whileGone, runs.length], [3, 3, 6]);
+    assert.deepEqual(gone, []);
+    assert.deepEqual(board().sort(), [
+        [1, 'story'],
+        [12, 'story'],
+        [13, 'story'],
+    ]);
+});
+
+test('a landed review request gets no note without a story either, which would go stale at once', async () => {
+    /* Given */
+    const {world, round, sweep, notes} = setup();
+    world.requests = {requests: [request(2, {repository: 'acme/elsewhere'})], complete: true};
+    await round();
+    world.landed.add(2);
+    await sweep();
+
+    /* When */
+    await round();
+
+    /* Then */
+    assert.deepEqual(
+        notes.map((note) => note.outcome),
+        ['stale'],
+    );
+});
+
+test('a review drafted before the stories makes place for a story at the same head', async () => {
+    /* Given */
+    const {world, notes, sweep, round, board} = setup();
+    const old = placeNote(
+        [],
+        {
+            worker: 'reviewer',
+            kind: 'prepared',
+            title: 'Review',
+            detail: '',
+            draft: {kind: 'review'},
+            source: {key: 'review:acme/web#12', version: 'head12'},
+            sessionId: null,
+        },
+        'old',
+        NOW - HOUR,
+    );
+    notes.push(old.note);
+    await sweep();
+    world.requests = {requests: [request(12)], complete: true};
+    world.facts = [facts(12)];
+
+    /* When */
+    await round();
+
+    /* Then */
+    assert.equal(notes.length, 2);
+    assert.deepEqual(board(), [[12, 'story']]);
+});
+
+test('a PR the user answered stays answered at that head, also by Prepare it', async () => {
+    /* Given */
+    const {job, world, notes, round, runs} = setup();
+    world.requests = {requests: [request(12)], complete: true};
+    world.facts = [facts(12)];
+    await round();
+    const answered = takenOver(notes[0], NOW);
+    if ('ok' in answered) notes[0] = answered.note;
+
+    /* When */
+    await round();
+    const asked = await job.prepare({repository: 'acme/web', number: 12}, {deep: false});
+
+    /* Then */
+    assert.deepEqual(asked, {error: 'That note was answered already.'});
+    assert.equal(runs.length, 1);
+});
+
+// ── Trying again ──
+
+test('a run that did not finish is tried again after a rest, and goes up as failed after the last', async () => {
+    /* Given */
+    const {world, now, round, board, runs} = setup();
+    world.requests = {requests: [request(12)], complete: true};
+    world.facts = [facts(12)];
+    world.outcome = {kind: 'failed', reason: 'exit 1', sessionId: null, why: 'run'};
+    const seen: unknown[] = [];
+
+    /* When */
+    await round();
+    await round();
+    seen.push([runs.length, board()]);
+    now.t += RETRY_AFTER_MS[0];
+    await round();
+    await round();
+    seen.push([runs.length, board()]);
+    now.t += RETRY_AFTER_MS[1];
+    await round();
+    await round();
+    seen.push([runs.length, board()]);
+
+    /* Then */
+    assert.deepEqual(seen, [
+        [1, []],
+        [2, [[12, 'waiting']]],
+        [3, [[12, 'failed']]],
+    ]);
+});
+
+test('a usage limit ends the look, and every PR gets its story once it is over', async () => {
+    /* Given */
+    const {world, now, round, board, runs} = setup();
+    world.requests = {requests: [1, 2, 3].map((n) => request(n)), complete: true};
+    world.facts = [1, 2, 3].map((n) => facts(n));
+    world.outcome = {kind: 'failed', reason: 'exit 1', sessionId: null, why: 'ran-out'};
+
+    /* When */
+    await round();
+    const inOneLook = runs.length;
+    await round();
+    await round();
+    world.outcome = null;
+    now.t += RETRY_AFTER_MS[0];
+    await round();
+    await round();
+
+    /* Then */
+    assert.equal(inOneLook, 1);
+    assert.deepEqual(board().sort(), [
+        [1, 'story'],
+        [2, 'story'],
+        [3, 'story'],
+    ]);
+});
+
+test('Prepare it that did not finish says why and settles nothing', async () => {
+    /* Given */
+    const {job, world, now, round, board} = setup();
+    world.requests = {requests: [request(12)], complete: true};
+    world.facts = [facts(12)];
+    world.outcome = {kind: 'failed', reason: 'its 30 min limit', sessionId: null, why: 'run'};
+
+    /* When */
+    await job.prepare({repository: 'acme/web', number: 12}, {deep: false}); // not known as requested yet
+    await job.look();
+    await job.prepare({repository: 'acme/web', number: 12}, {deep: false});
+    const ended = await job.finished('acme/web', 12);
+    const after = board();
+    world.outcome = null;
+    now.t += RETRY_AFTER_MS[0];
+    await round();
+
+    /* Then */
+    assert.deepEqual(ended, {error: 'its 30 min limit'});
+    assert.deepEqual(after, []);
+    assert.deepEqual(board(), [[12, 'story']]);
+});
+
+test('a PR pushed to, landed, merged, no longer ready or no longer asked for since the look is not run', async () => {
+    /* Given */
+    const changes: ((s: ReturnType<typeof setup>) => void | Promise<unknown>)[] = [
+        ({world}) => void (world.facts = [mine(1, {headSha: 'pushed'})]),
+        ({world}) => void world.landed.add(1),
+        ({world}) => void (world.facts = [mine(1, {state: 'MERGED'})]),
+        ({world}) => void (world.facts = [mine(1, {openThreads: 1})]),
+        ({world}) => void (world.facts = []),
+    ];
+    const ran: number[] = [];
+
+    /* When */
+    for (const change of [() => undefined, ...changes]) {
+        const s = setup();
+        s.world.own = [open(1)];
+        s.world.facts = [mine(1)];
+        const [found] = await s.look();
+        await change(s);
+        await s.job.draft(found);
+        ran.push(s.runs.length);
+    }
+    const asked = setup();
+    asked.world.requests = {requests: [request(12)], complete: true};
+    asked.world.facts = [facts(12)];
+    const [found] = await asked.look();
+    asked.world.requests = {requests: [], complete: true};
+    await asked.look();
+    await asked.job.draft(found);
+
+    /* Then */
+    assert.deepEqual(ran, [1, 0, 0, 0, 0, 0]);
+    assert.equal(asked.runs.length, 0);
+});
+
 // ── Prepare it ──
 
 test('Prepare it works on an idle PR without a note, out of share, and in full when asked', async () => {
@@ -448,7 +681,7 @@ test('Prepare it on a note runs again; a failure keeps the story that was there'
     world.requests = {requests: [request(12)], complete: true};
     world.facts = [facts(12)];
     await round();
-    world.outcome = {kind: 'failed', reason: 'its 60 min limit', sessionId: 'r'};
+    world.outcome = {kind: 'failed', reason: 'no readable JSON', sessionId: 'r', why: 'answer'};
 
     /* When */
     const started = await job.prepare(notes[0].id, {deep: true});

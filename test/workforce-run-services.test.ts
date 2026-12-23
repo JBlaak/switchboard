@@ -584,6 +584,45 @@ test("a draft's session is tagged as the worker's, and a failed draft says why",
     assert.deepEqual(workforce.tagged, [['d1', 'reviewer']]);
 });
 
+test('a draft ended by the usage limit or its own budget says no other can run now; a plain failure does not', async () => {
+    /* Given */
+    const h = headless();
+    const runs = new WorkerRuns({
+        headless: h.run,
+        budget: fakeBudget(),
+        workforce: fakeWorkforce(),
+        lookCwd: '/home',
+        log: silentLog,
+    });
+    const ended = (extra: object) => JSON.stringify({type: 'result', is_error: true, ...extra});
+    const endings = [
+        {stdout: ended({subtype: 'success', result: "You've hit your session limit · resets 3am"}), exitCode: 1},
+        {stdout: ended({subtype: 'success', result: 'Claude AI usage limit reached|1700000000'}), exitCode: 1},
+        {stdout: ended({subtype: 'error_max_budget_usd'}), exitCode: 1},
+        {stdout: ended({subtype: 'success', result: 'API Error: 500'}), exitCode: 1},
+        {stdout: result('The page says when you hit your usage limit.'), exitCode: 0},
+    ];
+
+    /* When */
+    const answers = [];
+    for (const [i, ending] of endings.entries()) {
+        const pending = runs.draft({
+            worker: 'reviewer',
+            start: {kind: 'beside', cwd: '/repo', task: 'Review'},
+            instruction: 'Draft',
+        });
+        await flush();
+        h.runner.started[i].end(ending);
+        answers.push(await pending);
+    }
+
+    /* Then */
+    assert.deepEqual(
+        answers.map((answer) => ('error' in answer ? (answer.ranOut ?? false) : 'ok')),
+        [true, true, true, false, 'ok'],
+    );
+});
+
 test("a draft that brings its own memory block runs with it instead of the worker's general memory", async () => {
     /* Given */
     const drafts: {systemPrompt?: string | null}[] = [];

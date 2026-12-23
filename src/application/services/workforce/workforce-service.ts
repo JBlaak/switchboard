@@ -145,6 +145,11 @@ export class WorkforceService {
         return this.deps.store.history(worker, limit);
     }
 
+    /** A worker's newest note about a source, however long ago: `history` is cut short. */
+    public latestAbout(worker: JobId, sourceKey: string): Note | null {
+        return this.deps.store.latestAbout(worker, sourceKey);
+    }
+
     /** Whether a worker runs this session, so it stays out of the session list. */
     public workerOf(sessionId: string): JobId | null {
         return this.sessions.get(sessionId) ?? null;

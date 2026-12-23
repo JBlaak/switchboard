@@ -14,13 +14,19 @@
  *     share is used up, or others were first. It gets its story later.
  *   - Notes that never get a run: an external author, no local project, and
  *     a request nothing happened on for a week.
- * - `draft`: the runs (`StoryRuns`). One that failed goes up as such and is
- *   not tried again at that head unless the user asks.
+ * - `draft`: the runs (`StoryRuns`), after the PR's facts are read once more:
+ *   what was pushed to, landed or closed since the look is skipped. One whose
+ *   answer cannot be used goes up as failed and is not tried again at that
+ *   head unless the user asks. One that did not finish is tried again after
+ *   `RETRY_AFTER_MS`, and goes up as failed once those are used up; after a
+ *   usage limit or a used-up budget the look's other runs do not start.
  * - After a push the note stays; ten quiet minutes later the same session
  *   reads what is new and the note is brought up to date.
  * - `prepare`: the user asks for it now, also when idle or out of share.
  * - `isStale`: merged, closed, landed, or no longer asking for the review.
- *   Notes of before the stories (`kind: 'review'`) go at the first sweep.
+ *   Notes of before the stories (`kind: 'review'`) go at the first sweep. A
+ *   PR that is back at the same head (asked again, unlanded, or she was
+ *   hired again) is prepared again.
  *
  * Nothing here writes to GitHub, and no run can (`JobSpec.deniedTools`).
  */
@@ -29,10 +35,10 @@ import {PUSH_QUIET_MS, REQUEST_WAIT_MS, notReady, notReadyWords} from '../../../
 import {isStoryNote} from '../../../domain/workforce/review-story';
 import {
     FACTS_PER_LOOK,
+    RETRY_AFTER_MS,
     isIdleRequest,
     isReviewNote,
     isSettled,
-    latestNotes,
     requestGone,
     reviewKey,
     reviewSource,
@@ -62,9 +68,10 @@ export interface ReviewerJobDeps {
     stories: Pick<StoryRuns, 'prepare'>;
     workforce: {
         isHired(job: JobId): boolean;
-        /** Her notes for the user now; `history` is cut short. */
+        /** Her notes for the user now. */
         openNotes(): readonly Note[];
-        history(worker: JobId): Note[];
+        /** Her newest note about a source, however long ago. */
+        latestAbout(worker: JobId, sourceKey: string): Note | null;
         note(id: string): Note | null;
         putUp(input: NoteInput): NoteResult;
         redrafted(id: string, draft: unknown, detail?: string | null): NoteResult;
@@ -89,6 +96,16 @@ interface ReviewWork {
     readonly facts: PreparationFacts;
     readonly above: number;
     readonly projectPath: string;
+    /** The look that found it; null when the user asked. */
+    readonly look: number | null;
+}
+
+/** The runs on a head that did not finish. */
+interface Tries {
+    readonly sha: string;
+    readonly count: number;
+    /** When it may be tried again. */
+    readonly next: number;
 }
 
 /** A head as she has seen it, for how long it waits and how long it has been quiet. */
@@ -117,6 +134,11 @@ export class ReviewerJob implements WorkerJob {
     private readonly preparing = new Set<string>();
     /** The ones the user asked for, until their note is up to date. */
     private readonly askedFor = new Map<string, Promise<ReviewActionResult>>();
+    /** Heads whose last run did not finish; since start, so a restart tries them anew. */
+    private readonly tries = new Map<string, Tries>();
+    private looks = 0;
+    /** The look whose run met a usage limit or a used-up budget: its other runs would too. */
+    private ranOutIn: number | null = null;
     private heldNow: readonly NotReady[] = [];
     private readonly changeListeners = new Set<() => void>();
 
@@ -190,13 +212,13 @@ export class ReviewerJob implements WorkerJob {
         if (!requests && !own) return {kind: 'unknown', reason: 'GitHub could not be asked for your pull requests'};
         const now = this.deps.clock.now();
         if (requests) this.search = {...requests, readAt: now};
+        this.looks++;
 
-        const notes = this.notes();
         const free: WorkCandidate[] = [];
         const held: NotReady[] = [];
-        const mine = own ? this.sortOwn(own, notes, held, free, now) : [];
-        const asked = requests ? await this.sortRequests(requests.requests, notes, free, now) : [];
-        const leftBoard = own ? this.missingFrom(own, notes) : [];
+        const mine = own ? this.sortOwn(own, held, free, now) : [];
+        const asked = requests ? await this.sortRequests(requests.requests, free, now) : [];
+        const leftBoard = own ? this.missingFrom(own) : [];
 
         const facts = await this.factsOf([...leftBoard, ...asked, ...mine], now);
         if (!facts) {
@@ -215,7 +237,8 @@ export class ReviewerJob implements WorkerJob {
             const read = facts.get(key);
             // Not its turn to be read: what held it last time still counts.
             if (!read && this.reasons.has(key)) held.push(this.reasons.get(key)!);
-            if (!read || read.state !== 'OPEN' || isSettled(notes.get(key), read.headSha)) continue;
+            const note = this.noteAbout(key);
+            if (!read || read.state !== 'OPEN' || isSettled(note, read.headSha)) continue;
             const seen = this.see(key, read.headSha, now);
             if (read.own) {
                 const reason = this.whyNotReady(read, seen, now);
@@ -232,15 +255,15 @@ export class ReviewerJob implements WorkerJob {
                     continue;
                 }
                 // The first time she reads it at once; after a push she waits for the next one.
-                const pushed = seen.pushed || (notes.has(key) && notes.get(key)!.source?.version !== read.headSha);
+                const pushed = seen.pushed || (note !== undefined && note.source?.version !== read.headSha);
                 if (pushed && now - lastPush(read, seen) < PUSH_QUIET_MS) continue;
             }
             const projectPath = await this.deps.projectFor(read.repository);
-            if (projectPath) ready.push({facts: read, above: this.above.get(key) ?? 0, projectPath});
+            if (projectPath) ready.push({facts: read, above: this.above.get(key) ?? 0, projectPath, look: this.looks});
         }
         if (own) this.setHeld(held);
 
-        return {kind: 'found', candidates: [...free, ...(await this.inTurn(ready, notes, now))]};
+        return {kind: 'found', candidates: [...free, ...(await this.inTurn(ready, now))]};
     }
 
     public async draft(candidate: WorkCandidate): Promise<NoteInput | null> {
@@ -248,16 +271,19 @@ export class ReviewerJob implements WorkerJob {
         if (context.kind === 'note') return this.preparing.has(candidate.source.key) ? null : context.input;
         const {work} = context;
         const {key} = candidate.source;
-        // The look is minutes old by now: the user may have asked for it meanwhile.
-        if (this.preparing.has(key) || isSettled(this.notes().get(key), work.facts.headSha)) return null;
+        if (work.look === this.ranOutIn) return null;
+        // The look can be an hour old by now: the user may have asked for it meanwhile.
+        if (this.preparing.has(key) || isSettled(this.noteAbout(key), work.facts.headSha)) return null;
         this.setPreparing(key, true);
         try {
-            const outcome = await this.run(work, {deep: false, asked: false});
+            const facts = await this.stillReady(work.facts);
+            if (!facts) return null;
+            const outcome = await this.run({...work, facts}, {deep: false, asked: false});
+            if (outcome.kind === 'note') return outcome.input;
             if (outcome.kind === 'refused') {
                 this.deps.log.info(`[workforce] reviewer did not start on ${key}: ${outcome.reason}`);
-                return null;
             }
-            return outcome.input;
+            return null;
         } finally {
             this.setPreparing(key, false);
         }
@@ -283,7 +309,6 @@ export class ReviewerJob implements WorkerJob {
     /** The user's PRs whose facts are worth reading; what the list already tells goes to `held`. */
     private sortOwn(
         own: readonly OpenPullRequest[],
-        notes: ReadonlyMap<string, Note>,
         held: NotReady[],
         free: WorkCandidate[],
         now: number,
@@ -296,8 +321,10 @@ export class ReviewerJob implements WorkerJob {
         return stackBottoms(listed).flatMap(({pr, above}) => {
             const key = reviewKey(pr.repository, pr.number);
             this.above.set(key, above);
+            // Listed, so open: it may have been reopened.
+            this.gone.delete(key);
             if (pr.headSha) this.see(key, pr.headSha, now);
-            const note = notes.get(key);
+            const note = this.noteAbout(key);
             if (pr.headSha && isSettled(note, pr.headSha)) {
                 free.push(...this.refreshed(note!, {above, checks: pr.checks}));
                 return [];
@@ -324,7 +351,6 @@ export class ReviewerJob implements WorkerJob {
     /** The review requests whose facts are worth reading; the ones that get no story for now go to `free`. */
     private async sortRequests(
         requests: readonly ReviewRequest[],
-        notes: ReadonlyMap<string, Note>,
         free: WorkCandidate[],
         now: number,
     ): Promise<PullRequestId[]> {
@@ -332,12 +358,13 @@ export class ReviewerJob implements WorkerJob {
         for (const {pr, above} of stackBottoms(requests)) {
             const key = reviewKey(pr.repository, pr.number);
             this.above.set(key, above);
-            const note = notes.get(key);
+            const note = this.noteAbout(key);
             if (isSettled(note, pr.headSha)) {
                 free.push(...this.refreshed(note!, {above}));
                 continue;
             }
-            if (pr.isDraft) continue;
+            // One in a lane still asks for the review until it merges, but its note is stale.
+            if (pr.isDraft || this.deps.landed(pr.repository, pr.number)) continue;
             this.see(key, pr.headSha, now);
             const why = !(await this.deps.projectFor(pr.repository))
                 ? 'no-project'
@@ -353,37 +380,43 @@ export class ReviewerJob implements WorkerJob {
     }
 
     /** Own PRs with a note that the list no longer has: merged or closed, once GitHub says so. */
-    private missingFrom(own: readonly OpenPullRequest[], notes: ReadonlyMap<string, Note>): PullRequestId[] {
+    private missingFrom(own: readonly OpenPullRequest[]): PullRequestId[] {
         const open = new Set(own.map((pr) => reviewKey(pr.repository, pr.number)));
-        return [...notes].flatMap(([key, note]) =>
-            note.state === 'for-you' && isStoryNote(note.draft) && note.draft.owner === 'own' && !open.has(key)
-                ? [{repository: note.draft.repository, number: note.draft.number}]
-                : [],
-        );
+        return this.deps.workforce
+            .openNotes()
+            .flatMap((note) =>
+                isReviewNote(note) &&
+                isStoryNote(note.draft) &&
+                note.draft.owner === 'own' &&
+                !open.has(note.source!.key)
+                    ? [{repository: note.draft.repository, number: note.draft.number}]
+                    : [],
+            );
     }
 
     /**
      * The runs, longest waiting first. What waited too long and will not run
      * in this look goes up without a story, unless an earlier one is there.
      */
-    private async inTurn(
-        ready: readonly ReviewWork[],
-        notes: ReadonlyMap<string, Note>,
-        now: number,
-    ): Promise<WorkCandidate[]> {
-        if (ready.length === 0) return [];
+    private async inTurn(ready: readonly ReviewWork[], now: number): Promise<WorkCandidate[]> {
+        // A look goes on while the last one's runs do.
+        const waiting = ready.filter((work) => !this.preparing.has(keyOf(work.facts)));
+        if (waiting.length === 0) return [];
         const since = (work: ReviewWork): number => this.heads.get(keyOf(work.facts))?.at ?? now;
-        const queue = [...ready].sort((a, b) => since(a) - since(b));
+        const queue = [...waiting].sort((a, b) => since(a) - since(b));
         const canDraft = await this.deps.canDraft();
-        return queue.flatMap((work, place): WorkCandidate[] => {
+        const runs = new Set(
+            canDraft ? queue.filter((work) => !this.isResting(work.facts, now)).slice(0, DRAFTS_PER_LOOK) : [],
+        );
+        return queue.flatMap((work): WorkCandidate[] => {
             const run: WorkCandidate = {
                 source: reviewSource(work.facts),
                 title: work.facts.title,
                 context: {kind: 'run', work} satisfies ReviewContext,
                 again: true,
             };
-            if (canDraft && place < DRAFTS_PER_LOOK) return [run];
-            const note = notes.get(keyOf(work.facts));
+            if (runs.has(work)) return [run];
+            const note = this.noteAbout(keyOf(work.facts));
             const why = canDraft ? null : 'out-of-share';
             const waited = now - since(work) >= REQUEST_WAIT_MS;
             if (!waited || hasStory(note) || saysNotPrepared(note, work.facts.headSha, why)) return [];
@@ -402,8 +435,8 @@ export class ReviewerJob implements WorkerJob {
         if (read.state !== 'OPEN') return {error: 'It is merged or closed.'};
         if (!read.trusted) return {error: 'External author, not prepared.'};
         const key = keyOf(read);
-        const note = this.notes().get(key);
-        if (note?.state === 'done' && note.source?.version === read.headSha) {
+        const note = this.noteAbout(key);
+        if (note?.state === 'done' && isSettled(note, read.headSha)) {
             return {error: 'That note was answered already.'};
         }
         const now = this.deps.clock.now();
@@ -412,16 +445,31 @@ export class ReviewerJob implements WorkerJob {
             if (reason) return {error: `Not ready yet: ${notReadyWords(reason)}.`};
         } else if (note?.state !== 'for-you' && !this.isRequested(key)) {
             return {error: 'Your review of it is not requested.'};
+        } else if (this.deps.landed(read.repository, read.number)) {
+            return {error: 'It is landing already.'};
         }
         const projectPath = await this.deps.projectFor(read.repository);
         if (!projectPath) return {error: `There is no local project for ${read.repository}.`};
-        return {facts: read, above: this.above.get(key) ?? 0, projectPath};
+        return {facts: read, above: this.above.get(key) ?? 0, projectPath, look: null};
+    }
+
+    /** The facts as they are now when a look's candidate may still run; null when it has to wait for the next look. */
+    private async stillReady(found: PreparationFacts): Promise<PreparationFacts | null> {
+        const read = (await this.deps.github.preparationFacts([found]).catch(() => null))?.[0];
+        if (!read || read.state !== 'OPEN' || read.headSha !== found.headSha || !read.trusted) return null;
+        const now = this.deps.clock.now();
+        const key = keyOf(read);
+        const waits = read.own
+            ? this.whyNotReady(read, this.see(key, read.headSha, now), now) === null
+            : !read.isDraft && this.isRequested(key) && !this.deps.landed(read.repository, read.number);
+        return waits ? read : null;
     }
 
     private async prepareAsked(work: ReviewWork, deep: boolean): Promise<ReviewActionResult> {
         const outcome = await this.run(work, {deep, asked: true});
-        if (outcome.kind === 'refused') return {error: outcome.reason};
-        const current = this.notes().get(keyOf(work.facts));
+        // The note stays as it is after a run that did not finish: nothing is settled.
+        if (outcome.kind !== 'note') return {error: outcome.reason};
+        const current = this.noteAbout(keyOf(work.facts));
         // A story of this head is worth more than word of a second run that failed.
         if (outcome.failed && hasStory(current) && current!.source?.version === work.facts.headSha) {
             return {error: outcome.failed};
@@ -435,9 +483,14 @@ export class ReviewerJob implements WorkerJob {
     private async run(
         work: ReviewWork,
         how: {readonly deep: boolean; readonly asked: boolean},
-    ): Promise<{kind: 'note'; input: NoteInput; failed: string | null} | {kind: 'refused'; reason: string}> {
+    ): Promise<
+        | {kind: 'note'; input: NoteInput; failed: string | null}
+        /** `later`: it did not finish, and is tried again. */
+        | {kind: 'refused' | 'later'; reason: string}
+    > {
         const {facts, above, projectPath} = work;
-        const earlier = this.notes().get(keyOf(facts));
+        const key = keyOf(facts);
+        const earlier = this.noteAbout(key);
         const note = noteOf(facts, above, null);
         const outcome = await this.deps.stories.prepare({
             note,
@@ -448,9 +501,14 @@ export class ReviewerJob implements WorkerJob {
         });
         if (outcome.kind === 'refused') return outcome;
         if (outcome.kind === 'story') {
+            this.tries.delete(key);
             return {kind: 'note', input: storyNoteInput(outcome.note, outcome.sessionId), failed: null};
         }
-        this.deps.log.warn(`[workforce] reviewer could not prepare ${keyOf(facts)}: ${outcome.reason}`);
+        this.deps.log.warn(`[workforce] reviewer could not prepare ${key}: ${outcome.reason}`);
+        if (outcome.why === 'ran-out' && work.look !== null) this.ranOutIn = work.look;
+        if (outcome.why !== 'answer' && this.triesAgain(key, facts.headSha)) {
+            return {kind: 'later', reason: outcome.reason};
+        }
         const failed: StoryNote = {...note, notPrepared: {why: 'failed', detail: outcome.reason}};
         return {kind: 'note', input: storyNoteInput(failed, outcome.sessionId), failed: outcome.reason};
     }
@@ -467,8 +525,23 @@ export class ReviewerJob implements WorkerJob {
         for (const listener of [...this.changeListeners]) listener();
     }
 
-    private notes(): Map<string, Note> {
-        return latestNotes([...this.deps.workforce.openNotes(), ...this.deps.workforce.history(WORKER)]);
+    /** Count a run that did not finish; whether the head is tried again. */
+    private triesAgain(key: string, sha: string): boolean {
+        const had = this.tries.get(key);
+        const count = had?.sha === sha ? had.count + 1 : 1;
+        const rest = RETRY_AFTER_MS[count - 1];
+        this.tries.set(key, {sha, count, next: this.deps.clock.now() + (rest ?? 0)});
+        return rest !== undefined;
+    }
+
+    private isResting(facts: PreparationFacts, now: number): boolean {
+        const tried = this.tries.get(keyOf(facts));
+        return tried?.sha === facts.headSha && now < tried.next;
+    }
+
+    /** The newest note about a PR; one for the user is always the newest, as it is brought up to date. */
+    private noteAbout(key: string): Note | undefined {
+        return this.deps.workforce.latestAbout(WORKER, key) ?? undefined;
     }
 
     private pullRequestOf(noteId: string): PullRequestId | null {

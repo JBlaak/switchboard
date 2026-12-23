@@ -79,6 +79,8 @@ export type WorkerDraftResult =
           readonly worktree?: string | null;
           /** It never ran: out of share, or the cap is reached. */
           readonly refused?: true;
+          /** The account's usage limit or its own budget ended it: another run now would end the same. */
+          readonly ranOut?: true;
       };
 
 /** The job's own limits on its runs; nothing for a job without any. */
@@ -201,6 +203,7 @@ export class WorkerRuns implements WorkerLook {
                 error: result.reason ?? 'The draft said nothing.',
                 sessionId: result.sessionId,
                 worktree: result.worktree,
+                ...(result.ranOut ? {ranOut: true} : {}),
             };
         }
         return {

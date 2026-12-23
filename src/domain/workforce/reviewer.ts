@@ -4,7 +4,8 @@
  * - **Picks up** the user's own open PRs once they are ready (`notReady`),
  *   and open PRs where their review is requested. A PR is one source,
  *   `review:owner/name#N`, at its head commit, so a push makes it due again.
- * - A **stack** is one note, for its bottom PR (`stackBottoms`).
+ * - A **stack** is one note, for its bottom PR (`stackBottoms`). A PR whose
+ *   head is a long-lived branch (develop into main) is not a step of one.
  * - **Trust** (`PreparationFacts.trusted`): only code by the user or a member
  *   of `TRUSTED_ORGANISATION` is ever read or run. Anyone else's PR gets a
  *   note that says so, and no run.
@@ -160,6 +161,14 @@ export interface StackedPullRequest extends PullRequestId {
     readonly crossRepository: boolean;
 }
 
+/**
+ * Branches work is merged into, by their usual names. A PR from one (develop
+ * into main) is not what the PRs into that branch are stacked on. Told by name,
+ * as nothing already read says how long a branch lives.
+ */
+const LONG_LIVED =
+    /^((main|master|trunk|develop|development|dev|next|staging|stage|acceptance|testing|beta|production|prod|release)|releases?[/-].+)$/i;
+
 /** The PRs that are not on top of another of these, each with how many are above it. */
 export function stackBottoms<T extends StackedPullRequest>(
     prs: readonly T[],
@@ -167,6 +176,7 @@ export function stackBottoms<T extends StackedPullRequest>(
     const on = (pr: T, below: T): boolean =>
         pr !== below &&
         !below.crossRepository &&
+        !LONG_LIVED.test(below.headRef) &&
         pr.repository.toLowerCase() === below.repository.toLowerCase() &&
         pr.baseRef === below.headRef;
     return prs
@@ -226,31 +236,19 @@ export function storyNoteInput(note: StoryNote, sessionId: string | null): NoteI
         draft: note,
         source: reviewSource(note),
         sessionId,
+        afterStale: true,
     };
-}
-
-/** The newest note about each PR; one that is for you before any that is done. */
-export function latestNotes(notes: readonly Note[]): Map<string, Note> {
-    const latest = new Map<string, Note>();
-    const rank = (note: Note): number => (note.state === 'for-you' ? 1 : 0);
-    for (const note of notes) {
-        if (!isReviewNote(note)) continue;
-        const had = latest.get(note.source!.key);
-        if (!had || rank(note) > rank(had) || (rank(note) === rank(had) && note.createdAt > had.createdAt)) {
-            latest.set(note.source!.key, note);
-        }
-    }
-    return latest;
 }
 
 /**
  * Whether nothing is left to prepare of a PR at this head: its note was
- * answered, or it has a story, or a run failed on it, or it is not hers to
- * read. A note that only waits (idle, out of share) leaves it open.
+ * answered, or it has a story, or her runs gave up on it, or it is not hers to
+ * read. A note that only waits (idle, out of share) leaves it open, and so
+ * does one that went stale: a PR that is back was never answered.
  */
 export function isSettled(note: Note | undefined, headSha: string): boolean {
     if (!note || note.source?.version !== headSha) return false;
-    if (note.state === 'done') return true;
+    if (note.state === 'done') return note.outcome !== 'stale';
     if (!isStoryNote(note.draft)) return false;
     const why = note.draft.notPrepared?.why;
     return note.draft.story !== null || why === 'failed' || why === 'external';
@@ -281,6 +279,15 @@ export function requestGone(note: Note, search: (ReviewRequests & {readonly read
     if (!search || !search.complete || search.readAt < note.createdAt) return false;
     return !search.requests.some((request) => reviewKey(request.repository, request.number) === note.source?.key);
 }
+
+// ── Trying again ──
+
+/**
+ * How long a head rests after each run on it that did not finish (a usage
+ * limit, its time limit, a process that failed). Together longer than a
+ * five-hour usage limit; the run after the last one is the last.
+ */
+export const RETRY_AFTER_MS: readonly number[] = [60 * 60_000, 6 * 60 * 60_000];
 
 // ── What is posted ──
 

@@ -90,6 +90,27 @@ test('the same source at the same version, answered already, does not go up agai
     assert.equal(placed.note, answered);
 });
 
+test('a note that went stale comes back at the same version only for a job that asks for it, a dropped one never', () => {
+    /* Given */
+    const stale = ok(wentStale(put(), MORNING + MINUTE));
+    const no = ok(dropped(put(), 'not mine', MORNING + MINUTE));
+    const at = MORNING + 2 * MINUTE;
+
+    /* When */
+    const back = placeNote([stale], input({afterStale: true}), 'n2', at);
+    const refused = placeNote([no], input({afterStale: true}), 'n2', at);
+    // Pattie, Patsy, Paz: nothing of theirs asks for it.
+    const others = (['correspondent', 'secretary', 'runner'] as const).flatMap((worker) =>
+        [stale, no].map((note) => placeNote([{...note, worker}], input({worker}), 'n2', at).kind),
+    );
+
+    /* Then */
+    assert.deepEqual([back.kind, back.note.id, back.note.state], ['new', 'n2', 'for-you']);
+    assert.equal('afterStale' in back.note, false);
+    assert.equal(refused.kind, 'unchanged');
+    assert.deepEqual(others, Array(6).fill('unchanged'));
+});
+
 test('the same source after it moved on goes up as a new note', () => {
     /* Given */
     const answered = ok(sent(put(), null, MORNING + MINUTE));

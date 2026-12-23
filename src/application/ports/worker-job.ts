@@ -41,7 +41,7 @@ export type SendResult = {readonly ok: true; readonly link: string | null} | {re
 
 export interface WorkerJob {
     readonly job: JobId;
-    /** Its look runs no model, so it goes on when the share is used up; its drafts do not. */
+    /** Its look runs no model, so it goes on when the share is used up and while its drafts run. */
     readonly freeLook?: boolean;
     look(): Promise<LookResult>;
     draft(candidate: WorkCandidate): Promise<NoteInput | null>;

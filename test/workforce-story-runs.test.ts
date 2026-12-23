@@ -217,8 +217,38 @@ test('a second unusable answer gives up as failed', async () => {
     const outcome = await prepare();
 
     /* Then */
-    assert.deepEqual(outcome, {kind: 'failed', reason: 'The answer held no readable JSON.', sessionId: 'read-1'});
+    assert.deepEqual(outcome, {
+        kind: 'failed',
+        reason: 'The answer held no readable JSON.',
+        sessionId: 'read-1',
+        why: 'answer',
+    });
     assert.equal(drafts.length, 2);
+});
+
+test('a failure says whether the answer was no use, a run did not finish, or no run can now', async () => {
+    /* Given */
+    const stopped: WorkerDraftResult = {error: 'its 30 min limit', sessionId: 'read-1'};
+    const ranOut: WorkerDraftResult = {error: 'exit 1', sessionId: 'read-1', ranOut: true};
+    const withBug = ran(story({findings: [finding('f1')]}));
+    const cases = [
+        [stopped],
+        [ranOut],
+        [ran('Nothing.'), stopped],
+        [ran('Nothing.'), ranOut],
+        [withBug, stopped],
+        [withBug, ranOut],
+        [withBug, ran('Nothing.'), ran('Nothing.')],
+    ];
+
+    /* When */
+    const outcomes = await Promise.all(cases.map((results) => setup(results).prepare()));
+
+    /* Then */
+    assert.deepEqual(
+        outcomes.map((outcome) => outcome.kind === 'failed' && outcome.why),
+        ['run', 'ran-out', 'run', 'ran-out', 'run', 'ran-out', 'answer'],
+    );
 });
 
 test('after a push the same session goes on in its worktree; without that worktree the PR is read afresh', async () => {
