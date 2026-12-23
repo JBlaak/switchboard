@@ -146,7 +146,11 @@ export class ActorMotion {
     }
 
     private animate(element: HTMLElement, frames: Frame[], duration: number): Animation[] {
-        return [element.animate(frames as Keyframe[], {duration: Math.max(1, duration), fill: 'forwards'})];
+        const animation = element.animate(frames as Keyframe[], {duration: Math.max(1, duration), fill: 'forwards'});
+        // Started now, not when the browser gets to it: left pending, a slow frame holds it still and
+        // then starts it in the past, so it lurches ahead to catch up.
+        animation.startTime = document.timeline.currentTime;
+        return [animation];
     }
 
     /** Start on the way to `node`; null when there is none. */
