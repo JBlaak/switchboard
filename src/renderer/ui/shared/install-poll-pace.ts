@@ -11,6 +11,7 @@ import {dispatch, onEvent, store} from '../../state/app-store';
 import {sameScreen} from '../../../domain/power/poll-pace';
 import {setOnBattery, setOnBreak} from '../../lib/power';
 import {onScreenOf} from '../../state/on-screen';
+import type {RendererState} from '../../state/root';
 
 export function installPollPace(): void {
     onEvent('powerChanged', ({onBattery}) => setOnBattery(onBattery));
@@ -21,8 +22,11 @@ export function installPollPace(): void {
             // Main says so on its next switch.
         });
 
-    setOnBreak(store.getState().workforce.view.break.on);
-    store.subscribe((state) => setOnBreak(state.workforce.view.break.on));
+    // A vacation stops only the hires' polls, which are main's: these are the user's own.
+    const pollsStopped = ({workforce}: RendererState): boolean =>
+        workforce.view.break.on && workforce.view.break.reason !== 'vacation';
+    setOnBreak(pollsStopped(store.getState()));
+    store.subscribe((state) => setOnBreak(pollsStopped(state)));
 
     let shown = onScreenOf(store.getState().mainArea.route);
     window.api.screenShown(shown);

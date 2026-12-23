@@ -88,6 +88,12 @@ export class WorkerLoop {
         await this.lookFor(worker);
     }
 
+    /** Back from vacation: every hired new job looks now, whatever its cadence says. */
+    public async startAgain(): Promise<void> {
+        this.lastLook.clear();
+        await this.tick();
+    }
+
     private async lookFor(worker: NewJob): Promise<void> {
         const job = this.deps.jobs.get(worker);
         if (!job) return;

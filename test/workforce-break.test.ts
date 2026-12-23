@@ -12,6 +12,7 @@ import {
     settled,
     slept,
     startByHand,
+    startVacation,
     storedLastLooks,
 } from '../src/domain/workforce/break';
 
@@ -150,4 +151,38 @@ test('stored last looks keep only times', () => {
 
     /* Then */
     assert.deepEqual(looks, [{reviewer: 5}, {}, {}]);
+});
+
+// ── Vacation ──
+
+test('a vacation has no end, and outranks battery, sleep and a break by hand', () => {
+    /* Given */
+    const model = startVacation(startByHand(powerChanged(INITIAL_BREAK, true), at(15)));
+
+    /* When */
+    const weeksLater = at(8, 0, 20) + 30 * 24 * 60 * MINUTE;
+    const state = breakState(settled(slept(model), weeksLater), weeksLater, true);
+
+    /* Then */
+    assert.deepEqual(state, {on: true, reason: 'vacation', until: null});
+});
+
+test('bringing them back ends a vacation, on battery too', () => {
+    /* Given */
+    const onMains = startVacation(INITIAL_BREAK);
+    const onBattery = startVacation(powerChanged(INITIAL_BREAK, true));
+
+    /* When */
+    const states = [onMains, onBattery].map((model) => breakState(backToWork(model), at(15), true));
+
+    /* Then */
+    assert.deepEqual(states, [NO_BREAK, NO_BREAK]);
+});
+
+test('before the office shows there is no vacation', () => {
+    /* When */
+    const state = breakState(startVacation(INITIAL_BREAK), at(10), false);
+
+    /* Then */
+    assert.deepEqual(state, NO_BREAK);
 });

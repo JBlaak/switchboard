@@ -94,7 +94,7 @@ export interface WorkforceView {
     readonly notesCount: number;
     /** Sessions a worker runs: never in the session list until taken over. */
     readonly workerSessions: readonly string[];
-    /** The break (#570): on, why (battery or by hand) and until when; never on before the office shows. */
+    /** The break (#570): on, why (battery, by hand or a vacation) and until when; never on before the office shows. */
     readonly break: BreakState;
     /** The hires' last huddles, oldest first; the ones not ended are going on now. */
     readonly huddles: readonly Huddle[];

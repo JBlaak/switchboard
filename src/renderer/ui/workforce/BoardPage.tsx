@@ -12,7 +12,8 @@
  * - **Done today**: what each worker finished (`BoardDone`).
  *
  * The break's controls sit on it: Give them a break, or during one Back to
- * work (and Keep it till morning on battery).
+ * work (and Keep it till morning on battery); and Send them on vacation, or
+ * during one Bring them back.
  *
  * Keys, while it has the focus and never in a field (`boardKeyAction`): 1 and
  * 2 the views, J/K through the list, Y yes, C change, N no, T take over, O
@@ -43,9 +44,18 @@ import {useStore} from '../use-store';
 import {CloseIcon} from '../merge-manager/CloseIcon';
 import {NoteCard} from './NoteCard';
 import {MoonIcon} from './MoonIcon';
+import {SuitcaseIcon} from './SuitcaseIcon';
 import {BoardDone, openDoneLink} from './BoardDone';
 import {BoardRow, useOpenItem} from './BoardList';
-import {backToWork, closeBoard, giveThemABreak, moveBoard, noteAnswers, openNoteSession} from './board-actions';
+import {
+    backToWork,
+    closeBoard,
+    giveThemABreak,
+    moveBoard,
+    noteAnswers,
+    openNoteSession,
+    sendOnVacation,
+} from './board-actions';
 import {pressSnooze, snoozedLabel} from './SnoozeButton';
 import {openNotes} from '../../../domain/workforce/view';
 import {isStoryNote, storyAsk, storyBrief} from '../../../domain/workforce/review-story';
@@ -296,7 +306,10 @@ function Board(): JSX.Element {
                         <h1 className="sw-title">The board</h1>
                         {view.break.on && (
                             <div className="sw-subline">
-                                <span>On a break · {breakReason(view.break)}</span>
+                                <span>
+                                    {view.break.reason === 'vacation' ? 'On vacation' : 'On a break'} ·{' '}
+                                    {breakReason(view.break)}
+                                </span>
                             </div>
                         )}
                     </div>
@@ -308,6 +321,12 @@ function Board(): JSX.Element {
                         <button type="button" className="sw-btn" onClick={giveThemABreak}>
                             <MoonIcon />
                             Give them a break
+                        </button>
+                    )}
+                    {view.break.reason !== 'vacation' && (
+                        <button type="button" className="sw-btn" onClick={sendOnVacation}>
+                            <SuitcaseIcon />
+                            Send them on vacation
                         </button>
                     )}
                 </div>
@@ -393,16 +412,17 @@ function Board(): JSX.Element {
 }
 
 function BreakCard({pause}: {pause: BreakState}): JSX.Element {
+    const vacation = pause.reason === 'vacation';
     return (
-        <section className="wb-break" aria-label="On a break">
+        <section className="wb-break" aria-label={vacation ? 'On vacation' : 'On a break'}>
             <div className="wb-break-head">
-                <MoonIcon />
-                <h2>The workforce is on a break</h2>
+                {vacation ? <SuitcaseIcon /> : <MoonIcon />}
+                <h2>The workforce is on {vacation ? 'vacation' : 'a break'}</h2>
             </div>
             <p>{breakExplanation(pause)}</p>
             <div className="wb-actions">
                 <button type="button" className="wb-break-back" onClick={backToWork}>
-                    Back to work
+                    {vacation ? 'Bring them back' : 'Back to work'}
                 </button>
                 {pause.reason === 'battery' && (
                     <button type="button" className="wb-break-keep" onClick={giveThemABreak}>

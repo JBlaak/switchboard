@@ -7,6 +7,9 @@
  *   ends a break by hand.
  * - **Give them a break** by hand lasts until 08:00 the next morning, or
  *   Back to work.
+ * - **Vacation** has no end of its own: it lasts, over restarts too, until the
+ *   user brings them back. The hires leave the office; only Pax, the Merge
+ *   manager, stays in with Patch. It outranks the other two.
  *
  * A break only exists once the office does (`officeShown`): before any new
  * job is hired, battery changes behave exactly as they always did. The model
@@ -20,7 +23,7 @@
 /** The hour, local time, a break by hand ends at. */
 export const BREAK_ENDS_AT_HOUR = 8;
 
-export type BreakReason = 'battery' | 'by-hand';
+export type BreakReason = 'battery' | 'by-hand' | 'vacation';
 
 /** The inputs a break follows, as they stand. */
 export interface BreakModel {
@@ -30,6 +33,8 @@ export interface BreakModel {
     readonly byHandUntil: number | null;
     /** Back to work on battery: lasts until plugged in or the Mac sleeps. */
     readonly backToWork: boolean;
+    /** On vacation, until they are brought back. */
+    readonly vacation: boolean;
 }
 
 /** Whether there is a break, why, and until when (null: until something changes). */
@@ -42,7 +47,12 @@ export interface BreakState {
 export const NO_BREAK: BreakState = {on: false, reason: null, until: null};
 
 /** On mains, no break by hand, no override: today's state. */
-export const INITIAL_BREAK: BreakModel = {onBattery: false, byHandUntil: null, backToWork: false};
+export const INITIAL_BREAK: BreakModel = {
+    onBattery: false,
+    byHandUntil: null,
+    backToWork: false,
+    vacation: false,
+};
 
 /** The next 08:00 local time strictly after `now`: today's before eight, tomorrow's after. */
 export function nextMorning(now: number, hour = BREAK_ENDS_AT_HOUR): number {
@@ -68,9 +78,14 @@ export function startByHand(model: BreakModel, now: number): BreakModel {
     return {...model, byHandUntil: nextMorning(now), backToWork: false};
 }
 
-/** Back to work: ends a break by hand, and on battery keeps them working until plugged in or sleep. */
+/** Send them on vacation: no end; a break by hand is over with it. */
+export function startVacation(model: BreakModel): BreakModel {
+    return {...model, byHandUntil: null, backToWork: false, vacation: true};
+}
+
+/** Back to work: ends a vacation or a break by hand, and on battery keeps them working until plugged in or sleep. */
 export function backToWork(model: BreakModel): BreakModel {
-    return {...model, byHandUntil: null, backToWork: model.onBattery};
+    return {...model, byHandUntil: null, backToWork: model.onBattery, vacation: false};
 }
 
 /** The model with a break by hand that ended by `now` forgotten. */
@@ -78,9 +93,10 @@ export function settled(model: BreakModel, now: number): BreakModel {
     return model.byHandUntil !== null && model.byHandUntil <= now ? {...model, byHandUntil: null} : model;
 }
 
-/** The break as it stands at `now`: none before the office shows. By hand outranks battery. */
+/** The break as it stands at `now`: none before the office shows. Vacation outranks by hand, which outranks battery. */
 export function breakState(model: BreakModel, now: number, officeShown: boolean): BreakState {
     if (!officeShown) return NO_BREAK;
+    if (model.vacation) return {on: true, reason: 'vacation', until: null};
     if (model.byHandUntil !== null && model.byHandUntil > now) {
         return {on: true, reason: 'by-hand', until: model.byHandUntil};
     }

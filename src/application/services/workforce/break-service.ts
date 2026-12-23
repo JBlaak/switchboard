@@ -8,12 +8,17 @@
  *
  * - `onChanged` with every new state: the poll pacer, the scheduler's guard
  *   and the `workforce` view follow it;
- * - `onBreakEnded` once a break ends: the scheduler catches up a missed time
+ * - `onVacationEnded` once they come back from vacation: every hire starts
+ *   its work again at once, whatever its cadence says;
+ * - `onBreakEnded` once a break ends, a vacation included: the scheduler catches up a missed time
  *   once, the paced polls catch up when overdue, and the workers' runners
  *   (#569) decide on one catch-up look with `needsCatchUp`.
  *
  * Nothing here acts before the office shows (`officeShown`): with no new job
  * hired `breakNow()` is always false, and battery changes behave as today.
+ *
+ * A vacation is kept in settings (`workforce.vacation`), so they are still
+ * away after a restart; it goes when the last new job is let go.
  *
  * Runners ask `breakNow()` before starting a look, a draft or a run, and
  * record each look with `lookedAt`. The last looks are kept in settings
@@ -31,6 +36,7 @@ import {
     settled,
     slept,
     startByHand,
+    startVacation,
     storedLastLooks,
 } from '../../../domain/workforce/break';
 import type {BreakModel, BreakState} from '../../../domain/workforce/break';
@@ -42,6 +48,9 @@ import type {SettingsService} from '../settings-service';
 /** The settings key the workers' last looks are kept under: `{[worker]: epoch ms}`. */
 export const WORKFORCE_LAST_LOOKS_KEY = 'workforce.lastLooks';
 
+/** The settings key a vacation is kept under: `true` while they are away. */
+export const WORKFORCE_VACATION_KEY = 'workforce.vacation';
+
 export interface BreakServiceDeps {
     /** Whether the office shows: any new job hired. Read on every change. */
     officeShown: () => boolean;
@@ -52,13 +61,17 @@ export interface BreakServiceDeps {
 }
 
 export class BreakService {
-    private model: BreakModel = INITIAL_BREAK;
+    private model: BreakModel;
     private current: BreakState = NO_BREAK;
     private timer: TimerHandle | null = null;
     private readonly changed = new Set<(state: BreakState) => void>();
     private readonly ended = new Set<() => void>();
+    private readonly vacationEnded = new Set<() => void>();
 
-    constructor(private readonly deps: BreakServiceDeps) {}
+    /** `officeShown` is not asked yet: the first thing told (`officeChanged`) starts a kept vacation. */
+    constructor(private readonly deps: BreakServiceDeps) {
+        this.model = {...INITIAL_BREAK, vacation: deps.settings.get(WORKFORCE_VACATION_KEY) === true};
+    }
 
     // ── Reading ──
 
@@ -89,21 +102,29 @@ export class BreakService {
         this.update(this.model);
     }
 
-    /** Who is hired may have changed: the office appearing on battery starts a break. */
+    /** Who is hired may have changed: the office appearing on battery starts a break, one going ends a vacation. */
     public officeChanged(): void {
-        this.update(this.model);
+        const gone = this.model.vacation && !this.deps.officeShown();
+        this.update(gone ? {...this.model, vacation: false} : this.model);
     }
 
     // ── What the user says ──
 
-    /** Give them a break until 08:00. Nothing before the office shows. */
+    /** Give them a break until 08:00. Nothing before the office shows, or while they are on vacation. */
     public startBreak(): void {
-        if (!this.deps.officeShown()) return;
+        if (!this.deps.officeShown() || this.model.vacation) return;
         this.deps.log.info('[workforce] break by hand');
         this.update(startByHand(this.model, this.deps.clock.now()));
     }
 
-    /** Back to work: ends the break, and on battery keeps them working until plugged in or sleep. */
+    /** Send them on vacation until they are brought back. Nothing before the office shows. */
+    public startVacation(): void {
+        if (!this.deps.officeShown()) return;
+        this.deps.log.info('[workforce] on vacation');
+        this.update(startVacation(this.model));
+    }
+
+    /** Back to work: ends the break or the vacation, and on battery keeps them working until plugged in or sleep. */
     public backToWork(): void {
         if (!this.deps.officeShown()) return;
         this.deps.log.info('[workforce] back to work');
@@ -122,6 +143,12 @@ export class BreakService {
     public onBreakEnded(cb: () => void): () => void {
         this.ended.add(cb);
         return () => this.ended.delete(cb);
+    }
+
+    /** They came back from vacation. Answers the unsubscribe. */
+    public onVacationEnded(cb: () => void): () => void {
+        this.vacationEnded.add(cb);
+        return () => this.vacationEnded.delete(cb);
     }
 
     // ── Last looks ──
@@ -151,17 +178,22 @@ export class BreakService {
 
     private update(next: BreakModel): void {
         const now = this.deps.clock.now();
+        const wasAway = this.model.vacation;
         this.model = settled(next, now);
+        if (this.model.vacation !== wasAway) this.deps.settings.set(WORKFORCE_VACATION_KEY, this.model.vacation);
         this.arm();
         const state = breakState(this.model, now, this.deps.officeShown());
         if (sameBreak(state, this.current)) return;
         const wasOn = this.current.on;
+        const wasOnVacation = this.current.reason === 'vacation';
         this.current = state;
         this.deps.log.info(
             state.on ? `[workforce] on a break (${state.reason})` : '[workforce] break over, back to work',
         );
         for (const cb of [...this.changed]) cb(state);
-        if (wasOn && !state.on) for (const cb of [...this.ended]) cb();
+        if (!wasOn || state.on) return;
+        for (const cb of [...this.ended]) cb();
+        if (wasOnVacation) for (const cb of [...this.vacationEnded]) cb();
     }
 
     /** A timer for the end of a break by hand; none without one. */

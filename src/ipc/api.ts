@@ -367,7 +367,9 @@ export interface SwitchboardApi extends ReviewPageApi {
     workforceSnooze(noteId: string, until: string | null): Promise<NoteResult>;
     /** Give them a break until 08:00 (#570); nothing before the office shows. Answers the break. */
     workforceStartBreak(): Promise<BreakState>;
-    /** Back to work: ends a break, and on battery keeps them working until plugged in or sleep. Answers the break. */
+    /** Send the hires on vacation until brought back; nothing before the office shows. Answers the break. */
+    workforceStartVacation(): Promise<BreakState>;
+    /** Back to work: ends a break or a vacation, and on battery keeps them working until plugged in or sleep. Answers the break. */
     workforceBackToWork(): Promise<BreakState>;
     /** Keep: the note's memory change is written into the worker's file (#571). */
     workforceMemoryKeep(noteId: string): Promise<NoteResult>;

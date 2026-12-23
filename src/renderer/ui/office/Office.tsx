@@ -19,8 +19,13 @@
  * has walked back, and draws the break view instead: lights down, everyone
  * asleep at their desk but the Merge manager, an "On a break" sign on the board. Reduced motion keeps the walks
  * as fades and drops the loops.
+ *
+ * On vacation everyone but the Merge manager walks out of the door, and
+ * `onEveryoneOut` is told; from then on the host gives a model without them
+ * (`officeWhileAway`) and shows them on their island (`Adventures`), with
+ * `view` zoomed in on Pax and Patch. Back again, they walk in at the door.
  */
-import {useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState} from 'react';
+import {useCallback, useEffect, useMemo, useRef, useState} from 'react';
 import officeArt from './art/office.jpg';
 import r1Art from './art/r1.png';
 import r2Art from './art/r2.png';
@@ -30,14 +35,24 @@ import plantSofaArt from './art/plant_sofa.png';
 import plantCabArt from './art/plant_cab.png';
 import {HUDDLE_SPOTS, SCENE_HEIGHT, SCENE_WIDTH, SLICES, SOFA_SEATS, huddleNode} from '../../../domain/office/scene';
 import {admitWalks, assignDesks, earnedWalks, newcomers, thirstiest} from '../../../domain/office/model';
+import {
+    ARRIVE_EVERY_MS,
+    PATCH_SEAT,
+    WHOLE_SCENE,
+    isOnVacation,
+    isTraveller,
+    returned,
+} from '../../../domain/office/vacation';
 import {FEET, PatchFigure, figureHeight} from './PatchFigure';
 import {Actor, FIGURE_SIZE} from './Actor';
 import {useHuddlePlay} from './use-huddle-play';
 import {OfficeTag} from './OfficeTag';
+import {useFit} from './use-fit';
 import {Ambient} from './Ambient';
 import {BreakLights, BreakSign, breakTagLine} from './BreakLights';
-import type {JSX, RefObject} from 'react';
+import type {JSX} from 'react';
 import type {OfficeModel, OfficeWorker, WalkKind, WalkRequest} from '../../../domain/office/model';
+import type {Rect} from '../../../domain/office/vacation';
 import type {Doing, Errand} from './Actor';
 import type {TagTone} from './OfficeTag';
 
@@ -55,6 +70,9 @@ const THIRST_CHECK_MS = 15_000;
 
 const SOFA_SIZE = 76;
 
+/** On vacation: out, whatever they were at. */
+const TO_THE_DOOR: Errand = {kind: 'door', node: 'door'};
+
 export interface OfficeProps {
     model: OfficeModel;
     /** The window is unseen: hold everything. */
@@ -62,6 +80,10 @@ export interface OfficeProps {
     reducedMotion: boolean;
     /** How long a worker sits idle before it goes for water (shorter in the preview). */
     waterAfterMs?: number;
+    /** The part of the room to show; all of it when absent. */
+    view?: Rect;
+    /** On vacation: the last one is out of the door. */
+    onEveryoneOut?(): void;
     onOpenDesk(workerId: string): void;
     onOpenBoard(): void;
     onOpenSession(sessionId: string): void;
@@ -76,37 +98,23 @@ function toneOf(worker: OfficeWorker): TagTone {
     return worker.state === 'busy' ? 'working' : worker.state === 'note' ? 'note' : 'idle';
 }
 
-/** Fit the scene in its box, centred: answers the scale. */
-function useFit(box: RefObject<HTMLDivElement | null>): number {
-    const [scale, setScale] = useState(1);
-    useLayoutEffect(() => {
-        const element = box.current;
-        if (!element) return;
-        const fit = (): void => {
-            const {width, height} = element.getBoundingClientRect();
-            if (width > 0 && height > 0) setScale(Math.min(width / SCENE_WIDTH, height / SCENE_HEIGHT));
-        };
-        fit();
-        const observer = new ResizeObserver(fit);
-        observer.observe(element);
-        return () => observer.disconnect();
-    }, [box]);
-    return scale;
-}
-
 export function Office({
     model,
     still,
     reducedMotion,
     waterAfterMs,
+    view = WHOLE_SCENE,
+    onEveryoneOut,
     onOpenDesk,
     onOpenBoard,
     onOpenSession,
 }: OfficeProps): JSX.Element {
     const box = useRef<HTMLDivElement>(null);
-    const scale = useFit(box);
-    const onBreak = model.break.on;
-    const hold = still || onBreak;
+    const scale = useFit(box, view.w, view.h);
+    const onVacation = isOnVacation(model);
+    /** Asleep at their desks, the lights down; a vacation leaves the office as it is. */
+    const onBreak = model.break.on && !onVacation;
+    const hold = still || model.break.on;
     const {seated} = useMemo(() => assignDesks(model.workers), [model.workers]);
 
     // ── Walks ──
@@ -117,14 +125,15 @@ export function Office({
     const previous = useRef<OfficeModel | null>(null);
     const idleSince = useRef(new Map<string, number>());
     /** Who was not there at the last look: they come in from the door. */
-    const entering = new Set(still ? [] : newcomers(previous.current, model));
+    const entering = still ? [] : newcomers(previous.current, model);
+    const comingBack = returned(previous.current, model);
 
     /** Who was called to the huddle at the last render, so standing at the board is not taken for it. */
     const huddling = useRef<ReadonlySet<string>>(new Set());
     const inOffice = new Set(seated.map((s) => s.worker.id));
     const huddle = useHuddlePlay(model.huddles, {
         still,
-        onBreak,
+        onBreak: model.break.on,
         isThere: (id) => !inOffice.has(id) || (huddling.current.has(id) && doing.get(id) === 'there'),
     });
     const members = huddle.members.filter((id) => inOffice.has(id));
@@ -162,13 +171,19 @@ export function Office({
         );
     }, [called]);
 
-    // A break sends everyone back to their desk and forgets the queue.
+    // A break sends everyone back to their desk, a vacation out of the door; both forget the queue.
     useEffect(() => {
-        if (!onBreak) return;
+        if (!model.break.on) return;
         setQueue([]);
         setWalking(new Map());
         setUnstuck(new Set());
-    }, [onBreak]);
+    }, [model.break.on]);
+
+    const everyoneOut =
+        onVacation && seated.every(({worker, job}) => !isTraveller(job) || doing.get(worker.id) === 'out');
+    useEffect(() => {
+        if (everyoneOut) onEveryoneOut?.();
+    }, [everyoneOut, onEveryoneOut]);
 
     // Start what may start: at most two walking, one walk each.
     useEffect(() => {
@@ -216,6 +231,7 @@ export function Office({
     };
 
     const errandOf = (workerId: string): Errand | null => {
+        if (onVacation) return seated.some((s) => s.worker.id === workerId && isTraveller(s.job)) ? TO_THE_DOOR : null;
         const spot = members.indexOf(workerId);
         if (spot >= 0) return {kind: 'huddle', node: huddleNode(spot), facing: HUDDLE_SPOTS[spot]!.facing};
         const kind = walking.get(workerId);
@@ -225,6 +241,7 @@ export function Office({
     const tagOf = (worker: OfficeWorker): {line: string; tone: TagTone} => {
         const kind = errandOf(worker.id)?.kind;
         if (kind === 'huddle') return {line: '', tone: 'idle'};
+        if (kind === 'door') return {line: 'Off on vacation', tone: 'idle'};
         if (kind)
             return {
                 line: kind === 'board' ? 'Note for you' : 'Getting water',
@@ -242,12 +259,17 @@ export function Office({
     return (
         <div
             ref={box}
-            className={`office${hold ? ' is-still' : ''}${onBreak ? ' is-break' : ''}`}
+            className={`office${still || onBreak ? ' is-still' : ''}${onBreak ? ' is-break' : ''}`}
             data-testid="office"
-            data-break={onBreak ? 'on' : 'off'}>
+            data-break={onBreak ? 'on' : 'off'}
+            data-vacation={onVacation ? 'on' : 'off'}>
             <div
                 className="office-stage"
-                style={{width: SCENE_WIDTH, height: SCENE_HEIGHT, transform: `translate(-50%, -50%) scale(${scale})`}}>
+                style={{
+                    width: SCENE_WIDTH,
+                    height: SCENE_HEIGHT,
+                    transform: `translate(-50%, -50%) scale(${scale}) translate(${SCENE_WIDTH / 2 - view.x - view.w / 2}px, ${SCENE_HEIGHT / 2 - view.y - view.h / 2}px)`,
+                }}>
                 <img
                     className="office-painting"
                     src={officeArt}
@@ -300,7 +322,14 @@ export function Office({
                             key={worker.id}
                             worker={worker}
                             job={job}
-                            entering={entering.has(worker.id)}
+                            entering={
+                                entering.includes(worker.id)
+                                    ? {
+                                          line: comingBack ? 'Back from vacation' : 'Just hired',
+                                          afterMs: entering.indexOf(worker.id) * ARRIVE_EVERY_MS,
+                                      }
+                                    : null
+                            }
                             errand={onBreak ? null : errandOf(worker.id)}
                             paused={still}
                             reducedMotion={reducedMotion}
@@ -318,7 +347,7 @@ export function Office({
                                           style: {animationDelay: `-${(i * 0.7).toFixed(1)}s`},
                                       }
                             }
-                            tag={onBreak && job !== 'merge' ? null : tagOf(worker)}
+                            tag={(onBreak && job !== 'merge') || doing.get(worker.id) === 'out' ? null : tagOf(worker)}
                             speech={!onBreak && huddle.speech?.workerId === worker.id ? huddle.speech.text : null}
                             onDoing={(what) => nowDoing(worker.id, what)}
                             onStuck={() => stuck(worker.id)}
@@ -327,6 +356,31 @@ export function Office({
                         />
                     );
                 })}
+
+                {onVacation && (
+                    <span
+                        className="office-patch-in"
+                        data-testid="office-patch-in"
+                        style={{
+                            left: PATCH_SEAT.x - FIGURE_SIZE / 2,
+                            top: PATCH_SEAT.y - height * FEET,
+                            zIndex: PATCH_SEAT.y,
+                        }}>
+                        <span className="office-pose office-breathe">
+                            <PatchFigure kind="patch" size={FIGURE_SIZE} />
+                        </span>
+                    </span>
+                )}
+                {onVacation && (
+                    <span className="office-tag-anchor" style={{left: PATCH_SEAT.x, top: PATCH_SEAT.y}}>
+                        <OfficeTag
+                            name="Patch"
+                            line="Minding the office"
+                            tone="idle"
+                            style={{top: -(height * 0.58 + 40)}}
+                        />
+                    </span>
+                )}
 
                 {model.sofa.map((session, i) => {
                     const seat = SOFA_SEATS[i]!;

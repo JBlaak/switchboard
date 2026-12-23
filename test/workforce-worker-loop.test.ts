@@ -321,3 +321,23 @@ test('Pattie, Patsy and Paz do not draft again what went stale or was dropped at
         assert.deepEqual(found.drafted, []);
     }
 });
+
+test('back from vacation every hire looks at once, whatever its cadence says', async () => {
+    /* Given */
+    const looks: string[] = [];
+    const job = (id: 'reviewer' | 'runner') =>
+        fakeJob(id, () => {
+            looks.push(id);
+            return {kind: 'found', candidates: []};
+        }).adapter;
+    const now = {t: 0};
+    const {worker} = loop({hired: ['merge', 'reviewer', 'runner'], jobs: [job('reviewer'), job('runner')], now});
+    await worker.tick();
+    now.t = 1_000;
+
+    /* When */
+    await worker.startAgain();
+
+    /* Then */
+    assert.deepEqual(looks, ['reviewer', 'runner', 'reviewer', 'runner']);
+});

@@ -62,21 +62,29 @@ const CUP_FRAMES: Frame[] = [
     {offset: 1, opacity: 1},
 ];
 
-export type Doing = 'desk' | 'walking' | 'there';
+/** `out`: gone through the door. */
+export type Doing = 'desk' | 'walking' | 'there' | 'out';
 
 export interface Errand {
-    kind: 'board' | 'water' | 'huddle';
+    kind: 'board' | 'water' | 'huddle' | 'door';
     /** The node in the walk graph to be at. */
     node: string;
     /** Which way to face there; the way it came when absent. */
     facing?: Facing;
 }
 
+export interface Entering {
+    /** Its tag until it sits. */
+    line: string;
+    /** How long it waits outside, so several do not come in as one. */
+    afterMs: number;
+}
+
 export interface ActorProps {
     worker: OfficeWorker;
     job: OfficeJob;
-    /** Just hired: it comes in from the door. Read once, when it first shows. */
-    entering: boolean;
+    /** It comes in from the door: just hired, or back from vacation. Read once, when it first shows. */
+    entering: Entering | null;
     errand: Errand | null;
     paused: boolean;
     reducedMotion: boolean;
@@ -119,11 +127,13 @@ export function Actor({
     const prop = useRef<HTMLSpanElement>(null);
     const motion = useRef<ActorMotion | null>(null);
     const [doing, setDoing] = useState<Doing>(entering ? 'walking' : 'desk');
-    const [arriving, setArriving] = useState(entering);
+    const [arriving, setArriving] = useState(entering !== null);
     const callbacks = useRef({onDoing, onStuck, onDone});
     callbacks.current = {onDoing, onStuck, onDone};
     const desk = deskNode(job);
     const start = useRef({node: entering && !reducedMotion ? 'door' : desk, entering, reducedMotion});
+    /** Still to wait before it comes in; none once it set off. */
+    const waitMs = useRef(entering && !reducedMotion ? entering.afterMs : 0);
 
     // Placed before the first paint, so it is never seen anywhere it is not.
     useLayoutEffect(() => {
@@ -140,7 +150,7 @@ export function Actor({
             reduced,
         );
         motion.current = actor;
-        if (fadeIn) actor.appear();
+        if (fadeIn) actor.appear(reduced ? 0 : fadeIn.afterMs);
         return () => {
             actor.dispose();
             motion.current = null;
@@ -163,9 +173,17 @@ export function Actor({
         const run = async (): Promise<void> => {
             if (!actor.isAt(node)) tell('walking');
             const plan = actor.begin();
+            if (waitMs.current > 0) {
+                await new Promise((resolve) => setTimeout(resolve, waitMs.current));
+                waitMs.current = 0;
+            }
             if (!(await plan.go(node))) return;
             if (!kind) {
                 tell('desk');
+                return;
+            }
+            if (kind === 'door') {
+                tell('out');
                 return;
             }
             if (facing) plan.face(facing);
@@ -187,7 +205,7 @@ export function Actor({
     }, [kind, node, facing, reducedMotion]);
 
     const height = figureHeight(FIGURE_SIZE);
-    const line = arriving && !kind ? 'Just hired' : tag?.line;
+    const line = arriving && !kind ? start.current.entering?.line : tag?.line;
     return (
         <>
             <div

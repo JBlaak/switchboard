@@ -159,6 +159,7 @@ const api: SwitchboardApi = {
     workforceDismiss: (noteId) => ipcRenderer.invoke(INVOKE.workforceDismiss, noteId),
     workforceSnooze: (noteId, until) => ipcRenderer.invoke(INVOKE.workforceSnooze, noteId, until),
     workforceStartBreak: () => ipcRenderer.invoke(INVOKE.workforceStartBreak),
+    workforceStartVacation: () => ipcRenderer.invoke(INVOKE.workforceStartVacation),
     workforceBackToWork: () => ipcRenderer.invoke(INVOKE.workforceBackToWork),
     workforceMemoryKeep: (noteId) => ipcRenderer.invoke(INVOKE.workforceMemoryKeep, noteId),
     workforceMemoryEdit: (noteId, diff) => ipcRenderer.invoke(INVOKE.workforceMemoryEdit, noteId, diff),
