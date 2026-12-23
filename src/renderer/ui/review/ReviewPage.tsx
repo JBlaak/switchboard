@@ -50,6 +50,7 @@ import {CodePanel} from './CodePanel';
 import {NOT_ASKING, ReviewBar} from './ReviewBar';
 import {Section, StoryAnswers} from './StoryAnswers';
 import {StoryItem} from './StoryItem';
+import {openNotes} from '../../../domain/workforce/view';
 import type {JSX, ReactNode} from 'react';
 import type {ReviewFile} from '../../../domain/workforce/review-page';
 import type {LineRange} from '../../../domain/workforce/review-code';
@@ -86,7 +87,7 @@ function Review({noteId}: {noteId: string}): JSX.Element {
         setPicked(next?.anchor ?? null);
     }, []);
 
-    const waiting = forYou.find((entry) => entry.id === noteId);
+    const waiting = useStore((state) => openNotes(state.workforce.view).find((entry) => entry.id === noteId));
     const live = waiting && isStoryNote(waiting.draft) ? waiting.draft : null;
     const note = live ?? read?.note ?? null;
     // An answer about an older head, or from before the story, is not about this one.

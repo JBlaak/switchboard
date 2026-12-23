@@ -28,6 +28,7 @@ import {
 import {isStoryNote, type Anchor, type StoryNote} from '../../../domain/workforce/review-story';
 import {launchRocket} from '../../lib/motion/rocket';
 import {reviewApi} from './review-api';
+import {openNotes} from '../../../domain/workforce/view';
 import type {Raise, ReviewActionResult, ReviewPageView, ReviewState} from '../../../domain/workforce/review-page';
 
 export function openReview(noteId: string): void {
@@ -222,7 +223,7 @@ export async function sendAct(id: string, from: Element | null): Promise<void> {
 
 /** Whether the note is about another head than the one the user looked at. */
 function movedOn(act: StartedAct): boolean {
-    const draft = getState().workforce.view.forYou.find((note) => note.id === act.noteId)?.draft;
+    const draft = openNotes(getState().workforce.view).find((note) => note.id === act.noteId)?.draft;
     return isStoryNote(draft) && draft.headSha !== act.headSha;
 }
 

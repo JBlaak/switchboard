@@ -238,3 +238,14 @@ test('after an answer the next note opens, or the one before at the end', () => 
     /* Then */
     assert.deepEqual([kept, next, last, none, first], ['a', 'c', 'b', null, 'a']);
 });
+
+test('S snoozes a note of any kind, but not a memory change', () => {
+    /* Given */
+    const tidy = note({source: {key: 'memory:reviewer/general.md', version: null}});
+
+    /* When */
+    const actions = [note(), note({kind: 'needs-you'}), tidy].map((entry) => boardKeyAction('s', entry)?.kind ?? null);
+
+    /* Then */
+    assert.deepEqual(actions, ['snooze', 'snooze', null]);
+});

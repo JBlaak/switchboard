@@ -28,6 +28,9 @@ export function registerWorkforceHandlers(ipc: IpcRegistrar, app: Container): vo
     );
     ipc.handle(INVOKE.workforceTakeOver, (noteId: unknown) => app.workforce.takeOver(asText(noteId, 'note')));
     ipc.handle(INVOKE.workforceDismiss, (noteId: unknown) => app.workforce.dismiss(asText(noteId, 'note')));
+    ipc.handle(INVOKE.workforceSnooze, (noteId: unknown, until: unknown) =>
+        app.workforce.snooze(asText(noteId, 'note'), asWakeTime(until)),
+    );
     ipc.handle(INVOKE.workforceStartBreak, () => {
         app.workforceBreaks.startBreak();
         return app.workforceBreaks.state();
@@ -103,6 +106,14 @@ function asTurns(value: unknown): TalkTurn[] {
         if (!t || (t.from !== 'you' && t.from !== 'worker') || typeof t.text !== 'string') return [];
         return [{from: t.from, text: t.text}];
     });
+}
+
+/** When a snoozed note wakes, as an ISO time; null wakes it now. */
+function asWakeTime(value: unknown): string | null {
+    if (value === null) return null;
+    const at = typeof value === 'string' ? Date.parse(value) : NaN;
+    if (!Number.isFinite(at)) throw new Error('a snooze is until a time, or null');
+    return new Date(at).toISOString();
 }
 
 function asText(value: unknown, what: string): string {

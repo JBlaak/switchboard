@@ -363,6 +363,8 @@ export interface SwitchboardApi extends ReviewPageApi {
     workforceTakeOver(noteId: string): Promise<NoteResult>;
     /** Dismiss a note until its source changes. */
     workforceDismiss(noteId: string): Promise<NoteResult>;
+    /** Snooze: keep the note off the board until a time (ISO), or wake it (null). */
+    workforceSnooze(noteId: string, until: string | null): Promise<NoteResult>;
     /** Give them a break until 08:00 (#570); nothing before the office shows. Answers the break. */
     workforceStartBreak(): Promise<BreakState>;
     /** Back to work: ends a break, and on battery keeps them working until plugged in or sleep. Answers the break. */

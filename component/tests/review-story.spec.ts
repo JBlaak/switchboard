@@ -66,6 +66,7 @@ test('the note asks one thing, with its brief, counts and what is held back', as
         'Land it?',
         'Open',
         'Land it',
+        'Snooze',
         'Dismiss',
     ]);
     await expect(own(page).getByRole('region', {name: 'What it does'}).getByRole('listitem')).toHaveCount(3);
@@ -74,6 +75,7 @@ test('the note asks one thing, with its brief, counts and what is held back', as
         'Go to Patricia’s desk',
         'Approve?',
         'Open',
+        'Snooze',
         'Dismiss',
     ]);
     await expect((await show(page, 2)).getByRole('button', {name: 'Prepare it'})).toBeVisible();

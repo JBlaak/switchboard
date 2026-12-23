@@ -12,6 +12,8 @@ import {
     placeNote,
     redrafted,
     sent,
+    snoozed,
+    snoozedNotes,
     startOfDay,
     takenOver,
     wentStale,
@@ -304,7 +306,7 @@ test('notes for you are the unanswered ones, newest first', () => {
     const answered = ok(dropped(put({source: {key: 'c', version: null}}, MORNING, 'answered'), 'no', MORNING));
 
     /* When */
-    const ids = notesForYou([older, answered, newer]).map((note) => note.id);
+    const ids = notesForYou([older, answered, newer], MORNING).map((note) => note.id);
 
     /* Then */
     assert.deepEqual(ids, ['newer', 'older']);
@@ -337,4 +339,53 @@ test('Done today clears at the first look after midnight', () => {
     assert.equal(before.length, 1);
     assert.equal(after.length, 0);
     assert.equal(startOfDay(lateNight), new Date(2026, 11, 20).getTime());
+});
+
+// ── Snooze ──
+
+const AFTERNOON = new Date(2026, 11, 20, 15, 0);
+
+test('a snoozed note is away until its time, then for you again in its old place', () => {
+    /* Given */
+    const note = ok(snoozed(put(), AFTERNOON.toISOString()));
+    const newer = put({source: {key: 'pr:owner/repo#13', version: 'a'}}, MORNING + MINUTE, 'n2');
+
+    /* When */
+    const before = [notesForYou([note, newer], MORNING), snoozedNotes([note, newer], MORNING)];
+    const after = [notesForYou([note, newer], AFTERNOON.getTime()), snoozedNotes([note, newer], AFTERNOON.getTime())];
+
+    /* Then */
+    const ids = (lists: Note[][]) => lists.map((list) => list.map((entry) => entry.id));
+    assert.deepEqual(ids(before), [['n2'], ['n1']]);
+    assert.deepEqual(ids(after), [['n2', 'n1'], []]);
+});
+
+test('Wake brings a snoozed note back at once', () => {
+    /* When */
+    const note = ok(snoozed(ok(snoozed(put(), AFTERNOON.toISOString())), null));
+
+    /* Then */
+    assert.deepEqual(notesForYou([note], MORNING), [note]);
+});
+
+test('a snoozed note stays snoozed when its worker brings it up to date, and answering it ends the snooze', () => {
+    /* Given */
+    const note = ok(snoozed(put(), AFTERNOON.toISOString()));
+
+    /* When */
+    const updated = placeNote([note], input({source: {key: 'pr:owner/repo#12', version: 'oid-2'}}), 'x', MORNING);
+    const ended = ok(dropped(updated.note, '', MORNING));
+
+    /* Then */
+    assert.equal(updated.kind, 'updated');
+    assert.equal(updated.note.snoozedUntil, AFTERNOON.toISOString());
+    assert.equal(ended.snoozedUntil, null);
+});
+
+test('an answered note cannot be snoozed', () => {
+    /* When */
+    const result = snoozed(ok(dismissed(put(), MORNING)), AFTERNOON.toISOString());
+
+    /* Then */
+    assert.ok('error' in result);
 });

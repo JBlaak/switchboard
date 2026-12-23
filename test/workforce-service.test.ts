@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import {WorkforceService} from '../src/application/services/workforce/workforce-service';
 import {WorkerJobRegistry} from '../src/application/services/workforce/worker-job-registry';
 import {ALL_SWITCHES_OFF, WORKFORCE_HIRED_KEY} from '../src/domain/workforce/hire';
-import {fakeRenderer, silentLog} from './support/fakes';
+import {fakeRenderer, fakeTimers, silentLog} from './support/fakes';
 import {MemoryWorkforceStore, RecordingJob, memorySettings} from './support/workforce';
 import type {LearnEvent} from '../src/application/services/workforce/workforce-service';
 import type {ManagerSwitches} from '../src/domain/workforce/hire';
@@ -31,6 +31,7 @@ function world({
         registry.register(recorder);
     }
     const renderer = fakeRenderer();
+    const timers = fakeTimers();
     const archived: string[] = [];
     const state = {switches};
     let next = 0;
@@ -42,13 +43,14 @@ function world({
         archive: (sessionId) => archived.push(sessionId),
         renderer,
         clock,
+        timers,
         ids: {newId: () => `n${++next}`},
         log: silentLog,
     });
     const learned: LearnEvent[] = [];
     service.onLearn((event) => learned.push(event));
     const pushes = () => renderer.only('workforceChanged').map(([, view]) => view as WorkforceView);
-    return {service, clock, settings, store, job: recording.get('reviewer')!, archived, learned, pushes, state};
+    return {service, clock, timers, settings, store, job: recording.get('reviewer')!, archived, learned, pushes, state};
 }
 
 function input(extra: Partial<NoteInput> = {}): NoteInput {
@@ -484,4 +486,73 @@ test('a work errand that finished is pushed with its closing note and link', () 
         push!.work!.map((work) => [work.state, work.said, work.link]),
         [['finished', 'All tests pass.', link]],
     );
+});
+
+// ── Snooze ──
+
+const AFTERNOON = new Date(2026, 11, 20, 15, 0);
+
+test('a snoozed note leaves the count and comes back by itself at its time', () => {
+    /* Given */
+    const {service, clock, timers, pushes} = world();
+    const note = ok(service.putUp(input()));
+
+    /* When */
+    service.snooze(note.id, AFTERNOON.toISOString());
+
+    /* Then */
+    assert.equal(pushes().at(-1)?.notesCount, 0);
+    assert.deepEqual(
+        pushes()
+            .at(-1)
+            ?.snoozed?.map((entry) => entry.id),
+        [note.id],
+    );
+
+    /* When: a check before its time wakes nothing */
+    const before = pushes().length;
+    timers.tick();
+
+    /* Then */
+    assert.equal(pushes().length, before);
+    assert.equal(timers.pending, 1);
+
+    /* When */
+    clock.at = AFTERNOON.getTime();
+    timers.tick();
+
+    /* Then */
+    assert.equal(pushes().at(-1)?.notesCount, 1);
+    assert.equal(pushes().at(-1)?.snoozed, undefined);
+    assert.equal(timers.pending, 0);
+});
+
+test('a snooze outlives a restart, and the timer waits for it again', () => {
+    /* Given */
+    const store = new MemoryWorkforceStore();
+    const first = world({store});
+    const note = ok(first.service.putUp(input()));
+    first.service.snooze(note.id, AFTERNOON.toISOString());
+
+    /* When */
+    const again = world({store});
+
+    /* Then */
+    assert.equal(again.service.view().notesCount, 0);
+    assert.equal(again.service.view().snoozed?.length, 1);
+    assert.equal(again.timers.pending, 1);
+});
+
+test('Wake puts a snoozed note back and stops waiting', () => {
+    /* Given */
+    const {service, timers} = world();
+    const note = ok(service.putUp(input()));
+    service.snooze(note.id, AFTERNOON.toISOString());
+
+    /* When */
+    service.snooze(note.id, null);
+
+    /* Then */
+    assert.equal(service.view().notesCount, 1);
+    assert.equal(timers.pending, 0);
 });

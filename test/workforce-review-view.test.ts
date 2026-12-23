@@ -96,7 +96,7 @@ test('on the board a story opens, lands when it is yours, prepares when it is no
                 .map(([key]) => key)
                 .join(''),
         ),
-        ['OLD', 'OD', 'OPD'],
+        ['OLSD', 'OSD', 'OPSD'],
     );
 });
 

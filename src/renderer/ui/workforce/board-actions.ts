@@ -1,7 +1,7 @@
 /**
  * What the board does (#573): open it (the office's whiteboard, the sidebar
  * Workforce line) and close it back to the office, answer a note through the
- * workforce core (Yes, Change, No because, Take over, Dismiss), answer a
+ * workforce core (Yes, Change, No because, Take over, Dismiss, Snooze), answer a
  * memory change (Keep, Edit, Only this once), open a note's session, and the
  * break (Give them a break, Back to work).
  *
@@ -44,6 +44,8 @@ export const noteAnswers = {
     no: (noteId: string, reason: string) => answered(() => window.api.workforceNo(noteId, reason)),
     takeOver: (noteId: string) => answered(() => window.api.workforceTakeOver(noteId)),
     dismiss: (noteId: string) => answered(() => window.api.workforceDismiss(noteId)),
+    snooze: (noteId: string, until: Date | null) =>
+        answered(() => window.api.workforceSnooze(noteId, until?.toISOString() ?? null)),
     keep: (noteId: string) => answered(() => window.api.workforceMemoryKeep(noteId)),
     edit: (noteId: string, diff: string) => answered(() => window.api.workforceMemoryEdit(noteId, diff)),
     once: (noteId: string) => answered(() => window.api.workforceMemoryOnce(noteId)),

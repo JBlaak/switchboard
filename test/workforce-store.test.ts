@@ -77,10 +77,10 @@ function note(id: string, extra: Partial<Note> = {}): Note {
     };
 }
 
-test("notes and workers' sessions survive closing the database", () => {
+test("notes, their snoozes and workers' sessions survive closing the database", () => {
     /* Given */
     const file = path.join(work, 'restart.db');
-    const open = note('open');
+    const open = note('open', {snoozedUntil: '2026-12-21T07:00:00.000Z'});
     const answered = note('answered', {state: 'done', outcome: 'sent', answeredAt: 500, sentLink: 'https://x'});
     withStore(
         `store.save(${JSON.stringify(open)}); store.save(${JSON.stringify(answered)}); store.tagSession('s1', 'reviewer');`,

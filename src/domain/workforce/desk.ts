@@ -14,6 +14,7 @@ import {asArchiveDraft} from './correspondent';
 import {outOfShareLabel} from './budget';
 import {JOB_CADENCE_MS} from './cadence';
 import {isNewJob, jobSpec} from './catalogue';
+import {isSnoozed} from '../session/snooze';
 import {GENERAL_FILE, keptRules} from './memory';
 import {MEMORY_SOURCE_PREFIX} from './notes';
 import {DRAFT_MODEL, LOOK_MODEL, jobConnectors} from './runs';
@@ -119,9 +120,12 @@ export function neverList(job: JobId): string[] {
 
 // ── History ──
 
-/** A history line's state: "Waiting for you", "Sent", "Archived", "Dropped". */
-export function historyState(note: Note): string {
-    if (note.state === 'for-you') return note.redrafting ? 'Redrafting' : 'Waiting for you';
+/** A history line's state: "Waiting for you", "Snoozed", "Sent", "Archived", "Dropped". */
+export function historyState(note: Note, now: number): string {
+    if (note.state === 'for-you') {
+        if (note.redrafting) return 'Redrafting';
+        return isSnoozed(note.snoozedUntil, now) ? 'Snoozed' : 'Waiting for you';
+    }
     switch (note.outcome) {
         case 'sent':
             return asArchiveDraft(note.draft) ? 'Archived' : 'Sent';

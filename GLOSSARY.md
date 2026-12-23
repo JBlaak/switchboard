@@ -105,7 +105,7 @@ The whiteboard in the office where workers put notes for the user. It has two vi
 _Avoid_: Notice board, inbox, feed
 
 **Note**:
-One item on the board: either prepared work waiting for the user's yes (a drafted review, reply or fix) or something stuck that needs the user. Answered with Yes, Change, No because… or Take over; a Needs you note with Open, Take over or Dismiss. A note whose source moved on drops itself.
+One item on the board: either prepared work waiting for the user's yes (a drafted review, reply or fix) or something stuck that needs the user. Answered with Yes, Change, No because… or Take over; a Needs you note with Open, Take over or Dismiss. Snoozed, it stays off the board until a time, with the same times as a session. A note whose source moved on drops itself.
 _Avoid_: Card, task, notification, proposal
 
 **Review story**:
@@ -133,4 +133,4 @@ _Avoid_: Adopt, claim
 
 **Break**:
 A pause of the whole workforce, on battery or by hand, in which nobody looks, drafts, runs or moves. The Merge manager keeps landing during a break.
-_Avoid_: Snooze (that is for sessions), pause
+_Avoid_: Snooze (that is for sessions and notes), pause

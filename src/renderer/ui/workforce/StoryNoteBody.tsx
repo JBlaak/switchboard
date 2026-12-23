@@ -10,11 +10,13 @@ import {canPrepare} from '../../../domain/workforce/review-view';
 import {actFor} from '../../state/review-slice';
 import {useStore} from '../use-store';
 import {Question} from '../review/ReviewBar';
+import {SnoozeButton} from './SnoozeButton';
 import type {JSX} from 'react';
 import type {Note} from '../../../domain/workforce/notes';
 import type {StoryNote} from '../../../domain/workforce/review-story';
+import type {SnoozeActions} from './SnoozeButton';
 
-export interface StoryNoteActions {
+export interface StoryNoteActions extends SnoozeActions {
     openReview(noteId: string): void;
     /** Land it; asks first (`landQuestion`) unless the user already said yes to that. */
     land(noteId: string, sure: boolean): void;
@@ -49,7 +51,7 @@ export function StoryNoteBody({
     );
 }
 
-/** Its answers: Open, Land it, Prepare it, Dismiss; or what Land it asks first. */
+/** Its answers: Open, Land it, Prepare it, Snooze, Dismiss; or what Land it asks first. */
 export function StoryNoteAnswers({
     note,
     story,
@@ -106,6 +108,7 @@ export function StoryNoteAnswers({
                             Prepare it
                         </button>
                     )}
+                    <SnoozeButton note={note} off={off} actions={actions} />
                     <button
                         type="button"
                         className="sw-btn is-ghost"

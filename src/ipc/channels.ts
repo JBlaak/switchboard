@@ -125,6 +125,7 @@ export const INVOKE = {
     workforceNo: 'workforce:no',
     workforceTakeOver: 'workforce:take-over',
     workforceDismiss: 'workforce:dismiss',
+    workforceSnooze: 'workforce:snooze',
     workforceStartBreak: 'workforce:start-break',
     workforceBackToWork: 'workforce:back-to-work',
     workforceMemoryKeep: 'workforce:memory-keep',
