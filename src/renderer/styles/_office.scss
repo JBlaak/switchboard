@@ -14,17 +14,13 @@
     position: absolute;
     inset: 0;
     overflow: hidden;
-    /* The painting's own surround, so the room sits in it edge to edge. */
-    background: #27313a;
+    /* The app's own background: the painting is transparent around the room. */
+    background: var(--sb-bg-base);
     font-family: var(--sb-font-body);
 }
 
 .office.is-still {
     --loop-state: paused;
-}
-
-.office.is-break {
-    background: #181d2c;
 }
 
 .office-stage {

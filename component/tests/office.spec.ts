@@ -110,3 +110,37 @@ test('on a break the office dims, everyone sleeps but the Merge manager, and the
     await expect(office(page).locator('.office-bubble, .office-steam, .office-mote')).toHaveCount(0);
     await expect(office(page).locator('.office-breathe, .office-busy, .office-doze')).toHaveCount(0);
 });
+
+/** The colour drawn at the painting's top left corner, outside the room, and the app's own background. */
+async function surround(page: Page): Promise<{drawn: number[]; app: number[]}> {
+    const box = (await page.locator('.office-painting').boundingBox())!;
+    const shot = await page.screenshot({clip: {x: box.x + 4, y: box.y + 4, width: 4, height: 4}});
+    return page.evaluate(async (png) => {
+        const canvas = new OffscreenCanvas(4, 4);
+        const context = canvas.getContext('2d')!;
+        const pixel = (): number[] => [...context.getImageData(1, 1, 1, 1).data];
+        const image = new Image();
+        image.src = `data:image/png;base64,${png}`;
+        await image.decode();
+        context.drawImage(image, 0, 0);
+        const drawn = pixel();
+        context.fillStyle = getComputedStyle(document.body).backgroundColor;
+        context.fillRect(0, 0, 4, 4);
+        return {drawn, app: pixel()};
+    }, shot.toString('base64'));
+}
+
+for (const colorScheme of ['light', 'dark'] as const) {
+    test(`around the room the office has the app's own background, on a break too (${colorScheme})`, async ({page}) => {
+        await page.emulateMedia({colorScheme});
+        for (const view of ['1', 'break'] as const) {
+            /* When */
+            await preview(page, view);
+            await expect(office(page)).toHaveAttribute('data-break', view === 'break' ? 'on' : 'off');
+
+            /* Then */
+            const {drawn, app} = await surround(page);
+            expect(drawn).toEqual(app);
+        }
+    });
+}
