@@ -25,6 +25,10 @@ export interface OpenPullRequest {
     /** When it was opened, epoch ms. */
     readonly createdAt: number;
     readonly headRef: string;
+    /** For the Reviewer: its head commit, the branch it merges into, and whether its head is in a fork. */
+    readonly headSha?: string;
+    readonly baseRef?: string;
+    readonly crossRepository?: boolean;
     readonly reviewDecision: 'APPROVED' | 'CHANGES_REQUESTED' | 'REVIEW_REQUIRED' | null;
     /** Whether GitHub can merge it into its base without conflicts; UNKNOWN while GitHub works it out. */
     readonly mergeable: 'MERGEABLE' | 'CONFLICTING' | 'UNKNOWN';

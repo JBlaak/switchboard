@@ -195,3 +195,44 @@ test('a candidate the user already answered at this version is not drafted again
     /* Then */
     assert.deepEqual(reviewer.drafted, ['pr:2']);
 });
+
+test('candidates that need no run all go up, first, beside the two that do', async () => {
+    /* Given */
+    const free = (key: string): WorkCandidate => ({...candidate(key), free: true});
+    const reviewer = fakeJob('reviewer', () => ({
+        kind: 'found',
+        candidates: [candidate('run:1'), candidate('run:2'), candidate('run:3'), free('a'), free('b'), free('c')],
+    }));
+    const {worker, putUp} = loop({hired: ['reviewer'], jobs: [reviewer.adapter], now: {t: 0}});
+
+    /* When */
+    await worker.tick();
+
+    /* Then */
+    assert.deepEqual(
+        putUp.map((note) => note.source?.key),
+        ['a', 'b', 'c', 'run:1', 'run:2'],
+    );
+});
+
+test('a job whose look is free looks on when its share is used up, and may bring a note up to date', async () => {
+    /* Given */
+    const known = {source: {key: 'pr:1', version: 'v1'}, worker: 'reviewer'} as Note;
+    const reviewer = fakeJob('reviewer', () => ({
+        kind: 'found',
+        candidates: [candidate('pr:1'), {...candidate('pr:1'), again: true}],
+    }));
+    const {worker, putUp} = loop({
+        hired: ['reviewer'],
+        jobs: [{...reviewer.adapter, freeLook: true}],
+        now: {t: 0},
+        canLook: false,
+        forYou: [known],
+    });
+
+    /* When */
+    await worker.tick();
+
+    /* Then */
+    assert.equal(putUp.length, 1);
+});

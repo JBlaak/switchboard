@@ -101,9 +101,17 @@ import type {CiJob, Runner, TimedRun} from '../../domain/project/ci-job-queue';
 import {ciJobPaths, toActiveRuns, toCiJobs, toRunCompleted, toRunIds, toRunners, toTimedRun} from './gh-ci-jobs';
 import type {ReviewEvent} from '../../domain/session-work/review';
 import type {GitHubReviews, ReviewToPost} from '../../application/ports/github-reviews';
-import type {ReviewRequests} from '../../domain/workforce/reviewer';
+import type {PreparationFacts, PullRequestId, ReviewRequests} from '../../domain/workforce/reviewer';
 import {REVIEW_REQUESTS_SEARCH} from '../../domain/workforce/reviewer';
-import {REVIEW_REQUESTS_QUERY, postedReviewUrl, reviewPath, reviewPayload, toReviewRequests} from './gh-reviews';
+import {
+    REVIEW_REQUESTS_QUERY,
+    postedReviewUrl,
+    preparationQuery,
+    reviewPath,
+    reviewPayload,
+    toPreparationFacts,
+    toReviewRequests,
+} from './gh-reviews';
 import {systemClock, type Clock, type Timers} from '../../application/ports/clock';
 import type {Logger} from '../../application/ports/logger';
 import {BUDGET_ALIAS, GraphqlBudget, toBudgetAnswer, withBudget} from './graphql-budget';
@@ -729,6 +737,13 @@ export class GhCli implements GitHubCli, GitHubReviews {
     public async reviewRequests(): Promise<ReviewRequests | null> {
         const data = await this.graphql('reviewRequests', REVIEW_REQUESTS_QUERY, {search: REVIEW_REQUESTS_SEARCH});
         return data ? toReviewRequests(data) : null;
+    }
+
+    public async preparationFacts(prs: readonly PullRequestId[]): Promise<PreparationFacts[] | null> {
+        const query = preparationQuery(prs);
+        if (!query) return [];
+        const data = await this.graphql('preparationFacts', query, {});
+        return data ? toPreparationFacts(data) : null;
     }
 
     /**

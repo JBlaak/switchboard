@@ -102,6 +102,10 @@ import {CalendarWorkingHours} from '../application/services/workforce/calendar-w
 import {WorkerLoop} from '../application/services/workforce/worker-loop';
 import {CorrespondentJob} from '../application/services/workforce/correspondent-job';
 import {ReviewerJob} from '../application/services/workforce/reviewer-job';
+import {StoryRuns} from '../application/services/workforce/story-runs';
+import {PullRequestAsks} from '../application/services/workforce/pull-request-asks';
+import {isSamePullRequest} from '../domain/merge-manager/archive-on-merge';
+import {landedKey} from '../domain/merge-manager/model';
 import {HeadlessRun} from '../application/services/headless-run';
 import type {WorkerLook} from '../application/ports/worker-look';
 import {jobSpec} from '../domain/workforce/catalogue';
@@ -369,6 +373,8 @@ export interface Container {
     readonly workErrands: WorkErrands;
     /** The new jobs' looks on their cadence (#575–#578); idle until a job registers its adapter. */
     readonly workerLoop: WorkerLoop;
+    /** Patricia: `prepare` for the review page, `held` for the board's "Not ready yet" line. */
+    readonly reviewer: ReviewerJob;
     /**
      * VM hosts (#276): status, install, setup checks, host settings and the setup
      * terminal. Optional only until `buildContainer` builds it.
@@ -1870,20 +1876,68 @@ export function buildContainer(): Container {
         log,
     });
     workerLoop.start();
-    // Patricia · Reviewer (#575): PRs waiting on your review, drafted in a
-    // scratch worktree of their local checkout, posted only on your yes.
-    workerJobs.register(
-        new ReviewerJob({
-            github,
+    // Patricia · Reviewer (#575): your open PRs and the ones waiting on your
+    // review, each read in a scratch worktree of its local checkout.
+    const sessionsOn = (repository: string, number: number): IssueSessionCandidate[] =>
+        sessionCandidates().filter(
+            (session) =>
+                workforce.workerOf(session.sessionId) === null &&
+                session.pullRequests.some((pr) =>
+                    isSamePullRequest(pr, {
+                        repository,
+                        number,
+                        url: `https://github.com/${repository}/pull/${number}`,
+                    }),
+                ),
+        );
+    const pullRequestAsks = new PullRequestAsks({
+        sessionsOf: (repository, number) =>
+            sessionsOn(repository, number)
+                .sort((a, b) => a.activeAt - b.activeAt)
+                .flatMap(({sessionId, folder}) => (folder && !isVmFolder(folder) ? [{sessionId, folder}] : [])),
+        transcripts,
+    });
+    const reviewer = new ReviewerJob({
+        github,
+        ownPullRequests: async () => {
+            const read = await notLanded.read();
+            return read.failed ? null : read.pullRequests;
+        },
+        stories: new StoryRuns({
             runs: workerRuns,
             memory: workerMemory,
-            workforce,
-            projectFor: checkoutOf,
-            huddles,
-            clock,
+            git: localWorkspace,
+            asks: (repository, number) => pullRequestAsks.of(repository, number),
             log,
         }),
-    );
+        workforce: {
+            isHired: (job) => workforce.isHired(job),
+            openNotes: () => workforce.view().forYou.filter((note) => note.worker === 'reviewer'),
+            history: (worker) => workforce.history(worker),
+            note: (id) => workforce.note(id),
+            putUp: (input) => workforce.putUp(input),
+            redrafted: (id, draft, detail) => workforce.redrafted(id, draft, detail),
+        },
+        projectFor: checkoutOf,
+        landed: (repository, number) => {
+            const key = landedKey(repository, number);
+            const {lanes} = mergingHost?.state() ?? mergeManager.state();
+            return lanes.some((lane) => lane.pullRequests.some((pr) => pr.key === key));
+        },
+        sessionWorking: (repository, number) => {
+            const working = new Set(
+                registry
+                    .snapshot()
+                    .filter(([, live]) => !live.exited && !live.isPlainTerminal && live.cliBusy.busy)
+                    .map(([sessionId]) => sessionId),
+            );
+            return sessionsOn(repository, number).some((session) => working.has(session.sessionId));
+        },
+        canDraft: async () => 'ok' in (await workforceBudget.canStart('reviewer', 'draft')),
+        clock,
+        log,
+    });
+    workerJobs.register(reviewer);
 
     // BlaakTasks (#248): built only while a URL is set, and again when it changes.
     // Starting from a task routes with its own Ask Patch, never cancelling the
@@ -2247,6 +2301,7 @@ export function buildContainer(): Container {
         workforceBudget,
         workErrands,
         workerLoop,
+        reviewer,
         quickAskWindow: () => quickAskWindow,
         prepareQuickAsk: () => {
             prepareQuickAsk();

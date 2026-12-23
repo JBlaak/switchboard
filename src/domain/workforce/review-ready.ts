@@ -67,6 +67,11 @@ const WORDS: Record<NotReady, string> = {
     idle: 'idle for a week',
 };
 
+/** "CI running", "conflict": why it is not ready, for one PR. */
+export function notReadyWords(reason: NotReady): string {
+    return WORDS[reason];
+}
+
 /** The board's quiet line: "Not ready yet: 2 CI running · 1 draft"; null when nothing is held. */
 export function heldLine(reasons: readonly NotReady[]): string | null {
     const counted = (Object.keys(WORDS) as NotReady[])

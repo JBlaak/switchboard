@@ -67,6 +67,12 @@ export interface JobSpec {
      * the one it needs (`WorkerLookRequest.tools`).
      */
     readonly sendTools: readonly string[];
+    /** Whose Claude settings its runs load (`--setting-sources`); absent, the CLI's default. */
+    readonly settingSources?: 'user';
+    /** Refused to every run of it, sub-agents included, whatever the user's own settings allow. */
+    readonly deniedTools?: readonly string[];
+    /** Extra tools for a deep draft (`WorkerDraftRequest.deep`); refused to every other run. */
+    readonly deepTools?: readonly string[];
     /** Whether it works per repository, so its memory has a file per project (#571). */
     readonly hasProjects: boolean;
 }
@@ -113,6 +119,26 @@ const REVIEWER_TOOLS: readonly string[] = [
     'Bash(gh pr view:*)',
     'Bash(gh pr diff:*)',
     'Bash(gh pr checks:*)',
+];
+/**
+ * What could write to GitHub or a remote, refused outright: the review skill
+ * a deep draft loads says to post, and the user's own settings may allow it.
+ */
+const REVIEWER_DENIED: readonly string[] = [
+    'Bash(gh api:*)',
+    'Bash(gh pr review:*)',
+    'Bash(gh pr comment:*)',
+    'Bash(gh pr edit:*)',
+    'Bash(gh pr merge:*)',
+    'Bash(gh pr close:*)',
+    'Bash(gh pr reopen:*)',
+    'Bash(gh pr ready:*)',
+    'Bash(gh pr create:*)',
+    'Bash(gh issue:*)',
+    'Bash(gh workflow:*)',
+    'Bash(gh run:*)',
+    'Bash(gh release:*)',
+    'Bash(git push:*)',
 ];
 /** What a run reading the user's messages and calendar may use: read only, through the connectors it finds. */
 const READ_ONLY: readonly string[] = ['Read', 'Grep', 'Glob', 'ToolSearch'];
@@ -171,6 +197,11 @@ const SPECS: Readonly<Record<JobId, JobSpec>> = {
         never: ['Never approves a pull request', 'Never merges', 'Never comments without your yes'],
         allowedTools: REVIEWER_TOOLS,
         sendTools: [],
+        // She works in a checkout of someone's PR: its .claude folder must not
+        // decide what runs, also when a session continues there.
+        settingSources: 'user',
+        deniedTools: REVIEWER_DENIED,
+        deepTools: ['Agent'],
         hasProjects: true,
     },
     correspondent: {

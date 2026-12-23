@@ -7,8 +7,10 @@
  * `DRAFTS_PER_LOOK`, and every draft that comes back is put up on the board.
  * After the look the worker's stale notes drop themselves.
  *
+ * A candidate that needs no run (`free`) goes up at once, beside those two.
+ *
  * Nothing runs on a break (the Merge manager has its own loop), while the
- * worker's share says no to a look, or for a worker already looking. A look
+ * worker's share says no to a look (unless it is a `freeLook`), or for a worker already looking. A look
  * that could not read its sources counts as a look, so a signed-out
  * connector is not asked again every minute.
  *
@@ -82,7 +84,7 @@ export class WorkerLoop {
     private async lookFor(worker: NewJob): Promise<void> {
         const job = this.deps.jobs.get(worker);
         if (!job) return;
-        if (!(await this.deps.canLook(worker))) return;
+        if (!job.freeLook && !(await this.deps.canLook(worker))) return;
         this.looking.add(worker);
         this.lastLook.set(worker, this.deps.clock.now());
         try {
@@ -95,8 +97,13 @@ export class WorkerLoop {
                 ...this.deps.workforce.view().forYou.filter((note) => note.worker === worker),
                 ...this.deps.workforce.history(worker),
             ];
-            const fresh = result.candidates.filter((candidate) => !alreadyHad(candidate.source, had));
-            for (const candidate of fresh.slice(0, DRAFTS_PER_LOOK)) {
+            const fresh = result.candidates.filter(
+                (candidate) => candidate.again || !alreadyHad(candidate.source, had),
+            );
+            // What takes no run goes up first: a run can take half an hour.
+            const free = fresh.filter((candidate) => candidate.free);
+            const runs = fresh.filter((candidate) => !candidate.free).slice(0, DRAFTS_PER_LOOK);
+            for (const candidate of [...free, ...runs]) {
                 if (this.deps.breakNow()) break;
                 const note = await job.draft(candidate);
                 if (!note) continue;

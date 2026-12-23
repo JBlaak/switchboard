@@ -104,6 +104,10 @@ interface RunFlags {
     readonly maxBudgetUsd?: number | null;
     /** A send after the user's Yes: `SEND_INSTRUCTIONS` instead of `WORKER_INSTRUCTIONS`. */
     readonly sending?: boolean;
+    /** Whose settings are loaded (`JobSpec.settingSources`); absent, the CLI's default. */
+    readonly settingSources?: 'user';
+    /** Refused, whatever the user's settings allow. */
+    readonly deniedTools?: readonly string[];
 }
 
 /** Tools as `--allowedTools` takes them: the job's, plus ToolSearch when it reads through connectors. */
@@ -118,9 +122,9 @@ function commonFlags(flags: RunFlags): string[] {
     const tools = runTools(flags.tools, flags.connectors);
     // With nothing allowed, dontAsk refuses every call; the flag is left out rather than passed empty.
     if (tools.length > 0) args.push('--allowedTools', tools.join(','));
-    if (flags.connectors.length === 0) {
-        args.push('--strict-mcp-config', '--mcp-config', flags.mcpConfigPath ?? '{"mcpServers":{}}');
-    }
+    if (flags.deniedTools?.length) args.push('--disallowedTools', flags.deniedTools.join(','));
+    if (flags.settingSources) args.push('--setting-sources', flags.settingSources);
+    if (flags.connectors.length === 0) args.push('--strict-mcp-config', '--mcp-config', '{"mcpServers":{}}');
     if (flags.maxBudgetUsd !== null && flags.maxBudgetUsd !== undefined && flags.maxBudgetUsd > 0) {
         args.push('--max-budget-usd', flags.maxBudgetUsd.toFixed(2));
     }

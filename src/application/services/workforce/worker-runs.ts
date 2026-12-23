@@ -42,9 +42,11 @@ export interface WorkerRunsDeps {
 /** A draft for one worker (`WorkerRuns.draft`). */
 export interface WorkerDraftRequest {
     readonly worker: JobId;
-    /** A new draft in a scratch worktree of this project, or a Change continuing the draft's session. */
+    /** A new draft in a scratch worktree of this project, or a turn continuing the draft's session. */
     readonly start:
         | {readonly kind: 'new'; readonly projectPath: string; readonly task: string; readonly data?: string | null}
+        /** A session of its own in the folder an earlier draft made: a second look at the same work. */
+        | {readonly kind: 'beside'; readonly cwd: string; readonly task: string; readonly data?: string | null}
         | {readonly kind: 'continue'; readonly sessionId: string; readonly cwd: string};
     readonly instruction: string;
     /** Defaults to Sonnet. */
@@ -54,6 +56,12 @@ export interface WorkerDraftRequest {
      * that knows its repository passes `WorkerMemory.promptBlock(worker, repo)`.
      */
     readonly systemPrompt?: string | null;
+    /** Give it the job's `deepTools` as well. */
+    readonly deep?: boolean;
+    /** Not stopped by the share or the cap: the user asked for it, or it finishes a step that was let through. */
+    readonly ungated?: boolean;
+    /** Minutes; `DRAFT_LIMIT_MINUTES` when absent. */
+    readonly limitMinutes?: number;
 }
 
 export type WorkerDraftResult =
@@ -65,7 +73,22 @@ export type WorkerDraftResult =
           readonly costUsd: number | null;
           readonly connectors: Record<string, ConnectorStatus>;
       }
-    | {readonly error: string; readonly sessionId?: string | null; readonly worktree?: string | null};
+    | {
+          readonly error: string;
+          readonly sessionId?: string | null;
+          readonly worktree?: string | null;
+          /** It never ran: out of share, or the cap is reached. */
+          readonly refused?: true;
+      };
+
+/** The job's own limits on its runs; nothing for a job without any. */
+function runLimits(spec: JobSpec, deep = false): {settingSources?: 'user'; deniedTools?: readonly string[]} {
+    const denied = [...(spec.deniedTools ?? []), ...(deep ? [] : (spec.deepTools ?? []))];
+    return {
+        ...(spec.settingSources ? {settingSources: spec.settingSources} : {}),
+        ...(denied.length > 0 ? {deniedTools: denied} : {}),
+    };
+}
 
 /** A look's tools: the job's own, or the narrower set asked for, of its tools and send tools only. */
 function lookTools(spec: JobSpec, asked: readonly string[] | undefined): readonly string[] {
@@ -76,6 +99,8 @@ function lookTools(spec: JobSpec, asked: readonly string[] | undefined): readonl
 export class WorkerRuns implements WorkerLook {
     /** Connectors whose reconnect note is up, by `worker:connector`: put up once until they read again. */
     private readonly reconnecting = new Set<string>();
+    /** The last turn asked of each session that is going on: two at once would write one transcript. */
+    private readonly turns = new Map<string, Promise<unknown>>();
 
     constructor(private readonly deps: WorkerRunsDeps) {}
 
@@ -110,6 +135,7 @@ export class WorkerRuns implements WorkerLook {
                 maxBudgetUsd: this.deps.budget.remainingUsd(worker),
                 cwd: this.deps.lookCwd,
                 ...(sending ? {sending: true} : {}),
+                ...runLimits(spec),
             });
         } catch (err) {
             return {error: (err as Error).message || 'The look could not run.'};
@@ -121,11 +147,29 @@ export class WorkerRuns implements WorkerLook {
         return {ok: true, text: result.text, costUsd: result.cost?.costUsd ?? null};
     }
 
-    /** A draft: a seeded session in a scratch worktree (or the draft's own again for a Change). */
-    public async draft(request: WorkerDraftRequest): Promise<WorkerDraftResult> {
+    /**
+     * A draft: a seeded session in a scratch worktree, or the draft's own
+     * again. A turn in a session that is still busy with an earlier one waits
+     * for it, and only then asks the gate.
+     */
+    public draft(request: WorkerDraftRequest): Promise<WorkerDraftResult> {
+        if (request.start.kind !== 'continue') return this.runDraft(request);
+        const {sessionId} = request.start;
+        const before = this.turns.get(sessionId) ?? Promise.resolve();
+        const run = () => this.runDraft(request);
+        const turn = before.then(run, run);
+        this.turns.set(sessionId, turn);
+        const over = (): void => {
+            if (this.turns.get(sessionId) === turn) this.turns.delete(sessionId);
+        };
+        turn.then(over, over);
+        return turn;
+    }
+
+    private async runDraft(request: WorkerDraftRequest): Promise<WorkerDraftResult> {
         const {worker} = request;
-        const refused = await this.refused(worker, 'draft');
-        if (refused) return {error: refused};
+        const refused = request.ungated ? null : await this.refused(worker, 'draft');
+        if (refused) return {error: refused, refused: true};
         const spec = jobSpec(worker);
         const projectPath = request.start.kind === 'new' ? request.start.projectPath : request.start.cwd;
         const weekBefore = (await this.deps.budget.readWeek()).percent;
@@ -137,10 +181,12 @@ export class WorkerRuns implements WorkerLook {
                 start: request.start,
                 instruction: request.instruction,
                 model: request.model ?? DRAFT_MODEL,
-                tools: spec.allowedTools,
+                tools: request.deep ? [...spec.allowedTools, ...(spec.deepTools ?? [])] : spec.allowedTools,
                 connectors: jobConnectors(worker),
                 systemPrompt: request.systemPrompt ?? this.deps.systemPrompt?.(worker, projectPath) ?? null,
-                maxBudgetUsd: this.deps.budget.remainingUsd(worker),
+                maxBudgetUsd: request.ungated ? null : this.deps.budget.remainingUsd(worker),
+                ...(request.limitMinutes === undefined ? {} : {limitMinutes: request.limitMinutes}),
+                ...runLimits(spec, request.deep),
             });
         } catch (err) {
             return {error: (err as Error).message || 'The draft could not run.'};
