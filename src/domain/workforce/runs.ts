@@ -15,7 +15,8 @@
  * 3). A job that reads through claude.ai connectors gets `ToolSearch` (their
  * tools are deferred) and never `--strict-mcp-config`, which would turn
  * them off; every other job gets `--strict-mcp-config` with no servers, so
- * nothing it does not need is loaded. Outside text only ever goes into a
+ * nothing it does not need is loaded. Only talking to the Task runner adds
+ * one: the user's task list, its read tools only (`taskListTools`). Outside text only ever goes into a
  * prompt inside a data block.
  *
  * Both modes print stream-json: its `system/init` event carries each
@@ -45,6 +46,19 @@ export const JOB_CONNECTORS: Partial<Record<JobId, readonly string[]>> = {
 /** The connectors a job reads through; empty for most. */
 export function jobConnectors(job: JobId): readonly string[] {
     return JOB_CONNECTORS[job] ?? [];
+}
+
+/** The task list's (BlaakTasks') tools that only read; its others write, and no worker gets those. */
+const TASK_LIST_READ_TOOLS: readonly string[] = ['list', 'get'];
+
+/** Whether talking to this worker gives it the user's task list to look things up in. */
+export function talksWithTaskList(job: JobId): boolean {
+    return job === 'runner';
+}
+
+/** The task list's read tools as `--allowedTools` names them, under the name the user's server has in Claude Code. */
+export function taskListTools(server: string): string[] {
+    return TASK_LIST_READ_TOOLS.map((tool) => `mcp__${server.replace(/[^A-Za-z0-9_-]/g, '_')}__${tool}`);
 }
 
 /**
@@ -84,6 +98,8 @@ export function workerPrompt(prompt: string, data?: string | null): string {
 interface RunFlags {
     readonly tools: readonly string[];
     readonly connectors: readonly string[];
+    /** A config file with the only MCP servers the run gets; none when absent. For jobs without connectors. */
+    readonly mcpConfigPath?: string | null;
     readonly systemPrompt?: string | null;
     readonly maxBudgetUsd?: number | null;
     /** A send after the user's Yes: `SEND_INSTRUCTIONS` instead of `WORKER_INSTRUCTIONS`. */
@@ -102,7 +118,9 @@ function commonFlags(flags: RunFlags): string[] {
     const tools = runTools(flags.tools, flags.connectors);
     // With nothing allowed, dontAsk refuses every call; the flag is left out rather than passed empty.
     if (tools.length > 0) args.push('--allowedTools', tools.join(','));
-    if (flags.connectors.length === 0) args.push('--strict-mcp-config', '--mcp-config', '{"mcpServers":{}}');
+    if (flags.connectors.length === 0) {
+        args.push('--strict-mcp-config', '--mcp-config', flags.mcpConfigPath ?? '{"mcpServers":{}}');
+    }
     if (flags.maxBudgetUsd !== null && flags.maxBudgetUsd !== undefined && flags.maxBudgetUsd > 0) {
         args.push('--max-budget-usd', flags.maxBudgetUsd.toFixed(2));
     }

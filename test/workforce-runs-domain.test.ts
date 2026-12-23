@@ -150,6 +150,16 @@ test('a look never prompts, gets exactly its tools and no connectors when it rea
     assert.equal(args[args.length - 1], 'Anything new?');
 });
 
+test('a run given an MCP config gets only the servers in it', () => {
+    /* When */
+    const args = lookArgs({prompt: 'p', tools: ['Read'], connectors: [], mcpConfigPath: '/tmp/tasks.json'});
+
+    /* Then */
+    assert.ok(args.includes('--strict-mcp-config'));
+    assert.equal(args.filter((arg) => arg === '--mcp-config').length, 1);
+    assert.equal(args[args.indexOf('--mcp-config') + 1], '/tmp/tasks.json');
+});
+
 test('a connector job gets ToolSearch and never --strict-mcp-config', () => {
     /* When */
     const args = lookArgs({prompt: 'p', tools: ['Read'], connectors: ['Slack'], maxBudgetUsd: 0.5});

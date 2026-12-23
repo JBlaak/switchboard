@@ -22,6 +22,8 @@ export interface WorkerLookRequest {
      * `allowedTools`, never its send tools.
      */
     readonly tools?: readonly string[];
+    /** Also give the run the user's task list, read only; left out when none is set up. */
+    readonly taskList?: boolean;
 }
 
 export type WorkerLookResult =
