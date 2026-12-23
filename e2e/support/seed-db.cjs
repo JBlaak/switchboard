@@ -12,7 +12,8 @@
  * settings blobs the settings service reads and the `session_meta` rows
  * behind pinning, archiving and renaming, the `vm_transcripts` cache a
  * VM session's row takes its title from (nothing on disk can rebuild that
- * one), and the managers' `inbox_items`, which only a poll would bring. Everything derived from local transcripts is left for the app's own
+ * one), the managers' `inbox_items`, which only a poll would bring, and the
+ * `worker_notes` on the board, which only a worker's run would. Everything derived from local transcripts is left for the app's own
  * indexer to build.
  */
 const fs = require('node:fs');
@@ -42,6 +43,11 @@ const putVmTranscript = db.prepare(`
   VALUES (@session_id, @host_key, @cwd, @mtime_ms, @transcript)
 `);
 
+const putWorkerNote = db.prepare(`
+  INSERT INTO worker_notes (id, worker, state, note, created_at, updated_at)
+  VALUES (@id, @worker, @state, @note, @created_at, @created_at)
+`);
+
 db.transaction(() => {
     for (const [key, value] of Object.entries(seed.settings || {})) {
         putSetting.run(key, JSON.stringify(value));
@@ -54,6 +60,9 @@ db.transaction(() => {
     }
     for (const row of seed.inboxItems || []) {
         putInboxItem.run(row);
+    }
+    for (const row of seed.workerNotes || []) {
+        putWorkerNote.run(row);
     }
 })();
 

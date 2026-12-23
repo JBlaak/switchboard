@@ -11,13 +11,18 @@
  *   middle of a turn is left alone, and says so.
  * - **None left** (or its folder is gone): a new session in a worktree on the
  *   PR's branch starts with the message.
+ *
+ * **Fix** (`fix`) skips all that: always a new session on the PR's branch, in
+ * the worktree the branch has or a new one. Not while another session is in
+ * the middle of a turn there: two would edit the same files.
  */
 import {isErrandBranch} from '../../../domain/merge-manager/errands';
 import {isSamePullRequest} from '../../../domain/merge-manager/archive-on-merge';
 import {isRemoteProjectPath} from '../../../domain/project/remote-target';
 import {sameRepository} from '../../../domain/project/repo-url';
-import {newSessionMessage} from '../../../domain/workforce/review-actions';
+import {fixInstruction, newSessionMessage} from '../../../domain/workforce/review-actions';
 import type {ReviewActionResult} from '../../../domain/workforce/review-page';
+import type {StoryNote} from '../../../domain/workforce/review-story';
 import type {SessionOptions} from '../../../domain/launch/session-options';
 import type {Timers} from '../../ports/clock';
 import type {GitWorktrees} from '../../ports/git-workspace';
@@ -28,7 +33,7 @@ import type {RendererGateway} from '../../ports/renderer-gateway';
 import type {SessionPrompter} from '../../ports/session-prompter';
 import type {IssueSessionCandidate} from '../issue-session-service';
 import type {OpenSessionRequest, OpenSessionResult} from '../session-launcher';
-import type {BranchWorktrees} from '../support/branch-worktrees';
+import type {BranchWorktreeRequest, BranchWorktrees} from '../support/branch-worktrees';
 
 /** How long a resumed session may take to show its prompt. */
 export const PROMPT_WAIT_MS = 60_000;
@@ -64,6 +69,12 @@ export interface PullRequestMessage {
     readonly text: string;
 }
 
+export interface PullRequestFix {
+    readonly story: Pick<StoryNote, 'repository' | 'number' | 'url' | 'headSha' | 'owner'>;
+    /** What to change, in the user's words. */
+    readonly instructions: string;
+}
+
 export class PullRequestSession {
     constructor(private readonly deps: PullRequestSessionDeps) {}
 
@@ -78,6 +89,36 @@ export class PullRequestSession {
         } catch (err) {
             return {error: (err as Error).message || 'The session could not be reached.'};
         }
+    }
+
+    /** Start a new session on the PR's branch with the user's instructions, or say why not. Never throws. */
+    public async fix({story, instructions}: PullRequestFix): Promise<ReviewActionResult> {
+        try {
+            const pr = await this.deps.github.pullRequestNow(story.repository, story.number);
+            if (!pr) return {error: 'GitHub could not be read, so there is no branch to start a session on.'};
+            if (pr.state !== 'open') return {error: `The pull request is ${pr.state}.`};
+            const at = await this.checkoutFor(pr, story.repository);
+            if ('error' in at) return at;
+            const prepared = await this.deps.worktrees.prepare({...at, existing: 'reuse'});
+            if (!prepared.ok) return {error: prepared.reason};
+            const {worktreePath} = prepared;
+            if (this.busyIn(worktreePath)) {
+                return {error: 'Another session is working in its worktree. Try again when its turn is over.'};
+            }
+            return await this.startIn(worktreePath, story, fixInstruction({...story, branch: pr.branch}, instructions));
+        } catch (err) {
+            return {error: (err as Error).message || 'The session could not be started.'};
+        }
+    }
+
+    /** Whether a session is in the middle of a turn in this folder or below it. */
+    private busyIn(folder: string): boolean {
+        const {prompter} = this.deps;
+        return this.deps.sessions().some(({sessionId, projectPath}) => {
+            if (projectPath !== folder && !projectPath.startsWith(folder + '/')) return false;
+            const running = prompter.runningId(sessionId);
+            return running !== null && prompter.isBusy(running);
+        });
     }
 
     /** The session that opened the PR, still there to talk to; null when there is none. */
@@ -164,8 +205,29 @@ export class PullRequestSession {
 
     /** No session opened it: one that worked on its branch, else a new one there. */
     private async startOn(pr: PullRequestNow, message: PullRequestMessage): Promise<ReviewActionResult> {
-        const {git, worktrees, launcher, renderer, ids, log} = this.deps;
+        const {worktrees} = this.deps;
         const {repository, number} = message;
+        const {branch} = pr;
+        const at = await this.checkoutFor(pr, repository);
+        if ('error' in at) return at;
+
+        let prepared = await worktrees.prepare(at);
+        if (!prepared.ok && prepared.existing) {
+            const {sessionId} = prepared.existing;
+            const known = this.deps.sessions().find((session) => session.sessionId === sessionId);
+            if (known && this.reachable(known)) return this.deliver(known, message.text);
+            prepared = await worktrees.prepare({root: at.root, branch, existing: 'reuse'});
+        }
+        if (!prepared.ok) return {error: prepared.reason};
+        const prompt = newSessionMessage({repository, number, branch}, message.text);
+        return this.startIn(prepared.worktreePath, message, prompt);
+    }
+
+    /** Where a worktree of the PR's branch comes from, freshly fetched; or why there can be none. */
+    private async checkoutFor(
+        pr: PullRequestNow,
+        repository: string,
+    ): Promise<Pick<Required<BranchWorktreeRequest>, 'root' | 'branch' | 'base'> | {readonly error: string}> {
         const {branch} = pr;
         if (!pr.headRepository || !sameRepository(pr.headRepository, repository)) {
             return {error: 'Its branch is in a fork, so no session can be started on it here.'};
@@ -173,30 +235,29 @@ export class PullRequestSession {
         if (!isErrandBranch(branch)) return {error: `"${branch}" is not a branch a session can start on.`};
         const root = await this.deps.checkoutOf(repository);
         if (!root) return {error: `There is no local project for ${repository}.`};
-        const fetched = await git.fetchBranch(root, branch);
+        const fetched = await this.deps.git.fetchBranch(root, branch);
         if (!fetched.ok) return {error: `${branch} could not be fetched: ${fetched.reason}`};
+        return {root, branch, base: () => Promise.resolve({base: `origin/${branch}`, warnings: []})};
+    }
 
-        const base = () => Promise.resolve({base: `origin/${branch}`, warnings: []});
-        let prepared = await worktrees.prepare({root, branch, base});
-        if (!prepared.ok && prepared.existing) {
-            const {sessionId} = prepared.existing;
-            const known = this.deps.sessions().find((session) => session.sessionId === sessionId);
-            if (known && this.reachable(known)) return this.deliver(known, message.text);
-            prepared = await worktrees.prepare({root, branch, existing: 'reuse'});
-        }
-        if (!prepared.ok) return {error: prepared.reason};
-
+    /** A new session in this worktree, starting on `initialPrompt`, with its row in the sidebar. */
+    private async startIn(
+        worktreePath: string,
+        {repository, number}: {readonly repository: string; readonly number: number},
+        initialPrompt: string,
+    ): Promise<ReviewActionResult> {
+        const {launcher, renderer, ids, log} = this.deps;
         const sessionId = ids.newId();
-        const {worktree: _worktree, ...options} = this.deps.optionsFor(prepared.worktreePath);
+        const {worktree: _worktree, ...options} = this.deps.optionsFor(worktreePath);
         const opened = await launcher.open({
             sessionId,
-            projectPath: prepared.worktreePath,
+            projectPath: worktreePath,
             isNew: true,
-            options: {...options, initialPrompt: newSessionMessage({repository, number, branch}, message.text)},
+            options: {...options, initialPrompt},
         });
         if (!opened.ok) return {error: `No session could be started: ${opened.error ?? 'it did not open'}`};
-        renderer.sessionStarted(sessionId, prepared.worktreePath);
-        log.info(`[review] ${repository}#${number}: session=${sessionId} started on ${branch}`);
+        renderer.sessionStarted(sessionId, worktreePath);
+        log.info(`[review] ${repository}#${number}: session=${sessionId} started in ${worktreePath}`);
         return {ok: true};
     }
 }

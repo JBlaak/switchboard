@@ -149,6 +149,7 @@ export const INVOKE = {
     reviewUnraise: 'review:unraise',
     reviewExplain: 'review:explain',
     reviewSendToSession: 'review:send-to-session',
+    reviewFix: 'review:fix',
     reviewLand: 'review:land',
     reviewPost: 'review:post',
     reviewPostArrived: 'review:post-arrived',

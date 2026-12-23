@@ -183,6 +183,7 @@ const api: SwitchboardApi = {
     reviewExplain: (noteId, question, anchor) => ipcRenderer.invoke(INVOKE.reviewExplain, noteId, question, anchor),
     reviewSendToSession: (noteId, headSha, extra) =>
         ipcRenderer.invoke(INVOKE.reviewSendToSession, noteId, headSha, extra),
+    reviewFix: (noteId, headSha, instructions) => ipcRenderer.invoke(INVOKE.reviewFix, noteId, headSha, instructions),
     reviewLand: (noteId, headSha) => ipcRenderer.invoke(INVOKE.reviewLand, noteId, headSha),
     reviewPost: (noteId, headSha, verdict, body) =>
         ipcRenderer.invoke(INVOKE.reviewPost, noteId, headSha, verdict, body),

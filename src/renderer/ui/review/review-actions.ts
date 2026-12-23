@@ -180,6 +180,19 @@ export async function startAct(noteId: string, note: StoryNote, act: ReviewAct):
     return null;
 }
 
+/**
+ * Fix it: a new session on the PR's branch, told what was typed. No Undo, as
+ * for any session the user starts; how it ends is told in a notice, also when
+ * the user went elsewhere meanwhile.
+ */
+export async function startFix(noteId: string, note: StoryNote, instructions: string): Promise<boolean> {
+    if (getState().review.fixing.includes(noteId)) return false;
+    dispatch({type: 'reviewFixStarted', noteId});
+    const error = await answered(() => reviewApi().reviewFix(noteId, note.headSha, instructions.trim()));
+    dispatch({type: 'reviewFixEnded', id: crypto.randomUUID(), noteId, where: prName(note), error});
+    return error === null;
+}
+
 export function undoAct(id: string): void {
     dispatch({type: 'reviewActUndone', id});
     storeWaiting();

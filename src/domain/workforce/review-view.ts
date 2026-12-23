@@ -217,6 +217,13 @@ export function actFailed(kind: ReviewAct['kind'], where: string, why: string): 
     return `${where} was ${NOT_DONE[kind]}: ${why}`;
 }
 
+/** What Fix it says once its session runs, or why there is none. */
+export function fixEnded(where: string, error: string | null): string {
+    return error === null
+        ? `A new session is fixing ${where}. It is in the sidebar.`
+        : `No session was started for ${where}: ${error}`;
+}
+
 function postLabel(verdict: ReviewVerdictChoice): string {
     if (verdict === 'APPROVE') return 'Approving';
     return verdict === 'COMMENT' ? 'Commenting on' : 'Requesting changes on';

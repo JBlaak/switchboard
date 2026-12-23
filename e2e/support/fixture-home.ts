@@ -21,6 +21,7 @@ import electronPath from 'electron';
 import {stableUuid, transcriptLines} from './transcript';
 import type {FixturePullRequest} from './transcript';
 import type {InboxItem} from '../../src/domain/inbox/model';
+import type {Note} from '../../src/domain/workforce/notes';
 
 /**
  * The moment every fixture is built around, and what the renderer's clock reads.
@@ -124,6 +125,8 @@ export interface FixtureSpec {
     projectSettings?: Record<string, Record<string, unknown>>;
     /** The managers' inbox (#413), as main finds it at launch; the suite never polls. */
     inboxItems?: readonly InboxItem[];
+    /** Notes on the board, each from a worker who is hired. */
+    workerNotes?: readonly Note[];
 }
 
 /** What a built fixture tells the rest of the harness. */
@@ -313,6 +316,8 @@ interface SeedFile {
     vmTranscripts: {session_id: string; host_key: string; cwd: string; mtime_ms: number; transcript: string}[];
     /** Rows of the `inbox_items` table. */
     inboxItems: {key: string; manager: string; item: string; updated_at: number}[];
+    /** Rows of the `worker_notes` table. */
+    workerNotes: {id: string; worker: string; state: string; note: string; created_at: number}[];
 }
 
 function seedDatabase(
@@ -330,6 +335,13 @@ function seedDatabase(
             manager: item.manager,
             item: JSON.stringify(item),
             updated_at: item.createdAt,
+        })),
+        workerNotes: (spec.workerNotes ?? []).map((note) => ({
+            id: note.id,
+            worker: note.worker,
+            state: note.state,
+            note: JSON.stringify(note),
+            created_at: note.createdAt,
         })),
     };
 
@@ -353,6 +365,7 @@ function seedDatabase(
         ...(remoteProjects.length ? {remoteProjects} : {}),
         ...spec.settings,
     };
+    if (spec.workerNotes) seed.settings['workforce.hired'] = spec.workerNotes.map((note) => note.worker);
     for (const [relative, settings] of Object.entries(spec.projectSettings ?? {})) {
         seed.settings['project:' + projectPath(relative)] = settings;
     }

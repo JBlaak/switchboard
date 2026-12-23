@@ -75,9 +75,11 @@ export interface ReviewPageApi {
     reviewUnraise(noteId: string, raiseId: string): Promise<ReviewActionResult>;
     /** A private question to Patricia; nothing reaches GitHub. */
     reviewExplain(noteId: string, question: string, anchor: Anchor | null): Promise<{answer: string} | {error: string}>;
-    // Send, Land and Post each say which head the user read, and are refused when the note is about another.
+    // Send, Fix, Land and Post each say which head the user read, and are refused when the note is about another.
     /** Own PR: every raise and `extra` as one message to the session that wrote it. */
     reviewSendToSession(noteId: string, headSha: string, extra: string): Promise<ReviewActionResult>;
+    /** Any PR: a new session on its branch, told `instructions`. It is the user's own, in the sidebar. */
+    reviewFix(noteId: string, headSha: string, instructions: string): Promise<ReviewActionResult>;
     /** Own PR: hand it to the Merge manager; refused when its head on GitHub is not the one read. */
     reviewLand(noteId: string, headSha: string): Promise<ReviewActionResult>;
     /** Colleague's PR: one review on the story's head; refused when the head moved on. */

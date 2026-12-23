@@ -53,7 +53,7 @@ import type {Logger} from '../../ports/logger';
 import type {ReviewScreenshots} from '../../ports/review-screenshots';
 import type {ReviewKey, ReviewStore} from '../../ports/review-store';
 import type {LandResult} from '../merge-manager-service';
-import type {PullRequestMessage} from './pull-request-session';
+import type {PullRequestFix, PullRequestMessage} from './pull-request-session';
 import type {WorkerDraftRequest, WorkerDraftResult} from './worker-runs';
 
 const WORKER: JobId = 'reviewer';
@@ -73,8 +73,11 @@ export interface ReviewPageServiceDeps {
     store: ReviewStore;
     github: GitHubUserReviews & Pick<GitHubCli, 'closingIssues'>;
     workforce: {note(id: string): Note | null; handled(id: string, link: string | null): NoteResult};
-    /** The session that wrote the PR (`PullRequestSession`). */
-    session: {send(message: PullRequestMessage): Promise<ReviewActionResult>};
+    /** The session that wrote the PR, or a new one on its branch (`PullRequestSession`). */
+    session: {
+        send(message: PullRequestMessage): Promise<ReviewActionResult>;
+        fix(request: PullRequestFix): Promise<ReviewActionResult>;
+    };
     /** The Merge manager, wherever merging runs. */
     merging: {land(repository: string, number: number, options: LandOptions): Promise<LandResult>};
     runs: {draft(request: WorkerDraftRequest): Promise<WorkerDraftResult>};
@@ -101,7 +104,7 @@ interface StoryOf {
 type Failed = {readonly error: string};
 
 export class ReviewPageService implements ReviewPageApi {
-    /** PRs with a Land, Send or Post on its way. */
+    /** PRs with a Land, Send, Fix or Post on its way. */
     private readonly acting = new Set<string>();
     /** Sessions answering a question. */
     private readonly explaining = new Set<string>();
@@ -250,6 +253,17 @@ export class ReviewPageService implements ReviewPageApi {
     public async reviewPrepareEnded(noteId: string): Promise<ReviewActionResult | null> {
         const found = this.storyOf(noteId);
         return 'error' in found ? found : this.deps.prepareEnded(found.story.repository, found.story.number);
+    }
+
+    // ── Fix, on any PR ──
+
+    /** The note stays: the commits the session pushes bring a new story. */
+    public reviewFix(noteId: string, headSha: string, instructions: string): Promise<ReviewActionResult> {
+        return this.act(noteId, headSha, null, async ({story}) =>
+            instructions.trim()
+                ? this.deps.session.fix({story, instructions})
+                : {error: 'Say what should change first.'},
+        );
     }
 
     // ── The user's own PR ──
@@ -412,16 +426,16 @@ export class ReviewPageService implements ReviewPageApi {
         return found.note.state === 'for-you' ? found : {error: 'That note was answered already.'};
     }
 
-    /** One Land, Send or Post at a time per PR, on the right kind of PR and on the head the user read. */
+    /** One Land, Send, Fix or Post at a time per PR, on the right kind of PR (null: either) and on the head the user read. */
     private async act(
         noteId: string,
         headSha: string,
-        owner: StoryNote['owner'],
+        owner: StoryNote['owner'] | null,
         run: (found: StoryOf) => Promise<ReviewActionResult>,
     ): Promise<ReviewActionResult> {
         const open = this.openStory(noteId);
         if ('error' in open) return open;
-        if (open.story.owner !== owner) {
+        if (owner !== null && open.story.owner !== owner) {
             return {
                 error:
                     owner === 'own'

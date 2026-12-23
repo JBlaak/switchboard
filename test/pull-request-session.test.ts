@@ -6,7 +6,8 @@ import type {IssueSessionCandidate} from '../src/application/services/issue-sess
 import type {OpenSessionRequest} from '../src/application/services/session-launcher';
 import type {BranchWorktreeRequest, BranchWorktreeResult} from '../src/application/services/support/branch-worktrees';
 import {fakeTimers, silentLog} from './support/fakes';
-import {FakeUserReviews} from './support/review-page';
+import {isReviewTitle} from '../src/domain/session/errand-shelf';
+import {FakeUserReviews, storyNote} from './support/review-page';
 
 const MESSAGE = {repository: 'acme/web', number: 7, url: 'https://github.com/acme/web/pull/7', text: 'Rename it.'};
 
@@ -30,6 +31,7 @@ function setup(sessions: IssueSessionCandidate[], options: {branches?: Record<st
     const prepares: BranchWorktreeRequest[] = [];
     const worktree: {first: BranchWorktreeResult | null} = {first: null};
     const missing = new Set<string>();
+    const rows: [string, string][] = [];
     const workers = new Set<string>();
     const github = new FakeUserReviews();
     const timers = fakeTimers();
@@ -72,12 +74,12 @@ function setup(sessions: IssueSessionCandidate[], options: {branches?: Record<st
         github,
         exists: (path) => !missing.has(path),
         agentlessRemote: () => true,
-        renderer: {sessionStarted: () => {}},
+        renderer: {sessionStarted: (...row) => rows.push(row)},
         ids: {newId: () => 'new-1'},
         timers,
         log: silentLog,
     });
-    return {service, running, sent, opened, idle, prepares, worktree, missing, workers, github, timers};
+    return {service, running, sent, opened, rows, idle, prepares, worktree, missing, workers, github, timers};
 }
 
 /** Until the service waits for something the test has to do. */
@@ -204,4 +206,73 @@ test('a branch in a fork starts nothing', async () => {
     /* Then */
     assert.ok('error' in result && /fork/.test(result.error));
     assert.equal(opened.length, 0);
+});
+
+const FIX = {story: storyNote({owner: 'colleague'}), instructions: ' Rename it.\nAnd test it. '};
+
+test('a Fix starts a new session on the branch, also when the one that wrote the PR is there, and gives it a row', async () => {
+    /* Given */
+    const {service, running, sent, opened, rows, prepares} = setup([session('wrote')]);
+    running.set('wrote', 'idle');
+
+    /* When */
+    const result = await service.fix(FIX);
+
+    /* Then */
+    assert.deepEqual(result, {ok: true});
+    assert.deepEqual(sent, []);
+    assert.deepEqual([prepares[0].root, prepares[0].branch, prepares[0].existing], ['/code/web', 'dark-mode', 'reuse']);
+    assert.deepEqual(await prepares[0].base!('main'), {base: 'origin/dark-mode', warnings: []});
+    assert.deepEqual([opened[0].sessionId, opened[0].projectPath, opened[0].isNew], ['new-1', '/wt', true]);
+    assert.equal(opened[0].options?.worktree, undefined);
+    assert.deepEqual(rows, [['new-1', '/wt']]);
+});
+
+test("a Fix session starts on the PR and the user's words, under a title the sidebar does not take for a review", async () => {
+    /* Given */
+    const {service, opened} = setup([]);
+
+    /* When */
+    await service.fix(FIX);
+
+    /* Then */
+    const prompt = String(opened[0].options?.initialPrompt);
+    assert.match(prompt, /^Fix pull request #7 of acme\/web\n/);
+    assert.match(prompt, /a colleague's pull request: https:\/\/github\.com\/acme\/web\/pull\/7/);
+    assert.match(prompt, /\n\nRename it\.\nAnd test it\.\n\n/);
+    assert.match(prompt, /git push origin HEAD:dark-mode/);
+    assert.equal(isReviewTitle(prompt), false);
+});
+
+test('a Fix waits for a session in the middle of a turn in that worktree, not for one at its prompt', async () => {
+    /* Given */
+    const {service, running, opened} = setup([session('there', {projectPath: '/wt/app'})]);
+    running.set('there', 'busy');
+
+    /* When */
+    const busy = await service.fix(FIX);
+    running.set('there', 'idle');
+    const idle = await service.fix(FIX);
+
+    /* Then */
+    assert.ok('error' in busy && /is working in its worktree/.test(busy.error));
+    assert.deepEqual(idle, {ok: true});
+    assert.equal(opened.length, 1);
+});
+
+test('a Fix on a fork, a closed PR, or one GitHub cannot say anything of starts nothing', async () => {
+    /* Given */
+    const {service, github, opened, prepares} = setup([]);
+    const now = github.now!;
+    github.next.push({...now, headRepository: 'someone/web'}, {...now, state: 'merged'}, null);
+
+    /* When */
+    const results = [await service.fix(FIX), await service.fix(FIX), await service.fix(FIX)];
+
+    /* Then */
+    const why = results.map((result) => ('error' in result ? result.error : ''));
+    assert.match(why[0], /fork/);
+    assert.match(why[1], /is merged/);
+    assert.match(why[2], /could not be read/);
+    assert.deepEqual([opened.length, prepares.length], [0, 0]);
 });
