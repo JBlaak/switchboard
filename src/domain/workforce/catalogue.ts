@@ -119,6 +119,8 @@ const REVIEWER_TOOLS: readonly string[] = [
     'Bash(gh pr view:*)',
     'Bash(gh pr diff:*)',
     'Bash(gh pr checks:*)',
+    // The need behind a change is often only in the issue it names.
+    'Bash(gh issue view:*)',
 ];
 /**
  * What could write to GitHub or a remote, refused outright: the review skill
@@ -134,7 +136,20 @@ const REVIEWER_DENIED: readonly string[] = [
     'Bash(gh pr reopen:*)',
     'Bash(gh pr ready:*)',
     'Bash(gh pr create:*)',
-    'Bash(gh issue:*)',
+    'Bash(gh issue artifact:*)',
+    'Bash(gh issue close:*)',
+    'Bash(gh issue comment:*)',
+    'Bash(gh issue create:*)',
+    'Bash(gh issue new:*)',
+    'Bash(gh issue delete:*)',
+    'Bash(gh issue develop:*)',
+    'Bash(gh issue edit:*)',
+    'Bash(gh issue lock:*)',
+    'Bash(gh issue pin:*)',
+    'Bash(gh issue reopen:*)',
+    'Bash(gh issue transfer:*)',
+    'Bash(gh issue unlock:*)',
+    'Bash(gh issue unpin:*)',
     'Bash(gh workflow:*)',
     'Bash(gh run:*)',
     'Bash(gh release:*)',

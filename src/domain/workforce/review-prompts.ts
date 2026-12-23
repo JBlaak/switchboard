@@ -134,7 +134,9 @@ export function readingTask(
                 : `  gh pr diff ${pr.number} --repo ${pr.repository}`,
             "Read the code around it too, and the project's own rules (CLAUDE.md, ARCHITECTURE.md, GLOSSARY.md) where they are.",
         ].join('\n'),
-        pr.own ? ASKS : 'The need is in the description, the issue it names or the discussion.',
+        pr.own
+            ? ASKS
+            : 'The need is in the description, the issue it names (`gh issue view <number>`) or the discussion.',
         STYLE,
         QUESTIONS,
         DECISIONS,
@@ -155,7 +157,7 @@ export function readingTask(
 const ASKS = [
     'What the user typed to the session that wrote it is under "Messages" in the data block, when it was found. That is where the need, the choices and what was ruled out are.',
     'Some of those messages were written by a tool for the user (long templates, copied issues): never quote these as their words.',
-    'Without messages, the need is in the description or the issue it names.',
+    'Without messages, the need is in the description or the issue it names (`gh issue view <number>`).',
 ].join('\n');
 
 function asksText(asks: readonly string[]): string {
