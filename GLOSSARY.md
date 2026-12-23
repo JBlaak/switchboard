@@ -76,7 +76,7 @@ One run of a schedule: a headless Claude Code session started at the schedule's 
 _Avoid_: Cron job, nightly job
 
 **Automatic shelf**:
-The line under the session list that holds the errands and the scheduled runs, out of the user's own sections: what is running, which runs ended and are not read yet, and which schedules come up next. It shows while any of those is listed or any schedule is on; one that needs you also shows in Blocked.
+The line under the session list that holds the errands, the scheduled runs and every session whose title begins with "Review pull request", out of the user's own sections: what is running, the reviews, which runs ended and are not read yet, and which schedules come up next. It shows while any of those is listed or any schedule is on; one that needs you also shows in Blocked.
 _Avoid_: Errands shelf
 
 ## Workforce

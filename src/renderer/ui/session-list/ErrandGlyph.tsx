@@ -1,6 +1,6 @@
 /**
  * An errand's kind at a glance: a wrench for a fix, a paper plane for a
- * nudge, a magnifier for a triage, an hourglass for a scheduled run. Drawn in
+ * nudge, a magnifier for a triage, an hourglass for a scheduled run, an eye for a review. Drawn in
  * `currentColor`, so the place that shows it decides the ink (red while the
  * errand needs you).
  */
@@ -29,6 +29,11 @@ export function ErrandGlyph({kind, className}: {kind: ErrandKind; className?: st
                     <path d="M5 22h14" />
                     <path d="M7 2v4.17a2 2 0 0 0 .59 1.42L12 12l4.41-4.41A2 2 0 0 0 17 6.17V2" />
                     <path d="M17 22v-4.17a2 2 0 0 0-.59-1.42L12 12l-4.41 4.41A2 2 0 0 0 7 17.83V22" />
+                </>
+            ) : kind === 'review' ? (
+                <>
+                    <path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12z" />
+                    <circle cx="12" cy="12" r="3" />
                 </>
             ) : kind === 'triage' ? (
                 <>

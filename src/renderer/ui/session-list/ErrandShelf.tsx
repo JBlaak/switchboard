@@ -1,7 +1,7 @@
 /**
  * The Automatic shelf: the sessions Switchboard started by itself (the Merge
  * manager's fix errands, the merge queue's Nudge and Fix, the Bug manager's
- * quick triage) and the runs of the user's schedules, docked under the
+ * quick triage), the reviews of pull requests and the runs of the user's schedules, docked under the
  * session list instead of ranked among the user's own rows.
  *
  * Rendered into `#sidebar-errands`, between `#sidebar-content` and the
@@ -14,7 +14,7 @@
  * need you, are left to read, are running, or when the next run is. The ones
  * that need you also ask in Blocked. Open, its sections ease in under the
  * header like a pinned section's entries: Running (errands and runs going
- * now), Last night (runs that ended and are not seen yet, with an unread
+ * now), Reviews (sessions titled "Review pull request …"), Last night (runs that ended and are not seen yet, with an unread
  * dot) and Coming up (the next schedule times, dim), then the links to the
  * managers behind them. The shelf never takes more than a third of the
  * sidebar; beyond that its rows scroll inside it.
@@ -152,6 +152,7 @@ export function ErrandShelfView({
         for (const node of rows) entries.push({key: String(node.key), node});
     };
     section('Running', shelf.running.map(row));
+    section('Reviews', shelf.reviews.map(row));
     section('Last night', shelf.lastNight.map(row));
     section(
         'Coming up',

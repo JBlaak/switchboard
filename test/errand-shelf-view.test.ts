@@ -13,7 +13,7 @@ import {
     errandPullRequestUrl,
     errandRowName,
 } from '../src/renderer/ui/session-list/errand-view';
-import {errandsBySession} from '../src/domain/session/errand-shelf';
+import {errandsBySession, reviewErrand} from '../src/domain/session/errand-shelf';
 import {EMPTY_MERGE_MANAGER_STATE} from '../src/domain/merge-manager/model';
 import {facts, local, run, schedule} from './support/schedule-shelf-fixtures';
 import type {ScheduleManagerFacts} from '../src/domain/schedule/manager';
@@ -506,4 +506,22 @@ test('the header strip of a scheduled run says whose run it is, "Scheduled run" 
     /* Then */
     assert.match(html, /data-kind="scheduled"/);
     assert.match(html, /<strong>Scheduled run<\/strong> of Bugsnag sweep · done at 03:14<\/span>/);
+});
+
+test('reviews have a section of their own, by title, and do not count as running', () => {
+    /* Given */
+    const title = 'Review pull request #191 of acme/app as the user would';
+    const errands = [laid(errand('a')), laid(reviewErrand('r', title, '/dev/acme/app')!)];
+
+    /* When */
+    const shelf = automaticShelf(errands, null, NOW, false)!;
+    const html = render({errands, open: true});
+
+    /* Then */
+    assert.equal(shelf.running.length, 1);
+    assert.equal(shelf.reviews.length, 1);
+    assert.equal(shelf.summary.rest, '1 running · 1 review');
+    assert.match(html, /Reviews<\/div>/);
+    assert.ok(html.includes(title));
+    assert.match(html, /app · 1h/);
 });

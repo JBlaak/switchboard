@@ -12,7 +12,7 @@ import {relayoutSessionList} from './relayout';
 import {dispatch, getState} from '../../state/app-store';
 import {errandOf} from '../../state/errand-index';
 import {sessionMap, view} from '../../state/session-store';
-import {renamedName, rowButtons} from '../../state/session-list-layout';
+import {renamedName, rowButtons, sessionDisplayName} from '../../state/session-list-layout';
 import {bump} from '../../lib/motion/reflow';
 import {openResumeDialog} from '../dialogs/actions';
 import {
@@ -28,6 +28,7 @@ import {celebrateFrom, isLeaving, leave} from './leave';
 import {offerArchiveUndo, sessionOnScreen} from '../archive-undo/actions';
 import type {SessionRow} from '../../../domain/session/session';
 import {sameRepository} from '../../../domain/project/repo-url';
+import {isReviewTitle} from '../../../domain/session/errand-shelf';
 
 // ── Opening and the empty space ──
 
@@ -333,8 +334,11 @@ export async function finishRename(rowId: string, sessionId: string, typed: stri
         return;
     }
     const name = renamedName(typed, session);
+    const wasReview = isReviewTitle(sessionDisplayName(session));
     await window.api.renameSession(sessionId, name);
     session.name = name;
     dispatch({type: 'sessionRenamed', sessionId, name});
     dispatch({type: 'renameEnded', rowId});
+    // The title decides whether it is a review, which sits on the Automatic shelf.
+    if (isReviewTitle(sessionDisplayName(session)) !== wasReview) relayoutSessionList();
 }

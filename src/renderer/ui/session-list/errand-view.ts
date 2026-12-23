@@ -21,12 +21,13 @@ import type {ScheduleManagerFacts} from '../../../domain/schedule/manager';
 /**
  * The row's name: the PR and what the errand is doing on it, `#431 · fixing
  * checks`, for a triage the bug it looks into, `Triage · TypeError: x is
- * undefined`, and for a scheduled run its schedule and how it is going,
- * `Bugsnag sweep · limit hit`. A stuck one says so the way the others do: its
+ * undefined`, for a review its session's title, and for a scheduled run its
+ * schedule and how it is going, `Bugsnag sweep · limit hit`. A stuck one says so the way the others do: its
  * red label.
  */
 export function errandRowName(errand: ErrandEntry): string {
     if (errand.run) return runRowName(errand.run);
+    if (errand.kind === 'review') return errand.title ?? '';
     if (errand.number === null) return `Triage · ${shortTitle(errand.title ?? '')}`;
     return `#${errand.number} · ${errand.doing}`;
 }
@@ -36,7 +37,7 @@ export function errandPlace(errand: ErrandEntry): string {
     return errand.host ?? shortRepository(errand.repository);
 }
 
-/** The errand's pull request on GitHub; null for a triage, which has none. */
+/** The errand's pull request on GitHub; null for a triage or a review, which name none. */
 export function errandPullRequestUrl(errand: ErrandEntry): string | null {
     if (errand.number === null) return null;
     return `https://github.com/${errand.repository}/pull/${errand.number}`;
@@ -75,6 +76,8 @@ export interface AutomaticShelfSummary {
 export interface AutomaticShelf {
     /** The errands and the scheduled runs going now; the ones that need you first. */
     readonly running: readonly ShelfRow[];
+    /** The sessions reviewing a pull request, going or done, until archived. */
+    readonly reviews: readonly ShelfRow[];
     /** The scheduled runs that ended and are not seen yet, newest first. */
     readonly lastNight: readonly ShelfRow[];
     /** The next schedule times, dim: no session yet. */
@@ -107,23 +110,29 @@ export function automaticShelf(
     const asRow = (run: ShelfRun): ShelfRow => ({kind: 'run', run});
 
     const running: ShelfRow[] = [
-        ...errands.filter(({errand}) => !isEndedRun(errand)).map((laid): ShelfRow => ({kind: 'session', laid})),
+        ...errands
+            .filter(({errand}) => !isEndedRun(errand) && errand.kind !== 'review')
+            .map((laid): ShelfRow => ({kind: 'session', laid})),
         ...loose.filter((run) => run.status === 'running').map(asRow),
     ];
+    const reviews = errands
+        .filter(({errand}) => errand.kind === 'review')
+        .map((laid): ShelfRow => ({kind: 'session', laid}));
     const lastNight: ShelfRow[] = [
         ...errands.filter(({errand}) => isEndedRun(errand)).map((laid): ShelfRow => ({kind: 'session', laid})),
         ...loose.filter((run) => run.status !== 'running').map(asRow),
     ].sort((a, b) => runTime(shelfRun(b)!) - runTime(shelfRun(a)!));
     const next = comingUp(schedules, now);
-    const count = running.length + lastNight.length + next.length;
+    const count = running.length + reviews.length + lastNight.length + next.length;
     if (count === 0 && !anyScheduleOn(schedules)) return null;
 
     return {
         running,
+        reviews,
         lastNight,
         comingUp: next,
         count,
-        summary: summarize(running, lastNight, nextScheduledAt(schedules, now), now),
+        summary: summarize(running, reviews.length, lastNight, nextScheduledAt(schedules, now), now),
         scheduleManagerLink: (schedules?.schedules.length ?? 0) > 0 || loose.length > 0,
         mergeManagerLink: errands.some(({errand}) => errand.owner === 'merge-manager' || errand.owner === 'queue'),
     };
@@ -141,11 +150,12 @@ export function rowNeedsYou(row: ShelfRow): boolean {
 
 /**
  * "1 needs you" in red, then "3 to read" (every run Last night holds) and
- * "1 running"; while nothing needs you and nothing is left to read, also
+ * "1 running", then "2 reviews"; while nothing needs you and nothing is left to read, also
  * when the next schedule runs, "next 03:00".
  */
 function summarize(
     running: readonly ShelfRow[],
+    reviews: number,
     lastNight: readonly ShelfRow[],
     next: number | null,
     now: number,
@@ -155,6 +165,7 @@ function summarize(
     const rest: string[] = [];
     if (lastNight.length > 0) rest.push(`${lastNight.length} to read`);
     if (going > 0) rest.push(`${going} running`);
+    if (reviews > 0) rest.push(reviews === 1 ? '1 review' : `${reviews} reviews`);
     if (stuck === 0 && lastNight.length === 0 && next !== null) rest.push(`next ${upcomingTime(next, now)}`);
     return {needsYou: stuck > 0 ? `${stuck} needs you` : null, rest: rest.length > 0 ? rest.join(' · ') : null};
 }

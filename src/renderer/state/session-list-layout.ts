@@ -31,6 +31,7 @@ import {
     itemTier,
     rowSurvivesTruncation,
 } from '../../domain/session/tiers';
+import {reviewErrand} from '../../domain/session/errand-shelf';
 import {runTime} from '../../domain/schedule/shelf';
 import {formatDate, localDateKey} from '../lib/format';
 import type {Project} from '../../domain/project/project';
@@ -327,7 +328,11 @@ export interface BuildInputs {
     readonly now: number;
     /** The errand a session runs (see `state/errand-index`), or null for one the user started. */
     errandOf(sessionId: string): ErrandEntry | null;
-    /** Whether a worker runs the session (#568): never listed, not even by a filter, until taken over. None when absent. */
+    /**
+     * Whether a worker runs the session (#568): never listed, not even by a
+     * filter, until taken over; only a review still sits on the Automatic
+     * shelf. None when absent.
+     */
     isWorkerSession?(sessionId: string): boolean;
 }
 
@@ -418,16 +423,23 @@ export function listItems(
             }
         }
 
+        const reviewOf = (session: SessionRow): ErrandEntry | null =>
+            reviewErrand(session.sessionId, sessionDisplayName(session), project.projectPath);
+
         let filtered = passesFilters(project.sessions, inputs);
-        // A worker's session is opened from its note or desk, never from the list.
+        // A worker's session is opened from its note or desk, never from the
+        // list; a review is on the shelf as well.
         const isWorkerSession = inputs.isWorkerSession;
-        if (isWorkerSession) filtered = filtered.filter((session) => !isWorkerSession(session.sessionId));
+        if (isWorkerSession)
+            filtered = filtered.filter(
+                (session) => !isWorkerSession(session.sessionId) || (!filtering && reviewOf(session) !== null),
+            );
         // Errands keep out of the user's sections: they go to the shelf, and
         // never join a slug group. While filtering they show inline among the
         // matches like any session, so the filter still finds them.
         if (!filtering) {
             filtered = filtered.filter((session) => {
-                const errand = inputs.errandOf(session.sessionId);
+                const errand = inputs.errandOf(session.sessionId) ?? reviewOf(session);
                 if (!errand) return true;
                 if (session.archived) return false;
                 const key = inputs.keyOf(session.sessionId);
@@ -669,7 +681,7 @@ export function layoutSessionList(
  * errands and the scheduled runs going now, the ones that need you first,
  * then the rest newest started first. Started, not last active: an errand
  * writes to its transcript all the time, and the shelf should hold still
- * while it works. Then Last night: the scheduled runs that ended and are not
+ * while it works. Then Reviews, newest started first. Then Last night: the scheduled runs that ended and are not
  * seen yet, newest ended first.
  */
 export function orderErrands(errands: readonly LaidErrand[]): LaidErrand[] {
@@ -677,11 +689,17 @@ export function orderErrands(errands: readonly LaidErrand[]): LaidErrand[] {
     const ended = (laid: LaidErrand): number => (laid.errand.run ? runTime(laid.errand.run) : 0);
     return [...errands].sort(
         (a, b) =>
-            Number(isEndedRun(a.errand)) - Number(isEndedRun(b.errand)) ||
+            shelfSection(a.errand) - shelfSection(b.errand) ||
             (isEndedRun(a.errand)
                 ? ended(b) - ended(a)
                 : Number(b.errand.needsYou) - Number(a.errand.needsYou) || started(b) - started(a)),
     );
+}
+
+/** Where an errand's section comes on the shelf: Running, Reviews, Last night. */
+function shelfSection(errand: ErrandEntry): number {
+    if (isEndedRun(errand)) return 2;
+    return errand.kind === 'review' ? 1 : 0;
 }
 
 /** A scheduled run that ended: the shelf lists it under Last night, until it is seen. */

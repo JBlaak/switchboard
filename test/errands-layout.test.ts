@@ -335,6 +335,76 @@ test('the layout’s rows include the shelf’s, a stuck errand under both its i
     assert.deepEqual(rows.map((r) => r.id).sort(), [si('a'), si('x'), er('x'), er('y')].sort());
 });
 
+// ── Reviews ──
+
+const REVIEW = 'Review pull request #191 of acme/app as the user would, for them to post.';
+
+test('a session titled "Review pull request …" goes to the shelf, whichever of its names says so', () => {
+    /* Given: an old one too, and one the Reviewer's slug would group */
+    const sessions = [
+        session('a'),
+        session('prompt', {summary: REVIEW, slug: 'worker-reviewer', created: at(HOUR)}),
+        session('ai', {aiTitle: REVIEW, created: at(2 * HOUR)}),
+        session('named', {name: REVIEW, created: at(90 * 24 * HOUR), modified: at(90 * 24 * HOUR)}),
+    ];
+
+    /* When */
+    const {layout: laid} = layout(sessions, [], {tierOf: () => TIER_ATTENTION});
+
+    /* Then */
+    assert.deepEqual(ids(laid.visible), [si('a')]);
+    assert.deepEqual(laid.older, []);
+    assert.deepEqual(ids(laid.errands), [er('prompt'), er('ai'), er('named')]);
+    assert.equal(laid.errands[0].errand.kind, 'review');
+});
+
+test('only a title that begins that way is a review, and a rename takes it back', () => {
+    /* Given */
+    const sessions = [
+        session('mentions', {aiTitle: 'Group review pull request sessions', summary: REVIEW}),
+        session('renamed', {name: 'My review', summary: REVIEW}),
+    ];
+
+    /* When */
+    const {layout: laid} = layout(sessions, []);
+
+    /* Then */
+    assert.deepEqual(ids(laid.visible).sort(), [si('mentions'), si('renamed')]);
+    assert.deepEqual(laid.errands, []);
+});
+
+test('a worker’s review is on the shelf, its other sessions nowhere', () => {
+    /* Given */
+    const sessions = [session('review', {summary: REVIEW}), session('mail')];
+
+    /* When */
+    const {layout: laid} = layout(sessions, [], {isWorkerSession: () => true});
+
+    /* Then */
+    assert.deepEqual(laid.visible, []);
+    assert.deepEqual(ids(laid.errands), [er('review')]);
+});
+
+test('an archived review is not on the shelf', () => {
+    /* When */
+    const {layout: laid} = layout([session('r', {summary: REVIEW, archived: 1})], []);
+
+    /* Then */
+    assert.deepEqual(laid.visible, []);
+    assert.deepEqual(laid.errands, []);
+});
+
+test('reviews come after what runs and before the runs that ended', () => {
+    /* Given */
+    const sessions = [session('night'), session('r', {summary: REVIEW, created: at(HOUR)}), session('fix')];
+
+    /* When */
+    const {layout: laid} = layout(sessions, [scheduledRun('night'), errand('fix')]);
+
+    /* Then */
+    assert.deepEqual(ids(laid.errands), [er('fix'), er('r'), er('night')]);
+});
+
 // ── Slice ──
 
 function built(sessions: SessionRow[], errands: ErrandEntry[]) {
