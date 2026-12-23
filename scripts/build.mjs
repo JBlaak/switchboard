@@ -148,6 +148,16 @@ const targets = [
         external: nodeExternals,
     },
     {
+        // Compares the before and after pictures of a review story.
+        name: 'compare-pictures-worker',
+        ...common,
+        entryPoints: [path.join(root, 'src/workers/compare-pictures.ts')],
+        outfile: path.join(out, 'workers/compare-pictures.js'),
+        platform: 'node',
+        format: 'cjs',
+        external: nodeExternals,
+    },
+    {
         // The renderer is a plain browser bundle: contextIsolation is on and
         // nodeIntegration off, so xterm and React get bundled in rather
         // than pulled from node_modules by <script src>.

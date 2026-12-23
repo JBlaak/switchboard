@@ -8,6 +8,10 @@
  *   borrow its objects and have no remote, so nothing can write back.
  * - The PR's code runs jailed (`ScreenCommand.jail`), and only when its
  *   author is trusted: the caller says so, and anything but true is refused.
+ *   Installing counts as running it: a project's `.yarnrc`, `.pnpmfile.cjs`
+ *   or `composer.json` can name code of its own.
+ * - Once any of it ran, a clone is only touched by jailed commands. Its files
+ *   may be links by then, and its `.git/config` may name programs to run.
  * - The head runs on a copy of the base's data where it can
  *   (`canShareData`), so only what the PR changes looks different.
  * - One PR at a time, within `TIME_LIMIT_MS`. Everything started is stopped
@@ -33,7 +37,13 @@ import type {BeforeAfter} from '../../../domain/workforce/review-story';
 import type {Clock, Timers} from '../../ports/clock';
 import type {FileSystem} from '../../ports/file-system';
 import type {Logger} from '../../ports/logger';
-import type {CaptureResult, ScreenBrowser, ScreenCommandResult, ScreenTools} from '../../ports/screen-tools';
+import type {
+    CaptureResult,
+    ScreenBrowser,
+    ScreenCommandResult,
+    ScreenJail,
+    ScreenTools,
+} from '../../ports/screen-tools';
 import {readSignIn, SIGN_IN_SCRIPT} from './review-screens-sign-in';
 
 export const TIME_LIMIT_MS = 10 * 60_000;
@@ -69,6 +79,8 @@ export interface ReviewScreensDeps {
     readonly picturesDir: string;
     /** Scratch space, outside the user's home; emptied before and after each PR. */
     readonly workDir: string;
+    /** Packages downloaded before, kept between PRs. */
+    readonly cacheDir: string;
 }
 
 type SideName = 'before' | 'after';
@@ -76,6 +88,10 @@ type SideName = 'before' | 'after';
 interface Side {
     readonly name: SideName;
     readonly dir: string;
+    /** Its code's home, caches and SQLite file. */
+    readonly box: string;
+    /** The text of every file `isWanted` picks, read before any of its code ran. */
+    readonly texts: ReadonlyMap<string, string>;
     readonly sha: string;
     readonly port: number;
 }
@@ -157,9 +173,7 @@ export class ReviewScreens {
         files.makeDir(workDir);
 
         const after = await this.clone(run, 'after', request.headSha);
-        const tracked = (await this.git(run, after.dir, ['ls-files', '-z'], 'Listing the files')).split('\0');
-        const composer = files.join(after.dir, 'composer.json');
-        if (!isLaravel(tracked, files.exists(composer) ? files.readText(composer) : null)) {
+        if (!isLaravel([...after.texts.keys()], after.texts.get('composer.json') ?? null)) {
             throw new NoScreens('Not a Laravel project.');
         }
         const baseSha = (
@@ -177,12 +191,19 @@ export class ReviewScreens {
         if (visibleFiles(changed).length === 0) throw new NoScreens('Nothing you can see changes.');
 
         const before = await this.clone(run, 'before', baseSha);
-        await both(before, after, (side) => this.install(run, side));
+        // One after the other, so the head finds what the base downloaded. Only the base, which is
+        // merged code, downloads into what is kept: a PR must not leave anything for the next.
+        const {cacheDir} = this.deps;
+        files.makeDir(cacheDir);
+        await this.install(run, before, cacheDir);
+        const copy = files.join(after.box, 'cache');
+        // `-c` shares the files on disk, so it takes no time or room.
+        const jail = {...jailOf(after, []), reads: [cacheDir]};
+        await this.must(run, '/bin/cp', ['-Rc', cacheDir, copy], after.dir, 'Copying the package cache', jail);
+        await this.install(run, after, copy);
         await this.fillDatabases(run, before, after, canShareData(changes));
         const routes = readRoutes(await this.artisan(run, after, ['route:list', '--json'], [], 'Listing the pages'));
-        const sources = new Map(
-            tracked.filter(isPlanSource).map((path) => [path, files.readText(files.join(after.dir, path))]),
-        );
+        const sources = new Map([...after.texts].filter(([path]) => isPlanSource(path)));
         const pages = planPages({changed, routes, sources, settings});
         if (pages.length === 0) throw new NoScreens('No page was found that shows what changes.');
         await both(before, after, (side) => this.build(run, side));
@@ -215,68 +236,80 @@ export class ReviewScreens {
         }
         await this.git(run, dir, ['remote', 'remove', 'origin'], 'Detaching the clone');
         await this.git(run, dir, ['checkout', '--quiet', '--detach', sha], 'Checking out');
-        return {name, dir, sha, port: await tools.freePort()};
+        const texts = new Map<string, string>();
+        const listed = await this.git(run, dir, ['ls-files', '--stage', '-z'], 'Listing the files');
+        for (const entry of listed.split('\0')) {
+            const [, mode, path] = /^(\d+) [^\t]*\t([^]+)$/.exec(entry) ?? [];
+            // A link could lead to any file of the user's.
+            if (path && mode !== SYMLINK && isWanted(path)) texts.set(path, files.readText(files.join(dir, path)));
+        }
+        const box = files.join(workDir, `${name}-box`);
+        files.makeDir(files.join(box, 'tmp'));
+        return {name, dir, box, texts, sha, port: await tools.freePort()};
     }
 
-    /** The packages, without running any script of theirs or the project's. */
-    private async install(run: Run, side: Side): Promise<void> {
-        const {files} = this.deps;
-        const has = (name: string) => files.exists(files.join(side.dir, name));
-        await this.must(
-            run,
-            'composer',
-            // A PHP newer than the lock file allows is no reason to stop.
-            [
-                'install',
-                '--no-interaction',
-                '--no-progress',
-                '--no-scripts',
-                '--no-plugins',
-                '--prefer-dist',
-                '--ignore-platform-req=php+',
-            ],
-            side.dir,
-            'Installing the PHP packages',
-        );
-        if (!has('package.json')) return;
-        const manager = /"packageManager"\s*:\s*"(yarn|pnpm)@([\d.]+)/.exec(
-            files.readText(files.join(side.dir, 'package.json')),
-        );
-        const npx = (name: string, fallback: string) => `${name}@${manager?.[1] === name ? manager[2] : fallback}`;
-        const [command, args] = has('yarn.lock')
-            ? ['npx', ['--yes', npx('yarn', '1.22.22'), 'install', '--frozen-lockfile', '--ignore-scripts']]
-            : has('pnpm-lock.yaml')
-              ? ['npx', ['--yes', npx('pnpm', 'latest'), 'install', '--frozen-lockfile', '--ignore-scripts']]
-              : has('package-lock.json')
-                ? ['npm', ['ci', '--ignore-scripts', '--no-audit', '--no-fund', '--prefer-offline']]
-                : ['npm', ['install', '--ignore-scripts', '--no-audit', '--no-fund', '--prefer-offline']];
-        await this.must(run, command as string, args as string[], side.dir, 'Installing the JavaScript packages');
+    /**
+     * The packages. No script or plugin is asked for, but a project can still
+     * bring code an installer runs, so it is jailed like the app itself, with
+     * the internet and with no credentials of the user's.
+     */
+    private async install(run: Run, side: Side, cache: string): Promise<void> {
+        const install = async (command: string, args: readonly string[], what: string, cwd = side.dir) => {
+            const {writes, ...jail} = jailOf(side, [], true);
+            const allowed = {...jail, writes: [...writes, cache], reads: [cache]};
+            const result = await this.exec(run, command, args, cwd, allowed, installEnv(cache));
+            if (result.code === 0) return;
+            if (NEEDS_CREDENTIALS.test(`${result.stdout}\n${result.stderr}`)) {
+                throw new NoScreens(`${what} failed: a package is private, and your sign-in is never handed to a PR.`);
+            }
+            throw new NoScreens(`${what} failed: ${lastWords(result) || 'it said nothing'}`);
+        };
+        await install('composer', COMPOSER_INSTALL, 'Installing the PHP packages');
+
+        const manifest = side.texts.get('package.json');
+        if (manifest === undefined) return;
+        const manager = /"packageManager"\s*:\s*"(yarn|pnpm)@([\d.]+)/.exec(manifest);
+        const version = (name: string, fallback: string) => (manager?.[1] === name ? manager[2] : fallback);
+        const what = 'Installing the JavaScript packages';
+        // Fetched from its own folder: a project's `.npmrc` could say to get yarn or pnpm somewhere else.
+        const npx = (tool: string, args: readonly string[]) => install('npx', ['--yes', tool, ...args], what, side.box);
+        const flags = ['install', '--frozen-lockfile', '--ignore-scripts'];
+        if (side.texts.has('yarn.lock')) {
+            await npx(`yarn@${version('yarn', '1.22.22')}`, ['--cwd', side.dir, ...flags]);
+        } else if (side.texts.has('pnpm-lock.yaml')) {
+            // Not the latest: pnpm 12 keeps a lock in /tmp, out of the jail's reach.
+            await npx(`pnpm@${version('pnpm', '10')}`, ['--dir', side.dir, ...flags, '--ignore-pnpmfile']);
+        } else {
+            const verb = side.texts.has('package-lock.json') ? 'ci' : 'install';
+            await install(
+                'npm',
+                [verb, '--ignore-scripts', '--git=git', '--prefer-offline', '--no-audit', '--no-fund'],
+                what,
+            );
+        }
     }
 
     private async build(run: Run, side: Side): Promise<void> {
-        const {files} = this.deps;
-        const manifest = files.join(side.dir, 'package.json');
-        if (!files.exists(manifest) || !/"build"\s*:/.test(files.readText(manifest))) return;
-        await this.must(run, 'npm', ['run', 'build'], side.dir, `Building the assets (${side.name})`, []);
+        if (!/"build"\s*:/.test(side.texts.get('package.json') ?? '')) return;
+        await this.inJail(run, side, 'npm', ['run', 'build'], `Building the assets (${side.name})`);
     }
 
     private async serve(run: Run, side: Side): Promise<void> {
-        const {files, tools, workDir} = this.deps;
-        const database = this.databasePort.get(side.dir);
+        const {files, tools} = this.deps;
         const stop = tools.start({
             command: 'php',
             args: [
                 ...PHP_QUIET,
                 // Its own place is /tmp, which the jail does not let it write in.
                 '-d',
-                `opcache.lockfile_path=${files.join(workDir, 'tmp')}`,
+                `opcache.lockfile_path=${files.join(side.box, 'tmp')}`,
                 '-S',
                 `127.0.0.1:${side.port}`,
                 files.join(side.dir, 'vendor/laravel/framework/src/Illuminate/Foundation/resources/server.php'),
             ],
             cwd: files.join(side.dir, 'public'),
             env: {PHP_CLI_SERVER_WORKERS: '4'},
-            jail: {ports: [side.port, ...(database ? [database] : [])]},
+            jail: jailOf(side, [side.port, ...this.ports(side)]),
             signal: run.signal,
         });
         run.undo.push(stop);
@@ -292,7 +325,7 @@ export class ReviewScreens {
         const script = files.join(workDir, 'sign-in.php');
         files.writeText(script, SIGN_IN_SCRIPT);
         const args = [...PHP_QUIET, script, side.dir, ...(signIn ? [signIn] : [])];
-        const answer = readSignIn(await this.must(run, 'php', args, side.dir, 'Signing in', this.ports(side)));
+        const answer = readSignIn(await this.inJail(run, side, 'php', args, 'Signing in', this.ports(side)));
         if ('error' in answer) throw new NoScreens(`Could not sign in: ${answer.error}.`);
         return answer;
     }
@@ -309,17 +342,20 @@ export class ReviewScreens {
 
     /** SQLite when the migrations run on it, else MySQL in a container of its own. */
     private async fillDatabases(run: Run, before: Side, after: Side, share: boolean): Promise<void> {
-        const {files, tools, workDir} = this.deps;
+        const {files, tools} = this.deps;
         const key = `base64:${tools.secret(32)}`;
         this.databasePort.clear();
         const wanted = run.settings.database;
         if (wanted !== 'mysql') {
-            const file = (side: Side) => files.join(workDir, `${side.name}.sqlite`);
+            const file = (side: Side) => files.join(side.box, 'app.sqlite');
             try {
                 await this.fill(run, before, after, share, key, (side) => ({kind: 'sqlite', file: file(side)}), {
-                    create: (side) => files.writeText(file(side), ''),
+                    create: async (side) => {
+                        const args = ['-c', ': > "$1"', 'sh', file(side)];
+                        await this.inJail(run, side, '/bin/sh', args, 'Making the database');
+                    },
                     copy: async () => {
-                        await this.must(run, 'cp', [file(before), file(after)], workDir, 'Copying the database');
+                        await this.inJail(run, after, '/bin/cp', [file(before), file(after)], 'Copying the database');
                     },
                 });
                 return;
@@ -354,7 +390,7 @@ export class ReviewScreens {
         how: {create(side: Side): void | Promise<void>; copy(): Promise<void>},
     ): Promise<void> {
         for (const side of [before, after]) {
-            this.writeEnv(run, side, key, database(side));
+            await this.writeEnv(run, side, key, database(side));
             await how.create(side);
             const ports = this.ports(side);
             await this.artisan(run, side, ['package:discover'], ports, `Starting the app (${side.name})`);
@@ -375,27 +411,20 @@ export class ReviewScreens {
         if (!share) await seed(after);
     }
 
-    private writeEnv(run: Run, side: Side, key: string, database: ScreenDatabase): void {
-        const {files} = this.deps;
-        const at = (...parts: string[]) => files.join(side.dir, ...parts);
-        const example = at('.env.example');
-        const config = files.isDirectory(at('config'))
-            ? files.readDir(at('config')).filter((entry) => entry.isFile && entry.name.endsWith('.php'))
-            : [];
+    private async writeEnv(run: Run, side: Side, key: string, database: ScreenDatabase): Promise<void> {
+        const {files, workDir} = this.deps;
         const values = screenEnv({
-            example: files.exists(example) ? files.readText(example) : '',
-            config: config.map((entry) => files.readText(at('config', entry.name))),
+            example: side.texts.get('.env.example') ?? '',
+            config: [...side.texts].filter(([path]) => IS_CONFIG.test(path)).map(([, text]) => text),
             extra: run.settings.env,
             url: `http://127.0.0.1:${side.port}`,
             key,
             database,
         });
-        // Removed first: a committed `.env` could be a link to somewhere else.
-        files.remove(at('.env'));
-        files.writeText(at('.env'), envFile(values));
-        for (const dir of ['cache/data', 'sessions', 'views']) files.makeDir(at('storage/framework', dir));
-        files.makeDir(at('storage/logs'));
-        files.makeDir(at('bootstrap/cache'));
+        const file = files.join(workDir, `${side.name}.env`);
+        files.writeText(file, envFile(values));
+        const script = `PATH=/bin; rm -rf .env && cp "$1" .env && mkdir -p ${APP_DIRS.join(' ')}`;
+        await this.inJail(run, side, '/bin/sh', ['-c', script, 'sh', file], 'Writing the settings');
     }
 
     private async startMysql(run: Run): Promise<{port: number; password: string; shell(line: string): Promise<void>}> {
@@ -513,7 +542,7 @@ export class ReviewScreens {
             const same =
                 taken.before !== null &&
                 taken.after !== null &&
-                !tools.differs(files.join(partial, taken.before), files.join(partial, taken.after));
+                !(await tools.differs(files.join(partial, taken.before), files.join(partial, taken.after)));
             if (problem) missed.push(problem);
             if (problem || same) {
                 for (const name of [taken.before, taken.after]) if (name) files.remove(files.join(partial, name));
@@ -551,24 +580,37 @@ export class ReviewScreens {
         command: string,
         args: readonly string[],
         cwd: string,
-        ports?: readonly number[],
+        jail?: ScreenJail,
+        env?: Readonly<Record<string, string>>,
     ): Promise<ScreenCommandResult> {
         if (run.signal.aborted) throw new Error('stopped');
-        return this.deps.tools.run({command, args, cwd, signal: run.signal, ...(ports ? {jail: {ports}} : {})});
+        const more = {...(jail ? {jail} : {}), ...(env ? {env} : {})};
+        return this.deps.tools.run({command, args, cwd, signal: run.signal, ...more});
     }
 
-    /** Its output; `ports` jails it. */
+    /** Its output. */
     private async must(
         run: Run,
         command: string,
         args: readonly string[],
         cwd: string,
         what: string,
-        ports?: readonly number[],
+        jail?: ScreenJail,
     ): Promise<string> {
-        const result = await this.exec(run, command, args, cwd, ports);
+        const result = await this.exec(run, command, args, cwd, jail);
         if (result.code !== 0) throw new NoScreens(`${what} failed: ${lastWords(result) || 'it said nothing'}`);
         return result.stdout;
+    }
+
+    private inJail(
+        run: Run,
+        side: Side,
+        command: string,
+        args: readonly string[],
+        what: string,
+        ports: readonly number[] = [],
+    ): Promise<string> {
+        return this.must(run, command, args, side.dir, what, jailOf(side, ports));
     }
 
     private git(run: Run, cwd: string, args: readonly string[], what: string): Promise<string> {
@@ -582,7 +624,7 @@ export class ReviewScreens {
         ports: readonly number[],
         what: string,
     ): Promise<string> {
-        return this.must(run, 'php', [...PHP_QUIET, 'artisan', '--no-ansi', ...args], side.dir, what, ports);
+        return this.inJail(run, side, 'php', [...PHP_QUIET, 'artisan', '--no-ansi', ...args], what, ports);
     }
 
     private pause(ms: number): Promise<void> {
@@ -592,6 +634,66 @@ export class ReviewScreens {
 
 /** An older app on a newer PHP prints deprecations into its pages and answers. */
 const PHP_QUIET = ['-d', 'display_errors=0', '-d', 'memory_limit=1G'];
+
+const COMPOSER_INSTALL = [
+    'install',
+    '--no-interaction',
+    '--no-progress',
+    '--no-scripts',
+    '--no-plugins',
+    '--prefer-dist',
+    // A PHP newer than the lock file allows is no reason to stop.
+    '--ignore-platform-req=php+',
+];
+
+/** Keeps the installers off code and settings the project names; the jail is what holds when one is missed. */
+const installEnv = (cache: string): Record<string, string> => ({
+    COMPOSER_CACHE_DIR: `${cache}/composer`,
+    npm_config_cache: `${cache}/npm`,
+    npm_config_store_dir: `${cache}/pnpm`,
+    YARN_CACHE_FOLDER: `${cache}/yarn`,
+    YARN_IGNORE_PATH: '1',
+    // pnpm would fetch and become the version `packageManager` names.
+    npm_config_manage_package_manager_versions: 'false',
+    pnpm_config_manage_package_manager_versions: 'false',
+    COREPACK_ENABLE_STRICT: '0',
+    // The user's own npm settings beside Node may hold a token.
+    npm_config_globalconfig: '/dev/null',
+    COMPOSER_VENDOR_DIR: 'vendor',
+    // Else it asks git, and the borrowed objects are out of its reach.
+    COMPOSER_ROOT_VERSION: 'dev-main',
+});
+
+/** What git, composer, npm, yarn and pnpm say when a package is not public. */
+const NEEDS_CREDENTIALS =
+    /could not authenticate|authentication (failed|required|token)|\bE40[13]\b|\b40[13] (unauthorized|forbidden)|could not read (username|password)|could not read from remote|correct access rights|terminal prompts disabled|permission denied \(publickey|host key verification failed|repository not found|FETCH_40[13]/i;
+
+const SYMLINK = '120000';
+const IS_CONFIG = /^config\/[^/]+\.php$/;
+const APP_DIRS = [
+    'storage/framework/cache/data',
+    'storage/framework/sessions',
+    'storage/framework/views',
+    'storage/logs',
+    'bootstrap/cache',
+];
+const READ_FILES = [
+    'artisan',
+    'composer.json',
+    'package.json',
+    'package-lock.json',
+    'yarn.lock',
+    'pnpm-lock.yaml',
+    '.env.example',
+];
+
+function isWanted(path: string): boolean {
+    return READ_FILES.includes(path) || IS_CONFIG.test(path) || isPlanSource(path);
+}
+
+function jailOf(side: Side, ports: readonly number[], internet = false): ScreenJail {
+    return {writes: [side.dir, side.box], home: side.box, ports, ...(internet ? {internet} : {})};
+}
 
 /** Both at once; waits for the other when one fails, so nothing still runs while it is cleaned up. */
 async function both(before: Side, after: Side, work: (side: Side) => Promise<void>): Promise<void> {
@@ -617,7 +719,8 @@ function notShown(path: string, {status, path: ended}: CaptureResult): string | 
 /** The last line that says something. */
 function lastWords({stdout, stderr}: ScreenCommandResult): string {
     const lines = `${stdout}\n${stderr}`.split('\n').map((line) => line.trim());
-    const said = lines.filter((line) => /[a-z]{3}/i.test(line));
+    // composer ends with how it is used, which says nothing of what went wrong.
+    const said = lines.filter((line) => /[a-z]{3}/i.test(line) && !line.includes(' [--'));
     const error = said.find((line) => /SQLSTATE|exception|error/i.test(line));
     return (error ?? said.at(-1) ?? '').slice(0, 300);
 }

@@ -5,8 +5,9 @@
  *
  * Only for Laravel projects. A page is found by walking from the changed
  * files to what uses them (imports, `@include`, `<x-…>`, `@vite`) until a
- * controller renders it, and from there to its route. A single-page app
- * behind one route has pages no route names: those come from the settings.
+ * controller renders it, and from there to its route. Behind a route that
+ * leaves the address to the front end, react-router's own routes are read
+ * too, the ones without a parameter; others come from the settings.
  */
 import type {BeforeAfter} from './review-story';
 
@@ -172,7 +173,7 @@ export function planPages({changed, routes, sources, settings}: PagePlanInput): 
         .slice(0, MAX_BROAD_PAGES);
 }
 
-/** The routes whose page uses one of the files, fewest steps first. */
+/** The routes whose page uses one of the files, fewest steps first; pages of a front end's own router before them. */
 function foundPages(
     files: readonly string[],
     routes: readonly AppRoute[],
@@ -180,16 +181,59 @@ function foundPages(
 ): PlannedPage[] {
     const users = usersOf(sources);
     const rendered = renders(sources);
-    const seen = new Set(files);
-    const pages: PlannedPage[] = [];
-    for (let step = [...files]; step.length > 0;) {
-        for (const file of step) {
-            const direct = rendered.filter((render) => render.file === file);
-            pages.push(...direct.flatMap((render) => routesOf(render, routes)).map(toPage));
+    const routesUsing = (used: ReadonlySet<string>) =>
+        [...used].flatMap((file) =>
+            rendered.filter((render) => render.file === file).flatMap((render) => routesOf(render, routes)),
+        );
+    const affected = reachedFrom(files, users);
+    const inFrontEnd = [...affected].flatMap((router) => {
+        const paths = frontEndPaths(router, affected, sources);
+        if (paths.length === 0) return [];
+        const shells = routesUsing(reachedFrom([router], users)).filter((route) => CATCH_ALL.test(route.uri));
+        return shells.flatMap((shell) => {
+            const root = shell.uri.replace(CATCH_ALL, '');
+            return paths.map((path) =>
+                toPage({...shell, uri: path === root || path.startsWith(`${root}/`) ? path : root + path}),
+            );
+        });
+    });
+    return [...inFrontEnd, ...routesUsing(affected).map(toPage)];
+}
+
+/** The files and everything that uses them, nearest first. */
+function reachedFrom(files: readonly string[], users: ReadonlyMap<string, ReadonlySet<string>>): Set<string> {
+    const reached = new Set(files);
+    // A set goes on to what is added while it is walked.
+    for (const file of reached) for (const user of users.get(file) ?? []) reached.add(user);
+    return reached;
+}
+
+/** A Laravel route that leaves the rest of the address to the front end: `/app/{path?}`. */
+const CATCH_ALL = /\/\{\w+\?\}$/;
+
+/** The addresses of a react-router file's routes that show one of `affected`; only those without a parameter. */
+function frontEndPaths(router: string, affected: ReadonlySet<string>, sources: ReadonlyMap<string, string>): string[] {
+    const text = sources.get(router) ?? '';
+    if (!text.includes('<Route')) return [];
+    const shown = new Set(
+        [...text.matchAll(/\bimport\s+([^'";]+?)\s+from\s+['"]([^'"]+)['"]/g)].flatMap(([, names, from]) =>
+            affected.has(importedFile(router, from!, sources) ?? '') ? names!.match(/\w+/g)! : [],
+        ),
+    );
+    const found: string[] = [];
+    const parents: string[] = [];
+    for (const [tag] of text.matchAll(/<Route\b(?:[^<>{}]|\{[^{}]*\})*>|<\/Route>/g)) {
+        if (tag === '</Route>') {
+            parents.pop();
+            continue;
         }
-        step = step.flatMap((file) => [...(users.get(file) ?? [])]).filter((file) => !seen.has(file) && seen.add(file));
+        const own = /\bpath=\{?["']([^"']*)["']/.exec(tag)?.[1] ?? '';
+        const path = own.startsWith('/') ? own : [parents.at(-1) ?? '', own].filter(Boolean).join('/');
+        const component = /\belement=\{\s*<(\w+)/.exec(tag)?.[1];
+        if (own && component && shown.has(component) && !/[:*]/.test(path)) found.push(`/${path.replace(/^\/+/, '')}`);
+        if (!tag.endsWith('/>')) parents.push(path);
     }
-    return pages;
+    return found;
 }
 
 /** For each file, the files that use it. */
@@ -216,20 +260,16 @@ function bladeUses(text: string, sources: ReadonlyMap<string, string>): string[]
 
 function scriptUses(path: string, text: string, sources: ReadonlyMap<string, string>): string[] {
     const names = [...text.matchAll(/(?:\bfrom|\bimport|@import|@use|\bimport\s*\()\s*(?:url\()?['"]([^'"]+)['"]/g)];
-    return names.flatMap((match) => {
-        const name = match[1]!;
-        const base =
-            name.startsWith('.') || /\.(css|s[ac]ss|less)$/.test(path)
-                ? join(path.slice(0, path.lastIndexOf('/')), name)
-                : name.replace(/^[@~]\//, 'resources/js/');
-        const file = [
-            base,
-            ...EXTENSIONS.map((e) => base + e),
-            ...EXTENSIONS.map((e) => `${base}/index${e}`),
-            partial(base),
-        ].find((candidate) => sources.has(candidate));
-        return file ? [file] : [];
-    });
+    return names.flatMap((match) => importedFile(path, match[1]!, sources) ?? []);
+}
+
+function importedFile(path: string, name: string, sources: ReadonlyMap<string, string>): string | null {
+    const base =
+        name.startsWith('.') || /\.(css|s[ac]ss|less)$/.test(path)
+            ? join(path.slice(0, path.lastIndexOf('/')), name)
+            : name.replace(/^[@~]\//, 'resources/js/');
+    const candidates = [base, ...EXTENSIONS.map((e) => base + e), ...EXTENSIONS.map((e) => `${base}/index${e}`)];
+    return [...candidates, partial(base)].find((candidate) => sources.has(candidate)) ?? null;
 }
 
 const EXTENSIONS = ['.tsx', '.ts', '.jsx', '.js', '.vue', '.svelte', '.css', '.scss', '.sass'];

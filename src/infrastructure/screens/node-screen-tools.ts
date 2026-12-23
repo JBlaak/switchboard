@@ -10,23 +10,20 @@ import {randomBytes} from 'node:crypto';
 import fs from 'node:fs';
 import net from 'node:net';
 import path from 'node:path';
-import pixelmatch from 'pixelmatch';
+import {Worker} from 'node:worker_threads';
 import type {
     ScreenBrowser,
     ScreenCommand,
     ScreenCommandResult,
+    ScreenJail,
     ScreenTools,
 } from '../../application/ports/screen-tools';
 import {ChromeBrowser, findChrome} from './chrome-browser';
-import {jailProfile} from './jail';
-import {decodePng} from './support/png';
+import {jailProfile, toolFolder} from './jail';
 
 const MAX_OUTPUT = 16 * 1024 * 1024;
 const ANSWER_LIMIT_MS = 30_000;
-/** Fewer changed pixels than this is a blinking caret or a tick of a clock, not a change. */
-const MIN_CHANGED_PIXELS = 40;
-
-/** All a command gets of the user's environment. Installers also get the SSH agent, for private packages. */
+/** All a command gets of the user's environment. */
 const PASSED_ON = ['PATH', 'LANG', 'LC_ALL', 'USER', 'LOGNAME', 'SHELL'];
 
 export class NodeScreenTools implements ScreenTools {
@@ -37,6 +34,8 @@ export class NodeScreenTools implements ScreenTools {
         private readonly loginEnv: () => Promise<Record<string, string | undefined>>,
         private readonly workDir: string,
         private readonly home: string,
+        /** The built `workers/compare-pictures.js`. */
+        private readonly compareWorker: string,
         private readonly platform: string = process.platform,
     ) {
         process.once('exit', () => this.running.forEach((child) => killGroup(child)));
@@ -110,15 +109,14 @@ export class NodeScreenTools implements ScreenTools {
         return new ChromeBrowser(chrome, profile);
     }
 
-    public differs(before: string, after: string): boolean {
-        const [a, b] = [before, after].map((file) => fs.readFileSync(file));
-        if (a!.equals(b!)) return false;
-        const [left, right] = [decodePng(a!), decodePng(b!)];
-        if (left.width !== right.width || left.height !== right.height) return true;
-        return (
-            pixelmatch(left.data, right.data, undefined, left.width, left.height, {threshold: 0.1}) >=
-            MIN_CHANGED_PIXELS
-        );
+    public differs(before: string, after: string): Promise<boolean> {
+        return new Promise((resolve, reject) => {
+            const worker = new Worker(this.compareWorker, {workerData: {before, after}});
+            worker.once('message', resolve);
+            worker.once('error', reject);
+            // After an answer this changes nothing; without one, nothing else would settle it.
+            worker.once('exit', () => reject(new Error('The pictures could not be compared.')));
+        });
     }
 
     public async removeFolder(folder: string): Promise<void> {
@@ -133,16 +131,18 @@ export class NodeScreenTools implements ScreenTools {
         const login = await this.loginEnv();
         if (signal?.aborted) throw new Error('stopped');
         const base: Record<string, string> = {CI: '1', GIT_TERMINAL_PROMPT: '0', GIT_LFS_SKIP_SMUDGE: '1'};
+        // git fetches a missing commit with the user's SSH agent; nothing jailed gets near it.
         for (const name of [...PASSED_ON, ...(jail ? [] : ['SSH_AUTH_SOCK', 'DOCKER_HOST'])]) {
             if (login[name]) base[name] = login[name]!;
         }
-        const tmp = path.join(this.workDir, 'tmp');
-        const home = path.join(this.workDir, 'home');
-        fs.mkdirSync(tmp, {recursive: true});
-        fs.mkdirSync(home, {recursive: true});
-        base.TMPDIR = tmp;
-        base.HOME = jail ? home : this.home;
-        const [file, argv] = jail ? this.jailed(command, args, jail.ports, base.PATH ?? '') : [command, [...args]];
+        base.HOME = jail ? jail.home : this.home;
+        base.TMPDIR = jail ? path.join(jail.home, 'tmp') : this.workDir;
+        let [file, argv] = [command, [...args]];
+        if (jail) {
+            const tools = this.toolsOnPath(base.PATH ?? '');
+            base.PATH = this.jailedPath(base.PATH ?? '', tools);
+            [file, argv] = this.jailed(command, args, jail, tools);
+        }
         const child = spawn(file, argv, {
             cwd,
             env: {...base, ...env},
@@ -164,26 +164,50 @@ export class NodeScreenTools implements ScreenTools {
     private jailed(
         command: string,
         args: readonly string[],
-        ports: readonly number[],
-        searchPath: string,
+        {writes, reads = [], ports, internet = false}: ScreenJail,
+        tools: readonly string[],
     ): [string, string[]] {
         // Without the sandbox a PR's code is not run at all.
         if (this.platform !== 'darwin') throw new Error('Pictures can only be taken on a Mac.');
-        const toolDirs = ['php', 'node'].flatMap((tool) => {
-            const found = searchPath
-                .split(':')
-                .map((dir) => path.join(dir, tool))
-                .find((file) => fs.existsSync(file));
-            return found ? [path.dirname(path.dirname(fs.realpathSync(found)))] : [];
-        });
+        // The sandbox compares real paths, and /var is a link to /private/var.
+        // Only the work folder's own: what is in it, jailed code may have made a link.
+        const workDir = fs.realpathSync(this.workDir);
+        const real = (folder: string) => path.join(workDir, path.relative(this.workDir, folder));
         const profile = jailProfile({
-            // The sandbox compares real paths, and /var is a link to /private/var.
-            workDir: fs.realpathSync(this.workDir),
-            home: fs.realpathSync(this.home),
-            toolDirs: toolDirs.filter((dir) => dir.startsWith(`${this.home}/`)),
+            workDir,
+            writes: writes.map(real),
+            tools: [...tools, ...reads.map(real)],
             ports,
+            internet,
         });
         return ['/usr/bin/sandbox-exec', ['-p', profile, command, ...args]];
+    }
+
+    /** What of the tools' own installs is under the user's home, and so has to be let through. */
+    private toolsOnPath(searchPath: string): string[] {
+        const home = fs.realpathSync(this.home);
+        const found = ['php', 'node', 'composer'].flatMap((tool) => {
+            const file = searchPath
+                .split(':')
+                .map((dir) => path.join(dir, tool))
+                .find((candidate) => fs.existsSync(candidate));
+            return file ? [toolFolder(fs.realpathSync(file), home), file] : [];
+        });
+        return found.filter((file) => this.inHome(file));
+    }
+
+    /** The search path without the user's own folders, whose programs the jail could not read. */
+    private jailedPath(searchPath: string, tools: readonly string[]): string {
+        const holdsTool = (dir: string) =>
+            tools.some((tool) => tool.startsWith(`${dir}/`) || `${dir}/`.startsWith(`${tool}/`));
+        return searchPath
+            .split(':')
+            .filter((dir) => dir && (!this.inHome(dir) || holdsTool(dir)))
+            .join(':');
+    }
+
+    private inHome(file: string): boolean {
+        return [this.home, fs.realpathSync(this.home)].some((home) => file.startsWith(`${home}/`));
     }
 }
 

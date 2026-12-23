@@ -151,6 +151,38 @@ test('a changed partial leads to the Blade views that include it, and a bundle t
     assert.deepEqual([partial, component, bundle], [['/users'], ['/users'], ['/app']]);
 });
 
+test("a page only the front end's router knows is opened under the route that leaves it the address", () => {
+    /* Given */
+    const sources = new Map([
+        [
+            'app/Http/Controllers/AppController.php',
+            controller('AppController', "public function show() { return view('app'); }"),
+        ],
+        ['resources/views/app.blade.php', "@vite(['resources/js/app.tsx'])"],
+        ['resources/js/app.tsx', "import {Root} from './Root';"],
+        [
+            'resources/js/Root.tsx',
+            `import {Day} from './Pages/Day';
+             import {Clients, Client} from './Pages/Clients';
+             <Route path="clients" element={<Clients />} />
+             <Route path="clients/:id" element={<Client />}><Route path="day" element={<Day />} /></Route>
+             <Route path="reports"><Route path="day" element={<Day />} /></Route>
+             <Route path="timesheet" element={<Day />} />
+             <Route path="*" element={<Day />} />`,
+        ],
+        ['resources/js/Pages/Day.tsx', "import {lanes} from './lanes';"],
+        ['resources/js/Pages/lanes.ts', ''],
+        ['resources/js/Pages/Clients.tsx', ''],
+    ]);
+    const routes = [route('/app/{path?}', 'AppController@show')];
+
+    /* When */
+    const pages = plan(['resources/js/Pages/lanes.ts'], sources, routes);
+
+    /* Then */
+    assert.deepEqual(pages, ['/app/reports/day', '/app/timesheet', '/app']);
+});
+
 test('a page the settings name for the changed files comes first, and there are never more than six', () => {
     /* Given */
     const pages = [1, 2, 3, 4, 5, 6].map((n) => ({name: `P${n}`, path: `/p${n}`, files: ['resources/js/lib/']}));

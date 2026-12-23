@@ -18,6 +18,8 @@ export function createReviewScreens(deps: {
     readonly settingsFile: string;
     /** `review-screenshots` in the data dir, where the review page reads them. */
     readonly picturesDir: string;
+    /** The built `workers/compare-pictures.js`. */
+    readonly compareWorker: string;
     readonly loginEnv: () => Promise<Record<string, string | undefined>>;
     readonly log: Logger;
 }): ReviewScreens {
@@ -26,12 +28,13 @@ export function createReviewScreens(deps: {
     const workDir = path.join(os.tmpdir(), `switchboard-screens-${id}`);
     return new ReviewScreens({
         files: new NodeFileSystem(),
-        tools: new NodeScreenTools(deps.loginEnv, workDir, os.homedir()),
+        tools: new NodeScreenTools(deps.loginEnv, workDir, os.homedir(), deps.compareWorker),
         clock: systemClock,
         timers: systemTimers,
         log: deps.log,
         settingsFile: deps.settingsFile,
         picturesDir: deps.picturesDir,
         workDir,
+        cacheDir: `${workDir}-packages`,
     });
 }

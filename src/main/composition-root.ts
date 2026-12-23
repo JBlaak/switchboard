@@ -1906,6 +1906,7 @@ export function buildContainer(): Container {
     const reviewScreens = createReviewScreens({
         settingsFile: fs.join(resolveDataDir(), 'review-screens.json'),
         picturesDir: fs.join(resolveDataDir(), 'review-screenshots'),
+        compareWorker: path.join(appDir(), 'workers', 'compare-pictures.js'),
         loginEnv: toolEnv,
         log,
     });
