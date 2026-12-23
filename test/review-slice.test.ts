@@ -95,3 +95,28 @@ test('a raise being written is kept until it is raised or cancelled, and longer 
     assert.equal(run(typed, more, kept).writing.n1!.length, 1);
     assert.deepEqual(run(typed, more, {...kept, kept: null}).writing.n1, []);
 });
+
+test('instructions for a Fix stay until its session runs, and are not lost to another act', () => {
+    /* Given */
+    const fix: RendererEvent = {type: 'reviewDraftChanged', noteId: 'n1', draft: {fix: 'Rename it.'}};
+    const started: RendererEvent = {type: 'reviewFixStarted', noteId: 'n1'};
+    const ended = (error: string | null): RendererEvent => ({
+        type: 'reviewFixEnded',
+        id: 'f1',
+        noteId: 'n1',
+        where: 'shop #42',
+        error,
+    });
+
+    /* When */
+    const failed = run(fix, started, ended('its branch is in a fork.'));
+    const runs = run(fix, started, ended(null));
+    const posted = run(fix, {type: 'reviewActStarted', act: POST}, {type: 'reviewActFinished', id: 'a1', error: null});
+
+    /* Then */
+    assert.deepEqual(run(fix, started, started).fixing, ['n1']);
+    assert.deepEqual([failed.fixing, failed.drafts.n1!.fix], [[], 'Rename it.']);
+    assert.equal(failed.notices[0]!.text, 'No session was started for shop #42: its branch is in a fork.');
+    assert.deepEqual([runs.fixing, runs.drafts.n1!.fix, runs.notices[0]!.tone], [[], '', 'done']);
+    assert.equal(posted.drafts.n1!.fix, 'Rename it.');
+});

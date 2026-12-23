@@ -296,6 +296,31 @@ export function newSessionMessage(
     ].join('\n');
 }
 
+/**
+ * What a Fix session starts on: the pull request, and what the user wants
+ * changed in their own words. The PR's title is left out: a stranger may have
+ * written it. The first line is the session's title in the sidebar, so it must
+ * not begin as a review's does (`isReviewTitle`).
+ */
+export function fixInstruction(
+    pr: Pick<StoryNote, 'repository' | 'number' | 'url' | 'headSha' | 'owner'> & {readonly branch: string},
+    instructions: string,
+): string {
+    const whose = pr.owner === 'own' ? 'my pull request' : "a colleague's pull request";
+    return [
+        `Fix pull request #${pr.number} of ${pr.repository}`,
+        '',
+        `You are on ${pr.branch}, the branch of ${whose}: ${pr.url}`,
+        `First bring it up to date with origin/${pr.branch}, and read the pull request (gh pr view ${pr.number}). I read it at ${short(pr.headSha)}.`,
+        '',
+        'Change this:',
+        '',
+        instructions.trim(),
+        '',
+        `When it is done and checked, commit it and push to the same pull request (git push origin HEAD:${pr.branch}). Do not open another one, and do not merge it.`,
+    ].join('\n');
+}
+
 function short(sha: string): string {
     return sha.slice(0, 7);
 }

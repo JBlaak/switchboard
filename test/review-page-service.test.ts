@@ -5,7 +5,7 @@ import {ReviewPageService} from '../src/application/services/workforce/review-pa
 import {WorkforceService} from '../src/application/services/workforce/workforce-service';
 import {WorkerJobRegistry} from '../src/application/services/workforce/worker-job-registry';
 import type {LandResult} from '../src/application/services/merge-manager-service';
-import type {PullRequestMessage} from '../src/application/services/workforce/pull-request-session';
+import type {PullRequestFix, PullRequestMessage} from '../src/application/services/workforce/pull-request-session';
 import type {WorkerDraftRequest, WorkerDraftResult} from '../src/application/services/workforce/worker-runs';
 import type {ReviewActionResult, ReviewPageView} from '../src/domain/workforce/review-page';
 import type {StoryNote} from '../src/domain/workforce/review-story';
@@ -45,10 +45,12 @@ function setup(fields: Partial<StoryNote> = {}) {
     const github = new FakeUserReviews();
     github.files.set(HEAD, [changedFile('src/a.ts', PATCH)]);
     const messages: PullRequestMessage[] = [];
+    const fixes: PullRequestFix[] = [];
     const lands: unknown[][] = [];
     const drafts: WorkerDraftRequest[] = [];
     const answers = {
         send: {ok: true} as ReviewActionResult,
+        fix: {ok: true} as ReviewActionResult,
         land: {ok: true, landed: {} as never} as LandResult,
         draft: {ok: true, text: ' Because. '} as unknown as WorkerDraftResult,
     };
@@ -61,6 +63,10 @@ function setup(fields: Partial<StoryNote> = {}) {
             send: (message) => {
                 messages.push(message);
                 return Promise.resolve(answers.send);
+            },
+            fix: (request) => {
+                fixes.push(request);
+                return Promise.resolve(answers.fix);
             },
         },
         merging: {
@@ -96,7 +102,21 @@ function setup(fields: Partial<StoryNote> = {}) {
         assert.ok(!('error' in view), JSON.stringify(view));
         return view;
     };
-    return {service, page, notes, workforce, store, github, messages, lands, drafts, answers, prepared, archived};
+    return {
+        service,
+        page,
+        notes,
+        workforce,
+        store,
+        github,
+        messages,
+        fixes,
+        lands,
+        drafts,
+        answers,
+        prepared,
+        archived,
+    };
 }
 
 const colleague = {owner: 'colleague'} as const;
@@ -567,4 +587,45 @@ test('what was kept of a PR goes when it closed, and stays when GitHub cannot sa
     /* Then */
     assert.equal(unknown, 1);
     assert.equal(store.rows.size, 0);
+});
+
+// ── Fix ──
+
+test("a Fix goes to a new session with the PR and the user's words, on a colleague's PR too, and the note stays", async () => {
+    for (const owner of ['own', 'colleague'] as const) {
+        /* Given */
+        const {service, workforce, fixes, messages} = setup({owner});
+
+        /* When */
+        const result = await service.reviewFix('n1', HEAD, 'Add a test.');
+
+        /* Then */
+        assert.deepEqual(result, {ok: true});
+        assert.deepEqual(
+            fixes.map(({story, instructions}) => [story.repository, story.number, story.owner, instructions]),
+            [['acme/web', 7, owner, 'Add a test.']],
+        );
+        assert.deepEqual(messages, []);
+        assert.equal(workforce.note('n1')!.state, 'for-you');
+    }
+});
+
+test('a Fix without instructions, on another head, or while one is starting is refused', async () => {
+    /* Given */
+    const {service, fixes} = setup();
+
+    /* When */
+    const empty = await service.reviewFix('n1', HEAD, '  ');
+    const moved = await service.reviewFix('n1', NEWER, 'Add a test.');
+    const [first, second] = await Promise.all([
+        service.reviewFix('n1', HEAD, 'Add a test.'),
+        service.reviewFix('n1', HEAD, 'Add a test.'),
+    ]);
+
+    /* Then */
+    assert.match(errorOf(empty), /Say what should change/);
+    assert.match(errorOf(moved), /New commits came in/);
+    assert.deepEqual(first, {ok: true});
+    assert.match(errorOf(second), /still on its way/);
+    assert.equal(fixes.length, 1);
 });

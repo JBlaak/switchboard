@@ -404,6 +404,10 @@ export type LocalEvent =
     /** Its Undo time is over: it goes to main. */
     | {type: 'reviewActSending'; id: string}
     | {type: 'reviewActFinished'; id: string; error: string | null}
+    /** Fix it was pressed: main starts a session on the PR. */
+    | {type: 'reviewFixStarted'; noteId: string}
+    /** It runs, or `error` says why not. */
+    | {type: 'reviewFixEnded'; id: string; noteId: string; where: string; error: string | null}
     /** Acts the last window closed on before they were done. */
     | {type: 'reviewActsLost'; acts: readonly StartedAct[]}
     | {type: 'reviewNoticeClosed'; id: string}

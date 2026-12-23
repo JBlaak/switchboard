@@ -556,3 +556,52 @@ test('a pull request that closes several issues has a button for each', async ({
     await expect(review(page).getByRole('button', {name: /^Fix in session/})).toHaveCount(2);
     expect(api.callsTo('openExternal')).toEqual([['https://github.com/acme/planner/issues/15']]);
 });
+
+test('Fix it starts a session with what was typed, on any PR; a refusal says why and keeps the text', async ({
+    page,
+    api,
+}) => {
+    /* Given */
+    let answer: {ok: true} | {error: string} = {error: 'Its branch is in a fork.'};
+    on(api, 'reviewFix', () => answer);
+    const box = page.getByRole('group', {name: 'Fix it in a new session'});
+    const what = box.getByLabel('What should change?');
+    const start = page.getByRole('button', {name: 'Start session'});
+    await openColleague(page);
+
+    /* When */
+    await page.getByRole('button', {name: 'Fix it…'}).click();
+
+    /* Then */
+    await expect(what).toBeFocused();
+    await expect(box).toContainText('It pushes the change to jane’s PR.');
+    await expect(start).toHaveAttribute('aria-disabled', 'true');
+
+    /* When */
+    await what.fill('Show the time too.');
+    await start.click();
+
+    /* Then */
+    await expect(page.getByTestId('review-notice')).toContainText(
+        'No session was started for shop #42: Its branch is in a fork.',
+    );
+    await expect(what).toHaveValue('Show the time too.');
+
+    /* When */
+    answer = {ok: true};
+    await start.click();
+
+    /* Then */
+    await expect(page.getByTestId('review-notice').last()).toContainText('A new session is fixing shop #42.');
+    await expect(box).toHaveCount(0);
+    const call = ['colleague', COLLEAGUE.headSha, 'Show the time too.'];
+    expect(calls(api, 'reviewFix')).toEqual([call, call]);
+
+    /* When: the user's own PR has it too */
+    await page.keyboard.press('k');
+
+    /* Then */
+    await expect(review(page, 'Review planner #191 · yours')).toBeVisible();
+    await page.getByRole('button', {name: 'Fix it…'}).click();
+    await expect(what).toHaveValue('');
+});

@@ -33,6 +33,9 @@ export function registerReviewPageHandlers(ipc: IpcRegistrar, app: Pick<Containe
     ipc.handle(INVOKE.reviewSendToSession, (noteId: unknown, headSha: unknown, extra: unknown) =>
         pages.reviewSendToSession(asNote(noteId), asText(headSha, 'head'), typeof extra === 'string' ? extra : ''),
     );
+    ipc.handle(INVOKE.reviewFix, (noteId: unknown, headSha: unknown, instructions: unknown) =>
+        pages.reviewFix(asNote(noteId), asText(headSha, 'head'), asText(instructions, 'set of instructions')),
+    );
     ipc.handle(INVOKE.reviewLand, (noteId: unknown, headSha: unknown) =>
         pages.reviewLand(asNote(noteId), asText(headSha, 'head')),
     );

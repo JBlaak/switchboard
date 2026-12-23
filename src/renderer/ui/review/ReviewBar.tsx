@@ -2,7 +2,8 @@
  * The bar at the foot of the review page. The user's own PR: Land it, and
  * Send to the session with every raise and a box for more. A colleague's:
  * Post review, whose box holds the verdict (none is chosen for the user), the
- * text and every raise as the comment it is posted as.
+ * text and every raise as the comment it is posted as. Either: Fix it, whose box
+ * holds what a new session on the PR's branch should change.
  *
  * Something still open is asked about once; then the act waits under its Undo
  * toast (`ReviewToasts`), and the bar with it.
@@ -19,7 +20,7 @@ import {
 import {anchorLabel} from '../../../domain/workforce/review-code';
 import {dispatch} from '../../state/app-store';
 import {chosenVerdict, typedAct} from '../../state/review-slice';
-import {actBlocked, cancelRaise, removeRaise, saveRaise, startAct, writeRaise} from './review-actions';
+import {actBlocked, cancelRaise, removeRaise, saveRaise, startAct, startFix, writeRaise} from './review-actions';
 import type {JSX} from 'react';
 import type {Raise, ReviewPageView} from '../../../domain/workforce/review-page';
 import type {AskedAct, ReviewAct, StrayRaise} from '../../../domain/workforce/review-view';
@@ -28,11 +29,12 @@ import type {StoryNote} from '../../../domain/workforce/review-story';
 
 /** What is open above the bar: the box, and over it the question before an act. */
 export interface BarAsking {
-    readonly box: boolean;
+    /** `act`: Send's or Post's. `fix`: what a new session should change. */
+    readonly box: 'act' | 'fix' | null;
     readonly question: AskedAct | null;
 }
 
-export const NOT_ASKING: BarAsking = {box: false, question: null};
+export const NOT_ASKING: BarAsking = {box: null, question: null};
 
 export function ReviewBar({
     noteId,
@@ -40,6 +42,7 @@ export function ReviewBar({
     view,
     draft,
     pending,
+    fixing,
     locked,
     asking,
     writing,
@@ -54,6 +57,8 @@ export function ReviewBar({
     view: ReviewPageView | null;
     draft: ReviewDraftText;
     pending: PendingAct | null;
+    /** A Fix session is being started. */
+    fixing: boolean;
     locked: boolean;
     asking: BarAsking;
     /** Every raise being written. */
@@ -89,11 +94,42 @@ export function ReviewBar({
     };
 
     const boxAct = typedAct(note, draft);
+    const fixText = draft.fix.trim();
     const problem = view && (boxAct ? actProblem(boxAct, view) : 'Choose a verdict first.');
+    const boxProblem = {
+        act: problem,
+        fix: fixText ? null : 'Say what should change first.',
+        none: null,
+    }[asking.box ?? 'none'];
+
+    const fix = async (): Promise<void> => {
+        if (locked || !fixText) return;
+        onRefused(null);
+        if (await startFix(noteId, note, fixText)) onAsking(NOT_ASKING);
+    };
 
     return (
         <footer className="rs-bar" aria-label="What to do">
-            {asking.box && view && !pending && (
+            {asking.box === 'fix' && view && !pending && (
+                <div className="rs-composer" role="group" aria-label="Fix it in a new session">
+                    <label className="rs-field">
+                        <span>What should change?</span>
+                        <textarea
+                            ref={focusAtEnd}
+                            rows={4}
+                            readOnly={fixing}
+                            value={draft.fix}
+                            onChange={(e) => change({fix: e.target.value})}
+                        />
+                    </label>
+                    <p className="rs-quiet">
+                        {own
+                            ? 'Starts a new session on this PR’s branch. It pushes the change to this PR.'
+                            : `Starts a new session on this PR’s branch. It pushes the change to ${note.author ?? 'your colleague'}’s PR.`}
+                    </p>
+                </div>
+            )}
+            {asking.box === 'act' && view && !pending && (
                 <div className="rs-composer" role="group" aria-label={own ? 'Send to the session' : 'Post review'}>
                     {!own && (
                         <fieldset className="rs-verdicts">
@@ -150,28 +186,45 @@ export function ReviewBar({
             ) : (
                 <div className="rs-bar-row">
                     <span className="rs-bar-says" role="status">
-                        {barText(view, pending, asking.box ? problem : null)}
+                        {fixing ? 'Starting a session…' : barText(view, pending, boxProblem)}
                     </span>
                     {asking.box ? (
                         <>
                             <button type="button" className="sw-btn" onClick={() => onAsking(NOT_ASKING)}>
                                 Close
                             </button>
-                            <button
-                                type="button"
-                                className="sw-btn is-primary"
-                                aria-disabled={locked || problem !== null}
-                                onClick={() => boxAct && problem === null && void press(boxAct)}>
-                                {own ? counted('Send', raises.length) : 'Post review'}
-                            </button>
+                            {asking.box === 'fix' ? (
+                                <button
+                                    type="button"
+                                    className="sw-btn is-primary"
+                                    aria-disabled={locked || !fixText}
+                                    onClick={() => void fix()}>
+                                    Start session
+                                </button>
+                            ) : (
+                                <button
+                                    type="button"
+                                    className="sw-btn is-primary"
+                                    aria-disabled={locked || problem !== null}
+                                    onClick={() => boxAct && problem === null && void press(boxAct)}>
+                                    {own ? counted('Send', raises.length) : 'Post review'}
+                                </button>
+                            )}
                         </>
                     ) : (
                         <>
                             <button
                                 type="button"
+                                className="sw-btn"
+                                aria-disabled={locked}
+                                onClick={() => !locked && onAsking({box: 'fix', question: null})}>
+                                Fix it…
+                            </button>
+                            <button
+                                type="button"
                                 className={'sw-btn' + (own ? '' : ' is-primary')}
                                 aria-disabled={locked}
-                                onClick={() => !locked && onAsking({box: true, question: null})}>
+                                onClick={() => !locked && onAsking({box: 'act', question: null})}>
                                 {counted(own ? 'Send to the session' : 'Post review…', raises.length)}
                             </button>
                             {own && (
@@ -189,6 +242,12 @@ export function ReviewBar({
             )}
         </footer>
     );
+}
+
+/** The box was asked for to type in, so it has the focus, after what was typed before. */
+function focusAtEnd(field: HTMLTextAreaElement | null): void {
+    field?.focus();
+    field?.setSelectionRange(field.value.length, field.value.length);
 }
 
 function barText(view: ReviewPageView | null, pending: PendingAct | null, problem: string | null): string {

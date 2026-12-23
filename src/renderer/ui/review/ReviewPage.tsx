@@ -77,6 +77,7 @@ function Review({noteId}: {noteId: string}): JSX.Element {
     const draft = useStore((state) => state.review.drafts[noteId]) ?? EMPTY_DRAFT;
     const writing = useStore((state) => state.review.writing[noteId]) ?? NOT_WRITING;
     const pending = useStore((state) => actFor(state.review, noteId));
+    const fixing = useStore((state) => state.review.fixing.includes(noteId));
 
     const [failed, setFailed] = useState<string | null>(null);
     const [refused, setRefused] = useState<string | null>(null);
@@ -138,7 +139,7 @@ function Review({noteId}: {noteId: string}): JSX.Element {
             const at = e.target as HTMLElement;
             if (at !== document.body && !root.current?.contains(at)) return;
             const inField = at.matches('textarea, select, [contenteditable="true"], input:not([type="radio"])');
-            const open = asking.box || (question !== null && !stale);
+            const open = asking.box !== null || (question !== null && !stale);
             const action = reviewKeyAction(e.key, {inField, asking: open, panel: target !== null});
             if (!action) return;
             e.preventDefault();
@@ -153,7 +154,7 @@ function Review({noteId}: {noteId: string}): JSX.Element {
     }, [asking, question, stale, target, step, show]);
 
     const code: CodeOpener = useMemo(() => ({current: target, open: show}), [target, show]);
-    const locked = view === null || pending !== null || live === null;
+    const locked = view === null || pending !== null || fixing || live === null;
     const place = queue.indexOf(noteId);
 
     if (!note) {
@@ -180,7 +181,7 @@ function Review({noteId}: {noteId: string}): JSX.Element {
     };
     const anchor = target && picked && {path: target.path, startLine: picked.startLine, endLine: picked.endLine};
     const mine = writing.filter((raise) => raise.headSha === note.headSha);
-    const strays = view ? strayRaises(writing, {note, state, picked: anchor, box: asking.box}) : [];
+    const strays = view ? strayRaises(writing, {note, state, picked: anchor, box: asking.box === 'act'}) : [];
     const item = (entry: NonNullable<typeof story>['decisions' | 'findings'][number]): JSX.Element => (
         <StoryItem
             key={entry.id}
@@ -323,13 +324,14 @@ function Review({noteId}: {noteId: string}): JSX.Element {
                 view={view}
                 draft={draft}
                 pending={pending}
+                fixing={fixing}
                 locked={locked}
                 asking={stale ? {...asking, question: null} : asking}
                 writing={writing}
                 strays={strays}
                 refused={refused}
                 onShow={({raise, place}) => {
-                    if (place === 'box') setAsking({box: true, question: null});
+                    if (place === 'box') setAsking({box: 'act', question: null});
                     else if (raise.anchor) show({path: raise.anchor.path, anchor: raise.anchor});
                 }}
                 onAsking={setAsking}

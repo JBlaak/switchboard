@@ -13,7 +13,7 @@
  * lines it was opened on: going elsewhere or a new story never loses it, and
  * never moves it to something else.
  */
-import {actDone, actFailed} from '../../domain/workforce/review-view';
+import {actDone, actFailed, fixEnded} from '../../domain/workforce/review-view';
 import type {ReviewAct} from '../../domain/workforce/review-view';
 import type {Raise, ReviewPageView, ReviewVerdictChoice} from '../../domain/workforce/review-page';
 import type {StoryNote} from '../../domain/workforce/review-story';
@@ -23,10 +23,12 @@ import type {RendererEvent} from './events';
 export interface ReviewDraftText {
     readonly body: string;
     readonly extra: string;
+    /** What a Fix session is told to change. */
+    readonly fix: string;
     readonly verdict: {readonly headSha: string; readonly choice: ReviewVerdictChoice} | null;
 }
 
-export const EMPTY_DRAFT: ReviewDraftText = {body: '', extra: '', verdict: null};
+export const EMPTY_DRAFT: ReviewDraftText = {body: '', extra: '', fix: '', verdict: null};
 
 /** An act the user pressed. */
 export interface StartedAct {
@@ -58,13 +60,22 @@ export interface ReviewSliceState {
     /** Raises being written, or rewritten under the id they have; each until it is raised or cancelled. */
     readonly writing: Readonly<Record<string, readonly Raise[]>>;
     readonly acts: readonly PendingAct[];
+    /** The notes whose Fix session is being started. */
+    readonly fixing: readonly string[];
     readonly notices: readonly ReviewNotice[];
 }
 
 /** Stable, for selectors. */
 export const NOT_WRITING: readonly Raise[] = [];
 
-export const initialReviewState: ReviewSliceState = {views: {}, drafts: {}, writing: {}, acts: [], notices: []};
+export const initialReviewState: ReviewSliceState = {
+    views: {},
+    drafts: {},
+    writing: {},
+    acts: [],
+    fixing: [],
+    notices: [],
+};
 
 export function reviewReducer(state: ReviewSliceState, event: RendererEvent): ReviewSliceState {
     switch (event.type) {
@@ -135,7 +146,29 @@ export function reviewReducer(state: ReviewSliceState, event: RendererEvent): Re
                 notices: [...state.notices, notice],
             };
             // What was typed stays until it went through.
-            return event.error === null ? withDraft(next, act.noteId, EMPTY_DRAFT) : next;
+            if (event.error !== null) return next;
+            // Instructions for a Fix are not part of it.
+            const {fix: _fix, ...sent} = EMPTY_DRAFT;
+            return withDraft(next, act.noteId, sent);
+        }
+
+        case 'reviewFixStarted':
+            return state.fixing.includes(event.noteId) ? state : {...state, fixing: [...state.fixing, event.noteId]};
+
+        case 'reviewFixEnded': {
+            const {id, noteId, where, error} = event;
+            const notice: ReviewNotice = {
+                id,
+                noteId,
+                tone: error === null ? 'done' : 'failed',
+                text: fixEnded(where, error),
+            };
+            const next = {
+                ...state,
+                fixing: state.fixing.filter((entry) => entry !== noteId),
+                notices: [...state.notices, notice],
+            };
+            return error === null ? withDraft(next, noteId, {fix: ''}) : next;
         }
 
         case 'reviewActsLost': {

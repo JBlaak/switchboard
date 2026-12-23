@@ -11,13 +11,18 @@
  *   middle of a turn is left alone, and says so.
  * - **None left** (or its folder is gone): a new session in a worktree on the
  *   PR's branch starts with the message.
+ *
+ * **Fix** (`fix`) skips all that: always a new session on the PR's branch, in
+ * the worktree the branch has or a new one. Not while another session is in
+ * the middle of a turn there: two would edit the same files.
  */
 import {isErrandBranch} from '../../../domain/merge-manager/errands';
 import {isSamePullRequest} from '../../../domain/merge-manager/archive-on-merge';
 import {isRemoteProjectPath} from '../../../domain/project/remote-target';
 import {sameRepository} from '../../../domain/project/repo-url';
-import {newSessionMessage} from '../../../domain/workforce/review-actions';
+import {fixInstruction, newSessionMessage} from '../../../domain/workforce/review-actions';
 import type {ReviewActionResult} from '../../../domain/workforce/review-page';
+import type {StoryNote} from '../../../domain/workforce/review-story';
 import type {SessionOptions} from '../../../domain/launch/session-options';
 import type {Timers} from '../../ports/clock';
 import type {GitWorktrees} from '../../ports/git-workspace';
@@ -64,6 +69,12 @@ export interface PullRequestMessage {
     readonly text: string;
 }
 
+export interface PullRequestFix {
+    readonly story: Pick<StoryNote, 'repository' | 'number' | 'url' | 'headSha' | 'owner'>;
+    /** What to change, in the user's words. */
+    readonly instructions: string;
+}
+
 export class PullRequestSession {
     constructor(private readonly deps: PullRequestSessionDeps) {}
 
@@ -78,6 +89,36 @@ export class PullRequestSession {
         } catch (err) {
             return {error: (err as Error).message || 'The session could not be reached.'};
         }
+    }
+
+    /** Start a new session on the PR's branch with the user's instructions, or say why not. Never throws. */
+    public async fix({story, instructions}: PullRequestFix): Promise<ReviewActionResult> {
+        try {
+            const pr = await this.deps.github.pullRequestNow(story.repository, story.number);
+            if (!pr) return {error: 'GitHub could not be read, so there is no branch to start a session on.'};
+            if (pr.state !== 'open') return {error: `The pull request is ${pr.state}.`};
+            const at = await this.checkoutFor(pr, story.repository);
+            if ('error' in at) return at;
+            const prepared = await this.deps.worktrees.prepare({...at, existing: 'reuse'});
+            if (!prepared.ok) return {error: prepared.reason};
+            const {worktreePath} = prepared;
+            if (this.busyIn(worktreePath)) {
+                return {error: 'Another session is working in its worktree. Try again when its turn is over.'};
+            }
+            return await this.startIn(worktreePath, story, fixInstruction({...story, branch: pr.branch}, instructions));
+        } catch (err) {
+            return {error: (err as Error).message || 'The session could not be started.'};
+        }
+    }
+
+    /** Whether a session is in the middle of a turn in this folder or below it. */
+    private busyIn(folder: string): boolean {
+        const {prompter} = this.deps;
+        return this.deps.sessions().some(({sessionId, projectPath}) => {
+            if (projectPath !== folder && !projectPath.startsWith(folder + '/')) return false;
+            const running = prompter.runningId(sessionId);
+            return running !== null && prompter.isBusy(running);
+        });
     }
 
     /** The session that opened the PR, still there to talk to; null when there is none. */
