@@ -13,7 +13,7 @@ export function SecretaryDraft({draft}: {draft: unknown}): JSX.Element | null {
     if (!parsed) return null;
     if (parsed.kind === 'prep') {
         return (
-            <div className="wb-draft" aria-label="Prep note">
+            <div className="wb-draft">
                 <p className="wb-draft-text">{parsed.prep}</p>
             </div>
         );

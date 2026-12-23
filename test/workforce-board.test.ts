@@ -7,7 +7,7 @@ import {
     breakLine,
     canChange,
     diffRows,
-    doneLine,
+    keptChoice,
     memoryCause,
     noteActions,
     noteYesLabel,
@@ -64,29 +64,6 @@ test('a note is answered by its kind: prepared, Needs you, or a memory tidy-up',
 
     /* Then */
     assert.deepEqual(kinds, ['prepared', 'needs-you', 'memory']);
-});
-
-test('Done today says how each note ended', () => {
-    /* Given */
-    const ended = [
-        note({state: 'done', outcome: 'sent'}),
-        note({state: 'done', outcome: 'dropped'}),
-        note({state: 'done', outcome: 'taken-over'}),
-        note({state: 'done', outcome: 'stale'}),
-        note({state: 'done', outcome: 'dismissed'}),
-    ];
-
-    /* When */
-    const lines = ended.map(doneLine);
-
-    /* Then */
-    assert.deepEqual(lines, [
-        'Review ready for #12',
-        'Review ready for #12 · dropped',
-        'Review ready for #12 · taken over',
-        'Review ready for #12 · no longer needed',
-        'Review ready for #12 · dismissed',
-    ]);
 });
 
 test('notes answered today with a memory change waiting are still for you to answer', () => {
@@ -234,4 +211,30 @@ test('J and K step through the notes and stop at the ends', () => {
     assert.deepEqual([first, next, end, back], ['a', 'b', 'c', 'a']);
     assert.equal(stepNote([], null, 1), null);
     assert.deepEqual(boardKeyAction('j', null), {kind: 'step', step: 1});
+});
+
+test('1 and 2 switch the view, with or without a note chosen', () => {
+    /* When */
+    const actions = [boardKeyAction('1', null), boardKeyAction('2', note())];
+
+    /* Then */
+    assert.deepEqual(actions, [
+        {kind: 'view', view: 'for-you'},
+        {kind: 'view', view: 'done'},
+    ]);
+});
+
+test('after an answer the next note opens, or the one before at the end', () => {
+    /* Given */
+    const before = ['a', 'b', 'c'];
+
+    /* When */
+    const kept = keptChoice(before, ['new', 'a', 'b', 'c'], 'a');
+    const next = keptChoice(before, ['a', 'c'], 'b');
+    const last = keptChoice(before, ['a', 'b'], 'c');
+    const none = keptChoice(before, [], 'a');
+    const first = keptChoice([], ['a', 'b'], null);
+
+    /* Then */
+    assert.deepEqual([kept, next, last, none, first], ['a', 'c', 'b', null, 'a']);
 });

@@ -101,7 +101,7 @@ A worker's own page: what it is doing, its history, its memory and how it works 
 _Avoid_: Stall, profile
 
 **Board**:
-The whiteboard in the office where workers put notes for the user. It has For you, Doing now, Tonight and Done today.
+The whiteboard in the office where workers put notes for the user. It has two views, For you and Done today, each a list with the chosen item in full beside it.
 _Avoid_: Notice board, inbox, feed
 
 **Note**:
@@ -125,7 +125,7 @@ Hires talking to each other about one piece of work: the one doing it asks colle
 _Avoid_: Meeting (that is the calendar's), chat, thread
 
 **Done today**:
-Where an answered or no-longer-needed note goes, with a link to what was sent. It clears overnight; the worker's desk keeps the history.
+The board's view of what each worker finished since midnight: answered and no-longer-needed notes with what was sent, what came of work a yes started, the pull requests that merged and the scheduled runs. It clears overnight; the worker's desk keeps the history.
 
 **Take over**:
 To move a worker's session into the user's own session list, after which the worker lets go of it.

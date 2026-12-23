@@ -49,6 +49,7 @@ import {workforceView} from '../../../domain/workforce/view';
 import type {Huddle, HuddleLine} from '../../../domain/workforce/huddle';
 import type {BreakState} from '../../../domain/workforce/break';
 import type {JobId, NewJob} from '../../../domain/workforce/catalogue';
+import type {WorkErrand} from '../../../domain/workforce/finish-work';
 import type {ManagerSwitches} from '../../../domain/workforce/hire';
 import type {MemoryDiff, Note, NoteInput, NoteResult} from '../../../domain/workforce/notes';
 import type {ReviewerNow, WorkerWeekView, WorkforceView} from '../../../domain/workforce/view';
@@ -89,6 +90,8 @@ export interface WorkforceServiceDeps {
     huddles?: () => readonly Huddle[];
     /** What the Reviewer is at: her quiet line on the board, and which notes she is preparing. */
     reviewer?: () => ReviewerNow | null;
+    /** Every work errand, for what came of today's yeses; absent, there is none. */
+    work?: () => readonly WorkErrand[];
 }
 
 export class WorkforceService {
@@ -131,11 +134,17 @@ export class WorkforceService {
             this.weekOf,
             this.deps.huddles?.(),
             this.deps.reviewer?.() ?? null,
+            this.deps.work?.(),
         );
     }
 
     /** The Reviewer's quiet line, or what she is preparing, changed. */
     public reviewerChanged(): void {
+        this.push();
+    }
+
+    /** A work errand finished: Done today says what came of it. */
+    public workChanged(): void {
         this.push();
     }
 

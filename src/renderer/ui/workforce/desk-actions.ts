@@ -1,6 +1,6 @@
 /**
- * What a worker's desk does (#574): open it (a desk in the office, a row of
- * the board's Doing now) and close it back to where it came from, and the
+ * What a worker's desk does (#574): open it (a desk in the office, an
+ * open note on the board) and close it back to where it came from, and the
  * desk's own calls to main: its share, Look now, its memory files, talking to
  * it, its history and Let go.
  *

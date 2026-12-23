@@ -20,22 +20,16 @@
 
 /* ---- On the board ---- */
 .wb-story-where {
-    margin: -4px 0 0;
-    font-size: 12px;
-    color: var(--sb-text-faint);
+    margin: 0;
+    font-size: 14px;
+    color: var(--sb-text-dim);
 }
 
 .wb-story-counts {
     margin: 0;
-    font-size: 12px;
+    font-size: 13px;
     color: var(--sb-text-muted);
     font-variant-numeric: tabular-nums;
-}
-
-.wb-held {
-    margin: 0;
-    font-size: 12px;
-    color: var(--sb-text-faint);
 }
 
 /* ---- Header ---- */

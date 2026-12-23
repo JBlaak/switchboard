@@ -8,6 +8,7 @@ import {fakeRenderer, silentLog} from './support/fakes';
 import {MemoryWorkforceStore, RecordingJob, memorySettings} from './support/workforce';
 import type {LearnEvent} from '../src/application/services/workforce/workforce-service';
 import type {ManagerSwitches} from '../src/domain/workforce/hire';
+import type {WorkErrand} from '../src/domain/workforce/finish-work';
 import type {Note, NoteInput, NoteResult} from '../src/domain/workforce/notes';
 import type {WorkforceView} from '../src/domain/workforce/view';
 
@@ -440,4 +441,47 @@ test('the view carries the break, and a change of break is pushed and told to li
     const pushed = renderer.only('workforceChanged').map(([, view]) => (view as WorkforceView).break);
     assert.deepEqual(pushed, [{on: true, reason: 'battery', until: null}]);
     assert.equal(told.length, 1);
+});
+
+test('a work errand that finished is pushed with its closing note and link', () => {
+    /* Given */
+    const renderer = fakeRenderer();
+    const running: WorkErrand = {
+        id: 'e1',
+        worker: 'runner',
+        sessionId: 's1',
+        currentId: 's1',
+        worktree: '/w',
+        noteId: null,
+        title: 'Rename the flag',
+        startedAt: MORNING - 1000,
+        finished: null,
+        stoppedAt: null,
+        stoppedWhy: null,
+    };
+    const state = {errand: running};
+    const service = new WorkforceService({
+        store: new MemoryWorkforceStore(),
+        settings: memorySettings({[WORKFORCE_HIRED_KEY]: ['runner']}),
+        switches: () => ALL_SWITCHES_OFF,
+        jobs: new WorkerJobRegistry(),
+        archive: () => {},
+        renderer,
+        clock: {now: () => MORNING},
+        ids: {newId: () => 'n1'},
+        log: silentLog,
+        work: () => [state.errand],
+    });
+
+    /* When */
+    const link = 'https://github.com/acme/web/pull/214';
+    state.errand = {...running, finished: {outcome: 'done', note: 'All tests pass.', link, at: MORNING}};
+    service.workChanged();
+
+    /* Then */
+    const [push] = renderer.only('workforceChanged').map(([, view]) => view as WorkforceView);
+    assert.deepEqual(
+        push!.work!.map((work) => [work.state, work.said, work.link]),
+        [['finished', 'All tests pass.', link]],
+    );
 });

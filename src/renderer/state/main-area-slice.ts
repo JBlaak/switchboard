@@ -44,7 +44,7 @@ export type MainAreaRoute =
     | {readonly kind: 'scheduleManager'; readonly key: string | null}
     /** The workforce's board (#573), zoomed in from the office's whiteboard or the sidebar Workforce line. */
     | {readonly kind: 'board'}
-    /** A worker's desk (#574), opened from the office or the board's Doing now; Esc goes back there. */
+    /** A worker's desk (#574), opened from the office or an open note on the board; Esc goes back there. */
     | {readonly kind: 'desk'; readonly worker: JobId; readonly from: 'office' | 'board'}
     /** The review story of one PR, by its note on the board. */
     | {readonly kind: 'review'; readonly noteId: string}
@@ -141,7 +141,7 @@ export function mainAreaReducer(state: MainAreaState, event: RendererEvent, retu
         case 'boardClosed':
             return state.route.kind === 'board' ? routed(state, EMPTY) : state;
 
-        // A desk in the office, or a row of the board's Doing now (#574).
+        // A desk in the office, or an open note's Go to desk (#574).
         case 'deskOpened':
             return routed(state, {kind: 'desk', worker: event.worker, from: event.from});
 

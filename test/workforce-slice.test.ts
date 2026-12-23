@@ -152,3 +152,16 @@ test('with nobody hired every session is listed as before', () => {
     /* Then */
     assert.deepEqual(ids.sort(), listed().sort());
 });
+
+test('the board keeps its place while a desk covers it, and starts over when opened again', () => {
+    /* Given */
+    const moved = workforceReducer(pushed(), {type: 'boardMoved', to: {view: 'done', done: 'n1'}});
+
+    /* When */
+    const back = workforceReducer(moved, {type: 'deskClosed'});
+    const again = workforceReducer(back, {type: 'boardOpened'});
+
+    /* Then */
+    assert.deepEqual(back.board, {view: 'done', note: null, done: 'n1'});
+    assert.deepEqual(again.board, {view: 'for-you', note: null, done: null});
+});
