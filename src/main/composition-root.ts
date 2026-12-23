@@ -102,10 +102,11 @@ import {CalendarWorkingHours} from '../application/services/workforce/calendar-w
 import {WorkerLoop} from '../application/services/workforce/worker-loop';
 import {CorrespondentJob} from '../application/services/workforce/correspondent-job';
 import {ReviewerJob} from '../application/services/workforce/reviewer-job';
-import {StoryRuns} from '../application/services/workforce/story-runs';
-import {PullRequestAsks} from '../application/services/workforce/pull-request-asks';
-import {isSamePullRequest} from '../domain/merge-manager/archive-on-merge';
-import {landedKey} from '../domain/merge-manager/model';
+import {ReviewPageService} from '../application/services/workforce/review-page-service';
+import {PullRequestSession} from '../application/services/workforce/pull-request-session';
+import {BranchWorktrees} from '../application/services/support/branch-worktrees';
+import {FsReviewScreenshots} from '../infrastructure/fs/review-screenshots';
+import {SqliteReviewStore} from '../infrastructure/sqlite/review-store';
 import {HeadlessRun} from '../application/services/headless-run';
 import type {WorkerLook} from '../application/ports/worker-look';
 import {jobSpec} from '../domain/workforce/catalogue';
@@ -357,6 +358,8 @@ export interface Container {
     readonly bugTriage: BugTriageService;
     /** The workforce (#568): who is hired, the notes on the board, and the workers' sessions. */
     readonly workforce: WorkforceService;
+    /** The review page: a story note's diff, what the user raised, and Land, Send and Post. */
+    readonly reviewPages: ReviewPageService;
     /** Workers' memory files (#571): prompts, learning diffs, hiring answers, tidy-ups. */
     readonly workerMemory: WorkerMemory;
     /** Each job's adapter, once it has one (#575–#578); empty for now. */
@@ -1910,34 +1913,49 @@ export function buildContainer(): Container {
             asks: (repository, number) => pullRequestAsks.of(repository, number),
             log,
         }),
-        workforce: {
-            isHired: (job) => workforce.isHired(job),
-            openNotes: () => workforce.view().forYou.filter((note) => note.worker === 'reviewer'),
-            history: (worker) => workforce.history(worker),
-            note: (id) => workforce.note(id),
-            putUp: (input) => workforce.putUp(input),
-            redrafted: (id, draft, detail) => workforce.redrafted(id, draft, detail),
-        },
-        projectFor: checkoutOf,
-        landed: (repository, number) => {
-            const key = landedKey(repository, number);
-            const {lanes} = mergingHost?.state() ?? mergeManager.state();
-            return lanes.some((lane) => lane.pullRequests.some((pr) => pr.key === key));
-        },
-        sessionWorking: (repository, number) => {
-            const working = new Set(
-                registry
-                    .snapshot()
-                    .filter(([, live]) => !live.exited && !live.isPlainTerminal && live.cliBusy.busy)
-                    .map(([sessionId]) => sessionId),
-            );
-            return sessionsOn(repository, number).some((session) => working.has(session.sessionId));
-        },
-        canDraft: async () => 'ok' in (await workforceBudget.canStart('reviewer', 'draft')),
+    );
+    // The review page: what the user does with a story she prepared. Only this
+    // is handed the review that may approve (`submitUserReview`).
+    const reviewPages = new ReviewPageService({
+        store: new SqliteReviewStore(database.db),
+        github,
+        workforce,
+        session: new PullRequestSession({
+            sessions: sessionCandidates,
+            notTheirs: (sessionId) => workforce.workerOf(sessionId) !== null || fixErrands.isErrand(sessionId),
+            prompter,
+            launcher,
+            optionsFor: (projectPath) => defaultSessionOptions(settings.effective(projectPath)),
+            worktrees: new BranchWorktrees({
+                sessions: sessionCandidates,
+                transcripts: routedTranscripts,
+                git: workspace,
+                agentlessRemote,
+            }),
+            checkoutOf,
+            git: workspace,
+            github,
+            exists: (target) => fs.exists(target),
+            agentlessRemote,
+            renderer,
+            ids,
+            timers,
+            log,
+        }),
+        merging: mergingHost,
+        runs: workerRuns,
+        memory: workerMemory,
+        checkoutOf,
+        git: workspace,
+        exists: (target) => fs.exists(target),
+        screenshots: new FsReviewScreenshots(fs.join(resolveDataDir(), 'review-screenshots')),
+        // The Reviewer's own side of Prepare it goes here.
+        prepare: () => Promise.resolve({error: 'Patricia cannot prepare a pull request on request yet.'}),
         clock,
         log,
     });
-    workerJobs.register(reviewer);
+    mergingHost.onTransitions((transitions) => reviewPages.closed(transitions.merged));
+    void reviewPages.sweepClosed();
 
     // BlaakTasks (#248): built only while a URL is set, and again when it changes.
     // Starting from a task routes with its own Ask Patch, never cancelling the
@@ -2293,6 +2311,7 @@ export function buildContainer(): Container {
         bugFix: bugFixService,
         bugTriage: bugTriageService,
         workforce,
+        reviewPages,
         workerMemory,
         workerJobs,
         workforceBreaks,

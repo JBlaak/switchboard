@@ -118,10 +118,10 @@ interface WorkerRunBase {
     readonly maxBudgetUsd?: number | null;
     /** A send after the user's Yes (`SEND_INSTRUCTIONS`); looks only. */
     readonly sending?: boolean;
-    /** Whose Claude settings it loads; absent, the CLI's default. */
-    readonly settingSources?: 'user';
-    /** Refused, whatever the user's settings allow. */
-    readonly deniedTools?: readonly string[];
+    /** Load only the user's own Claude settings, not the folder's. */
+    readonly userSettingsOnly?: boolean;
+    /** The only built-in tools there are, whatever the user's settings allow. */
+    readonly onlyTools?: readonly string[];
 }
 
 export interface HeadlessLook extends WorkerRunBase {

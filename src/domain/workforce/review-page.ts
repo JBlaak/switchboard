@@ -24,7 +24,7 @@ export interface ReviewState {
     readonly raises: readonly Raise[];
     /** `<headSha>:<decision or finding id>`. */
     readonly agreed: readonly string[];
-    /** The commit last acted on, for "Changed since you saw it". */
+    /** The commit last acted on before the story's head, for "Changed since you saw it"; acting on this head keeps the marks. */
     readonly lastSeenSha: string | null;
     /** A review GitHub never answered for: the user says whether it arrived before another is posted. */
     readonly unconfirmedPost: {readonly headSha: string; readonly at: number} | null;

@@ -188,6 +188,12 @@ export function sent(note: Note, link: string | null, now: number): NoteResult {
     return refused ? {error: refused} : {ok: true, note: done(note, 'sent', now, {sentLink: link})};
 }
 
+/** The user did it themselves, from the note's own page (landed the PR, posted the review); `link` is where it went. */
+export function handled(note: Note, link: string | null, now: number): NoteResult {
+    const refused = forYou(note);
+    return refused ? {error: refused} : {ok: true, note: done(note, 'sent', now, {sentLink: link})};
+}
+
 /** Whether Yes may go to the worker now: a prepared note, for you, not being redrafted. */
 export function canSend(note: Note): string | null {
     if (note.state !== 'for-you') return 'That note was answered already.';

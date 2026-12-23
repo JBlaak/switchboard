@@ -281,3 +281,17 @@ test("a send run's system prompt allows the one approved action instead of forbi
     assert.equal(send[send.indexOf('--permission-mode') + 1], 'dontAsk');
     assert.equal(send[send.indexOf('--allowedTools') + 1], tools.join(','));
 });
+
+test("a run on someone's branch loads only the user's settings and has only the tools it was given", () => {
+    /* Given */
+    const draft = {sessionId: 's1', instruction: 'Why?', tools: ['Read'], connectors: []};
+
+    /* When */
+    const plain = draftArgs(draft);
+    const guarded = draftArgs({...draft, userSettingsOnly: true, onlyTools: ['Read', 'Grep']});
+
+    /* Then */
+    assert.ok(!plain.includes('--setting-sources') && !plain.includes('--tools'));
+    assert.equal(guarded[guarded.indexOf('--setting-sources') + 1], 'user');
+    assert.equal(guarded[guarded.indexOf('--tools') + 1], 'Read,Grep');
+});

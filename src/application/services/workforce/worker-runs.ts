@@ -56,10 +56,10 @@ export interface WorkerDraftRequest {
      * that knows its repository passes `WorkerMemory.promptBlock(worker, repo)`.
      */
     readonly systemPrompt?: string | null;
-    /** Give it the job's `deepTools` as well. */
-    readonly deep?: boolean;
-    /** Not stopped by the share or the cap: the user asked for it, or it finishes a step that was let through. */
-    readonly ungated?: boolean;
+    /** Load only the user's own Claude settings, not the folder's. */
+    readonly userSettingsOnly?: boolean;
+    /** Fewer tools than the job's, and no others whatever the user's settings allow. */
+    readonly onlyTools?: readonly string[];
     /** Minutes; `DRAFT_LIMIT_MINUTES` when absent. */
     readonly limitMinutes?: number;
 }
@@ -181,8 +181,11 @@ export class WorkerRuns implements WorkerLook {
                 start: request.start,
                 instruction: request.instruction,
                 model: request.model ?? DRAFT_MODEL,
-                tools: request.deep ? [...spec.allowedTools, ...(spec.deepTools ?? [])] : spec.allowedTools,
+                tools: request.onlyTools ?? spec.allowedTools,
                 connectors: jobConnectors(worker),
+                ...(request.userSettingsOnly ? {userSettingsOnly: true} : {}),
+                ...(request.onlyTools ? {onlyTools: request.onlyTools} : {}),
+                ...(request.limitMinutes === undefined ? {} : {limitMinutes: request.limitMinutes}),
                 systemPrompt: request.systemPrompt ?? this.deps.systemPrompt?.(worker, projectPath) ?? null,
                 maxBudgetUsd: request.ungated ? null : this.deps.budget.remainingUsd(worker),
                 ...(request.limitMinutes === undefined ? {} : {limitMinutes: request.limitMinutes}),

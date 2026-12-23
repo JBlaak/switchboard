@@ -103,15 +103,17 @@ import type {ReviewEvent} from '../../domain/session-work/review';
 import type {GitHubReviews, ReviewToPost} from '../../application/ports/github-reviews';
 import type {PreparationFacts, PullRequestId, ReviewRequests} from '../../domain/workforce/reviewer';
 import {REVIEW_REQUESTS_SEARCH} from '../../domain/workforce/reviewer';
+import {REVIEW_REQUESTS_QUERY, postedReviewUrl, reviewPath, reviewPayload, toReviewRequests} from './gh-reviews';
+import type {GitHubUserReviews, PullRequestNow, ReviewSubmission} from '../../application/ports/github-user-reviews';
+import type {PullRequestFile, UserReview} from '../../domain/workforce/review-actions';
 import {
-    REVIEW_REQUESTS_QUERY,
-    postedReviewUrl,
-    preparationQuery,
-    reviewPath,
-    reviewPayload,
-    toPreparationFacts,
-    toReviewRequests,
-} from './gh-reviews';
+    COMPARED_FILES_JQ,
+    PULL_REQUEST_JQ,
+    comparedFilesPath,
+    toComparedFiles,
+    toPullRequestNow,
+    userReviewPayload,
+} from './gh-user-reviews';
 import {systemClock, type Clock, type Timers} from '../../application/ports/clock';
 import type {Logger} from '../../application/ports/logger';
 import {BUDGET_ALIAS, GraphqlBudget, toBudgetAnswer, withBudget} from './graphql-budget';
@@ -161,6 +163,9 @@ const MAX_OUTPUT_BYTES = 64 * 1024 * 1024;
 /** `owner/repo`, both parts in GitHub's own alphabet. */
 const REPO = /^([A-Za-z0-9-]+)\/([A-Za-z0-9._-]+)$/;
 
+/** A commit, whole or cut short. */
+const COMMIT = /^[0-9a-f]{7,64}$/i;
+
 /** An Actions job's page, `…/actions/runs/<run>/job/<job>`, or a check run's, `…/runs/<id>`. */
 const ACTIONS_JOB_URL = /\/actions\/runs\/\d+\/jobs?\/(\d+)/;
 const CHECK_RUN_URL = /\/runs\/(\d+)(?:[/?#]|$)/;
@@ -201,7 +206,7 @@ function isAuthFailure(result: GhResult): boolean {
     return result.code === 4 || /HTTP 401|Bad credentials|gh auth login|not logged in/i.test(result.stderr);
 }
 
-export class GhCli implements GitHubCli, GitHubReviews {
+export class GhCli implements GitHubCli, GitHubReviews, GitHubUserReviews {
     private readonly run: GhRunner;
     private readonly budget: GraphqlBudget;
     private readonly clock: Clock;
@@ -763,18 +768,53 @@ export class GhCli implements GitHubCli, GitHubReviews {
         if (review.verdict !== 'COMMENT' && review.verdict !== 'REQUEST_CHANGES') {
             return {ok: false, reason: 'Only a comment or a change request is posted'};
         }
+        const result = await this.postReviewBody(repo, number, reviewPayload(review));
+        if (result.missing) return {ok: false, reason: 'gh is not installed'};
+        if (isAuthFailure(result)) return {ok: false, reason: 'gh is not signed in to github.com'};
+        if (result.code !== 0) return {ok: false, reason: failureReason(result)};
+        return {ok: true, url: postedReviewUrl(result.stdout)};
+    }
+
+    /** One review request, its body through a private temporary file that is gone right after. */
+    private async postReviewBody(repo: string, number: number, body: string): Promise<GhResult> {
         const folder = await mkdtemp(join(tmpdir(), 'switchboard-review-'));
         const file = join(folder, 'review.json');
         try {
-            await writeFile(file, reviewPayload(review), {encoding: 'utf8', mode: 0o600});
-            const result = await this.run(['api', '--method', 'POST', reviewPath(repo, number), '--input', file]);
-            if (result.missing) return {ok: false, reason: 'gh is not installed'};
-            if (isAuthFailure(result)) return {ok: false, reason: 'gh is not signed in to github.com'};
-            if (result.code !== 0) return {ok: false, reason: failureReason(result)};
-            return {ok: true, url: postedReviewUrl(result.stdout)};
+            await writeFile(file, body, {encoding: 'utf8', mode: 0o600});
+            return await this.run(['api', '--method', 'POST', reviewPath(repo, number), '--input', file]);
         } finally {
-            await rm(folder, {recursive: true, force: true});
+            await rm(folder, {recursive: true, force: true}).catch(() => {});
         }
+    }
+
+    // ── The review page's: what the user does with a story ──
+
+    public async pullRequestNow(repo: string, number: number): Promise<PullRequestNow | null> {
+        if (!issueRef(repo, number)) return null;
+        return toPullRequestNow(await this.getJson(`repos/${repo}/pulls/${number}`, PULL_REQUEST_JQ));
+    }
+
+    public async comparedFiles(repo: string, baseSha: string, headSha: string): Promise<PullRequestFile[] | null> {
+        if (!REPO.test(repo) || !COMMIT.test(baseSha) || !COMMIT.test(headSha)) return null;
+        return toComparedFiles(await this.getJson(comparedFilesPath(repo, baseSha, headSha), COMPARED_FILES_JQ));
+    }
+
+    /**
+     * Only an answer from GitHub, or `gh` never having asked, says nothing was
+     * posted. A timeout, a dropped connection or a 5xx does not: the review may
+     * be there.
+     */
+    public async submitUserReview(repo: string, number: number, review: UserReview): Promise<ReviewSubmission> {
+        if (!issueRef(repo, number) || !COMMIT.test(review.headSha)) {
+            return {kind: 'refused', reason: 'That review cannot be posted'};
+        }
+        const result = await this.postReviewBody(repo, number, userReviewPayload(review));
+        if (result.code === 0) return {kind: 'posted', url: postedReviewUrl(result.stdout)};
+        if (result.missing) return {kind: 'refused', reason: 'gh is not installed'};
+        if (isAuthFailure(result)) return {kind: 'refused', reason: 'gh is not signed in to github.com'};
+        const status = httpStatus(result.stderr);
+        const answered = status !== null && status >= 400 && status < 500 && status !== 408;
+        return {kind: answered ? 'refused' : 'unanswered', reason: failureReason(result)};
     }
 
     /** Run a mutation; answer its `data`, or why it did not go through. */

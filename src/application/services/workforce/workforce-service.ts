@@ -35,6 +35,7 @@ import {
     changed,
     dismissed,
     dropped,
+    handled,
     memoryAnswered,
     placeNote,
     redrafted,
@@ -238,6 +239,23 @@ export class WorkforceService {
         if (done.note.sessionId) this.archive(done.note.sessionId);
         this.push();
         return done;
+    }
+
+    /**
+     * The user did what the note is about on its own page (landed the PR,
+     * posted a review): done with the link, and its session archives. As with
+     * Yes, done is done even if the note went stale meanwhile.
+     */
+    public handled(id: string, link: string | null): NoteResult {
+        const note = this.notes.get(id);
+        if (!note) return {error: 'That note is gone.'};
+        const open: Note = note.outcome === 'stale' ? {...note, state: 'for-you', outcome: null, reason: null} : note;
+        const result = handled(open, link, this.deps.clock.now());
+        if ('error' in result) return result;
+        this.write(result.note);
+        if (result.note.sessionId) this.archive(result.note.sessionId);
+        this.push();
+        return result;
     }
 
     /** Change: keep the instruction and the note; the job redrafts it. */

@@ -257,6 +257,16 @@ const TABLES = [
     errand TEXT NOT NULL,
     started_at INTEGER NOT NULL
   )`,
+    // What the user did with a PR on the review page: agreed, raised, posted.
+    // One row per PR (repository lower-cased) until it closes, kept as JSON
+    // and read and written whole. Epoch ms.
+    `CREATE TABLE IF NOT EXISTS pull_request_reviews (
+    repository TEXT NOT NULL,
+    number INTEGER NOT NULL,
+    review TEXT NOT NULL,
+    updated_at INTEGER NOT NULL,
+    PRIMARY KEY (repository, number)
+  )`,
 ];
 
 const INDEXES = [
