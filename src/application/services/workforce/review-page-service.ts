@@ -41,11 +41,13 @@ import type {
     ReviewVerdictChoice,
 } from '../../../domain/workforce/review-page';
 import type {Anchor, StoryNote} from '../../../domain/workforce/review-story';
+import type {IssueKey} from '../../../domain/plan/model';
 import type {JobId} from '../../../domain/workforce/catalogue';
 import type {LandOptions} from '../../../domain/merge-manager/landed';
 import type {Note, NoteResult} from '../../../domain/workforce/notes';
 import type {Clock} from '../../ports/clock';
 import type {GitWorkspace} from '../../ports/git-workspace';
+import type {GitHubCli} from '../../ports/github-cli';
 import type {GitHubUserReviews} from '../../ports/github-user-reviews';
 import type {Logger} from '../../ports/logger';
 import type {ReviewScreenshots} from '../../ports/review-screenshots';
@@ -69,7 +71,7 @@ export type PrepareStory = (noteId: string, options: {deep: boolean}) => Promise
 
 export interface ReviewPageServiceDeps {
     store: ReviewStore;
-    github: GitHubUserReviews;
+    github: GitHubUserReviews & Pick<GitHubCli, 'closingIssues'>;
     workforce: {note(id: string): Note | null; handled(id: string, link: string | null): NoteResult};
     /** The session that wrote the PR (`PullRequestSession`). */
     session: {send(message: PullRequestMessage): Promise<ReviewActionResult>};
@@ -114,7 +116,10 @@ export class ReviewPageService implements ReviewPageApi {
         if ('error' in found) return found;
         const {story} = found;
         if ('error' in this.read(story)) return {error: UNREADABLE};
-        const pr = await this.deps.github.pullRequestNow(story.repository, story.number);
+        const [pr, issues] = await Promise.all([
+            this.deps.github.pullRequestNow(story.repository, story.number),
+            this.closedIssues(story),
+        ]);
         const baseSha = story.baseSha ?? pr?.baseSha ?? null;
         const now = baseSha ? await this.compared(story.repository, baseSha, story.headSha) : null;
 
@@ -142,6 +147,7 @@ export class ReviewPageService implements ReviewPageApi {
             },
             files: now ? markChanged(now, then) : null,
             newerHead: pr && pr.headSha !== story.headSha ? pr.headSha : null,
+            issues,
         };
     }
 
@@ -480,6 +486,18 @@ export class ReviewPageService implements ReviewPageApi {
     private done(noteId: string, link: string): void {
         const result = this.deps.workforce.handled(noteId, link);
         if ('error' in result) this.deps.log.warn(`[review] note ${noteId} not put away: ${result.error}`);
+    }
+
+    /** The issues the PR closes. Only a link hangs on them, so the page goes on without when they cannot be read. */
+    private async closedIssues(story: StoryNote): Promise<readonly IssueKey[]> {
+        try {
+            const answers = await this.deps.github.closingIssues(story.repository, [story.number]);
+            if (answers) return answers.find((answer) => answer.number === story.number)?.closes ?? [];
+            this.deps.log.warn(`[review] ${where(story)}: the issues it closes could not be read`);
+        } catch (err) {
+            this.deps.log.warn(`[review] ${where(story)}: the issues it closes not read:`, (err as Error).message);
+        }
+        return [];
     }
 
     private async compared(

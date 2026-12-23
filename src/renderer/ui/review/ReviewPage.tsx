@@ -20,6 +20,7 @@ import {CloseIcon} from '../merge-manager/CloseIcon';
 import {LineCounts} from '../session-work/LineCounts';
 import {InlineMarkdown} from '../grill/Markdown';
 import {openLink} from '../pr-view/actions';
+import {issueUrl} from '../session-work/plan/describe';
 import {clock} from '../../../domain/workforce/board';
 import {EMPTY_REVIEW_STATE, openDecisions} from '../../../domain/workforce/review-page';
 import {isStoryNote, storyBrief, storyCounts, storyWhere} from '../../../domain/workforce/review-story';
@@ -52,6 +53,7 @@ import {Section, StoryAnswers} from './StoryAnswers';
 import {StoryItem} from './StoryItem';
 import {openNotes} from '../../../domain/workforce/view';
 import type {JSX, ReactNode} from 'react';
+import type {IssueKey} from '../../../domain/plan/model';
 import type {ReviewFile} from '../../../domain/workforce/review-page';
 import type {LineRange} from '../../../domain/workforce/review-code';
 import type {CodeTarget} from '../../../domain/workforce/review-view';
@@ -206,6 +208,7 @@ function Review({noteId}: {noteId: string}): JSX.Element {
                 place={place === -1 ? null : `${place + 1} of ${queue.length} waiting`}
                 atStart={place <= 0}
                 atEnd={place === queue.length - 1}
+                issues={view?.issues}
                 step={step}>
                 <a
                     href={note.url}
@@ -341,6 +344,7 @@ function Header({
     place,
     atStart = false,
     atEnd = false,
+    issues = [],
     step,
     children,
 }: {
@@ -349,6 +353,8 @@ function Header({
     place: string | null;
     atStart?: boolean;
     atEnd?: boolean;
+    /** The issues the PR closes: a button to each. */
+    issues?: readonly IssueKey[];
     step(by: 1 | -1): void;
     children?: ReactNode;
 }): JSX.Element {
@@ -367,6 +373,19 @@ function Header({
                     <span className="sw-title">{title}</span>
                     <div className="sw-subline rs-pr">{children}</div>
                 </div>
+                {issues.map((issue) => {
+                    const name = `${issue.repository}#${issue.number}`;
+                    return (
+                        <button
+                            key={name}
+                            type="button"
+                            className="sw-btn"
+                            title={`Open ${name} on GitHub`}
+                            onClick={() => openLink(issueUrl(issue))}>
+                            Fix in session{issues.length > 1 && ` #${issue.number}`}
+                        </button>
+                    );
+                })}
                 {place && (
                     <div className="rs-place">
                         <span>{place}</span>
