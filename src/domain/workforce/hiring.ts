@@ -27,7 +27,8 @@ const DOES: Readonly<Record<JobId, string>> = {
     merge: 'Lands the pull requests you hand it and sends fix errands when checks fail.',
     schedule: 'Runs the schedules you turned on, at night or when they say.',
     reviewer: 'Drafts a review for each pull request waiting on yours.',
-    correspondent: 'Drafts replies to messages that have waited for you.',
+    correspondent:
+        'Drafts replies to messages that have waited for you, and suggests archiving finished email threads.',
     secretary: 'Prepares your meetings and drafts answers to invites.',
     runner: 'Picks up small tasks from your lists and proposes how to do them.',
 };

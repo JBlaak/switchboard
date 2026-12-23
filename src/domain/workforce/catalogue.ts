@@ -181,7 +181,8 @@ const SPECS: Readonly<Record<JobId, JobSpec>> = {
         defaultShare: {kind: 'percent', percent: 2},
         never: [
             'Never sends without your yes',
-            'Never reacts, labels, archives or marks as read',
+            'Never archives without your yes',
+            'Never reacts, labels or marks as read',
             'Never starts a new thread',
         ],
         allowedTools: [...READ_ONLY, ...CORRESPONDENT_READ_TOOLS],

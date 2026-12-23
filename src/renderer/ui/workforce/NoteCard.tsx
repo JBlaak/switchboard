@@ -5,7 +5,8 @@
  *
  * - Prepared: Yes (as its job says it: Post review, Send reply…), Change
  *   (a small box: what to change), No, because… (a box with the reason),
- *   Take over and Dismiss (put away unanswered).
+ *   Take over and Dismiss (put away unanswered). An archive suggestion has
+ *   no Change: there is nothing to redraft.
  * - Needs you: Open (its session) · Take over · Dismiss.
  * - A memory tidy-up: only its memory change, answered by Keep, Edit or Only
  *   this once.
@@ -16,7 +17,7 @@
  * its review.
  */
 import {useState} from 'react';
-import {noteActions, noteYesLabel} from '../../../domain/workforce/board';
+import {canChange, noteActions, noteYesLabel} from '../../../domain/workforce/board';
 import {jobSpec} from '../../../domain/workforce/catalogue';
 import {isRunnerProposal} from '../../../domain/workforce/runner';
 import {asReplyDraft} from '../../../domain/workforce/correspondent';
@@ -95,14 +96,16 @@ export function NoteCard({note, selected, box, busy, actions}: NoteCardProps): J
                         onClick={act(() => !note.redrafting && actions.yes(note.id))}>
                         {noteYesLabel(note)}
                     </button>
-                    <button
-                        type="button"
-                        className="sw-btn"
-                        aria-expanded={box === 'change'}
-                        aria-disabled={busy}
-                        onClick={act(() => actions.openBox(note.id, box === 'change' ? null : 'change'))}>
-                        Change
-                    </button>
+                    {canChange(note) && (
+                        <button
+                            type="button"
+                            className="sw-btn"
+                            aria-expanded={box === 'change'}
+                            aria-disabled={busy}
+                            onClick={act(() => actions.openBox(note.id, box === 'change' ? null : 'change'))}>
+                            Change
+                        </button>
+                    )}
                     <button
                         type="button"
                         className="sw-btn"

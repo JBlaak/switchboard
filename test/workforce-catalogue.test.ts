@@ -87,6 +87,7 @@ test('the Reviewer never approves and the Correspondent never starts a thread', 
     /* Then */
     assert.ok(reviewer.includes('Never approves a pull request'));
     assert.ok(correspondent.includes('Never starts a new thread'));
+    assert.ok(correspondent.includes('Never archives without your yes'));
 });
 
 test('only the Correspondent and the Secretary work without projects', () => {

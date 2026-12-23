@@ -60,6 +60,13 @@ const REPLY = note('reply', {
     },
     source: {key: 'thread:1', version: 'a'},
 });
+const ARCHIVE = note('archive', {
+    worker: 'correspondent',
+    title: 'Archive the thread with Alex: Invoice March',
+    detail: 'Alex confirmed the payment; nothing left to answer.',
+    draft: {action: 'archive', threadId: 'thread-1', latest: 'message-3'},
+    source: {key: 'gmail:thread-1:archive', version: 'message-3'},
+});
 const STUCK = note('stuck', {
     worker: 'merge',
     kind: 'needs-you',
@@ -215,6 +222,26 @@ test.describe('with the office shown', () => {
             'Here it is: https://staging.example.com',
         );
         await expect(card(page, REVIEW.title).getByRole('blockquote')).toHaveCount(0);
+    });
+
+    test("Pattie's archive suggestion says why, and Archive answers it", async ({page, api}) => {
+        /* Given */
+        api.handle('workforceYes', () => ok({...ARCHIVE, state: 'done', outcome: 'sent'}));
+        await line(page).click();
+        await api.emit('onWorkforceChanged', {...VIEW, forYou: [ARCHIVE, REPLY], notesCount: 2});
+        const suggestion = card(page, ARCHIVE.title);
+
+        /* Then */
+        await expect(suggestion).toContainText('Alex confirmed the payment; nothing left to answer.');
+        await expect(suggestion.getByRole('button', {name: 'No, because…'})).toBeVisible();
+        await expect(suggestion.getByRole('button', {name: 'Change'})).toHaveCount(0);
+        await expect(card(page, REPLY.title).getByRole('button', {name: 'Change'})).toBeVisible();
+
+        /* When */
+        await suggestion.getByRole('button', {name: 'Archive'}).click();
+
+        /* Then */
+        expect(api.callsTo('workforceYes')).toEqual([['archive']]);
     });
 
     test('Yes hands main the note and the card moves to Done today when main pushes', async ({page, api}) => {

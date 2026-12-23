@@ -10,6 +10,7 @@
  * memory note (`talkSourceKey`), answered like any other: Keep, Edit, Only
  * this once.
  */
+import {asArchiveDraft} from './correspondent';
 import {outOfShareLabel} from './budget';
 import {JOB_CADENCE_MS} from './cadence';
 import {isNewJob, jobSpec} from './catalogue';
@@ -118,12 +119,12 @@ export function neverList(job: JobId): string[] {
 
 // ── History ──
 
-/** A history line's state: "Waiting for you", "Sent", "Dropped". */
+/** A history line's state: "Waiting for you", "Sent", "Archived", "Dropped". */
 export function historyState(note: Note): string {
     if (note.state === 'for-you') return note.redrafting ? 'Redrafting' : 'Waiting for you';
     switch (note.outcome) {
         case 'sent':
-            return 'Sent';
+            return asArchiveDraft(note.draft) ? 'Archived' : 'Sent';
         case 'dropped':
             return 'Dropped';
         case 'taken-over':

@@ -5,10 +5,12 @@ import {
     boardKeyAction,
     breakExplanation,
     breakLine,
+    canChange,
     diffRows,
     doneLine,
     memoryCause,
     noteActions,
+    noteYesLabel,
     notesLine,
     stepNote,
     toRemember,
@@ -185,6 +187,22 @@ test('on a prepared note Y, C, N, T and D answer it, and Y waits while it is red
     /* Then */
     assert.deepEqual(actions, ['yes', 'change', 'no', 'takeOver', 'dismiss']);
     assert.equal(redrafting, null);
+});
+
+test("Pattie's archive suggestion says Archive and has no Change", () => {
+    /* Given */
+    const draft = {action: 'archive', threadId: 'thread-1', latest: 'message-1'};
+    const archive = note({worker: 'correspondent', draft});
+    const reply = note({worker: 'correspondent', draft: {service: 'slack', channel: 'C1', text: 'Hi'}});
+
+    /* When */
+    const labels = [archive, reply].map(noteYesLabel);
+    const keys = ['y', 'c', 'n'].map((key) => boardKeyAction(key, archive)?.kind ?? null);
+
+    /* Then */
+    assert.deepEqual(labels, ['Archive', 'Send reply']);
+    assert.deepEqual([archive, reply].map(canChange), [false, true]);
+    assert.deepEqual(keys, ['yes', null, 'no']);
 });
 
 test('on a Needs you note O opens its session, T takes over and D dismisses; a memory note takes no keys', () => {

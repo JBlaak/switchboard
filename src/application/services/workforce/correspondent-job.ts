@@ -9,12 +9,22 @@
  *   Only threads that waited her wait in working hours become candidates.
  *   It also reads the latest message of every thread already on the board,
  *   which `isStale` answers from, so the stale sweep after a look costs nothing.
+ *   Finished email threads that went quiet become archive candidates, after
+ *   the replies; their note needs no draft run.
  * - `draft` / `redraft`: a reply from the thread, which only goes into a data block.
  * - `send`: a run with exactly one tool, the Slack send or the Gmail reply,
- *   passing the stored text unchanged. Never Auto-send.
+ *   passing the stored text unchanged. Never Auto-send. An archive note's
+ *   Yes takes its thread out of the inbox, unless a newer message came in.
  */
 import {
+    ARCHIVE_RUN_TOOLS,
     CORRESPONDENT_READ_TOOLS,
+    MAX_OPEN_ARCHIVES,
+    archiveData,
+    archiveKey,
+    archivePrompt,
+    archiveTitle,
+    asArchiveDraft,
     asReplyDraft,
     draftPrompt,
     lookData,
@@ -22,6 +32,7 @@ import {
     parseLook,
     parseReply,
     parseSend,
+    quietLongEnough,
     redraftPrompt,
     replyDraft,
     replyTitle,
@@ -32,7 +43,13 @@ import {
     threadMovedOn,
     waitingLongEnough,
 } from '../../../domain/workforce/correspondent';
-import type {TrackedThread, WaitingThread} from '../../../domain/workforce/correspondent';
+import type {
+    ArchiveDraft,
+    FinishedThread,
+    LookAnswer,
+    TrackedThread,
+    WaitingThread,
+} from '../../../domain/workforce/correspondent';
 import {DRAFT_MODEL} from '../../../domain/workforce/runs';
 import type {WorkingHours} from '../../../domain/workforce/working-hours';
 import type {Note, NoteInput, NoteResult} from '../../../domain/workforce/notes';
@@ -60,6 +77,8 @@ export class CorrespondentJob implements WorkerJob {
     public readonly job = WORKER;
     /** Each followed thread's latest message as the last look read it; empty when it could not read. */
     private latest: ReadonlyMap<string, string> = new Map();
+    /** Threads the last look found out of the inbox or waiting on the user: nothing to archive. */
+    private notToArchive: ReadonlySet<string> = new Set();
 
     constructor(private readonly deps: CorrespondentJobDeps) {}
 
@@ -71,16 +90,17 @@ export class CorrespondentJob implements WorkerJob {
             data: lookData(this.tracked()),
             tools: CORRESPONDENT_READ_TOOLS,
         });
+        this.latest = new Map();
+        this.notToArchive = new Set();
         if ('error' in result) {
-            this.latest = new Map();
             return {kind: 'unknown', reason: result.error};
         }
         const answer = parseLook(result.text);
         if (!answer) {
-            this.latest = new Map();
             return {kind: 'unknown', reason: 'The look did not answer what was asked.'};
         }
         this.latest = answer.latest;
+        this.notToArchive = new Set([...answer.leftInbox, ...answer.waiting.map(threadKey)]);
         if (!answer.read.slack && !answer.read.gmail) {
             return {kind: 'unknown', reason: 'Neither Slack nor Gmail could be read.'};
         }
@@ -93,11 +113,28 @@ export class CorrespondentJob implements WorkerJob {
                 title: replyTitle(thread),
                 context: thread,
             }));
-        return {kind: 'found', candidates};
+        return {kind: 'found', candidates: [...candidates, ...this.archiveCandidates(answer, now, hours)]};
+    }
+
+    /** Quiet finished threads to suggest archiving, longest quiet first; none for a thread with a reply on the board. */
+    private archiveCandidates(answer: LookAnswer, now: number, hours: WorkingHours): WorkCandidate[] {
+        const open = this.deps.openNotes();
+        if (open.filter((note) => asArchiveDraft(note.draft)).length >= MAX_OPEN_ARCHIVES) return [];
+        const replying = new Set(open.map((note) => asReplyDraft(note.draft)?.threadId));
+        return answer.finished
+            .filter((thread) => quietLongEnough(thread, now, hours) && !replying.has(thread.threadId))
+            .sort((a, b) => a.lastAt - b.lastAt)
+            .map((thread) => ({
+                source: {key: archiveKey(thread.threadId), version: thread.latest},
+                title: archiveTitle(thread),
+                context: thread,
+            }));
     }
 
     public async draft(candidate: WorkCandidate): Promise<NoteInput | null> {
-        const thread = candidate.context as WaitingThread;
+        const context = candidate.context as WaitingThread | FinishedThread;
+        if ('why' in context) return archiveNote(candidate, context);
+        const thread = context;
         const result = await this.deps.runs.look({
             worker: WORKER,
             prompt: draftPrompt(thread),
@@ -123,6 +160,8 @@ export class CorrespondentJob implements WorkerJob {
     }
 
     public async send(note: Note): Promise<SendResult> {
+        const archive = asArchiveDraft(note.draft);
+        if (archive) return this.archive(archive);
         const draft = asReplyDraft(note.draft);
         if (!draft) return {error: 'This note has no reply to send.'};
         const call = sendCall(draft);
@@ -139,6 +178,19 @@ export class CorrespondentJob implements WorkerJob {
         }
         if (!answer.sent) return {error: answer.why};
         return {ok: true, link: answer.link};
+    }
+
+    private async archive(draft: ArchiveDraft): Promise<SendResult> {
+        const result = await this.deps.runs.look({
+            worker: WORKER,
+            prompt: archivePrompt(),
+            data: archiveData(draft),
+            tools: ARCHIVE_RUN_TOOLS,
+        });
+        if ('error' in result) return {error: result.error};
+        const answer = parseSend(result.text, 'The thread was not archived.');
+        if (!answer) return {error: 'Could not tell whether the thread was archived: check it in Gmail.'};
+        return answer.sent ? {ok: true, link: null} : {error: answer.why};
     }
 
     public async redraft(note: Note, instruction: string): Promise<void> {
@@ -168,15 +220,27 @@ export class CorrespondentJob implements WorkerJob {
     /** Stale when the last look read the thread and its latest message moved on. */
     public isStale(note: Note): Promise<boolean> {
         if (!note.source || note.kind !== 'prepared') return Promise.resolve(false);
-        return Promise.resolve(threadMovedOn(note.source, this.latest));
+        const archive = asArchiveDraft(note.draft);
+        if (!archive) return Promise.resolve(threadMovedOn(note.source, this.latest));
+        const key = threadKey({service: 'gmail', channel: null, threadTs: null, threadId: archive.threadId});
+        return Promise.resolve(
+            this.notToArchive.has(key) || threadMovedOn({key, version: archive.latest}, this.latest),
+        );
     }
 
     /** The threads of her notes on the board, for the look to follow. */
     private tracked(): TrackedThread[] {
         const tracked: TrackedThread[] = [];
         for (const note of this.deps.openNotes()) {
+            if (!note.source || note.worker !== WORKER) continue;
+            const archive = asArchiveDraft(note.draft);
+            if (archive) {
+                const thread = {service: 'gmail', channel: null, threadTs: null, threadId: archive.threadId} as const;
+                tracked.push({key: threadKey(thread), ...thread});
+                continue;
+            }
             const draft = asReplyDraft(note.draft);
-            if (!draft || !note.source || note.worker !== WORKER) continue;
+            if (!draft) continue;
             tracked.push({
                 key: note.source.key,
                 service: draft.service,
@@ -187,4 +251,18 @@ export class CorrespondentJob implements WorkerJob {
         }
         return tracked;
     }
+}
+
+/** The note that suggests archiving a finished thread: why, and what Yes archives. */
+function archiveNote(candidate: WorkCandidate, thread: FinishedThread): NoteInput {
+    const draft: ArchiveDraft = {action: 'archive', threadId: thread.threadId, latest: thread.latest};
+    return {
+        worker: WORKER,
+        kind: 'prepared',
+        title: candidate.title,
+        detail: thread.why,
+        draft,
+        source: candidate.source,
+        sessionId: null,
+    };
 }
