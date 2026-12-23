@@ -23,15 +23,36 @@ import {openLink} from '../pr-view/actions';
 import {clock} from '../../../domain/workforce/board';
 import {EMPTY_REVIEW_STATE, openDecisions} from '../../../domain/workforce/review-page';
 import {isStoryNote, storyBrief, storyCounts, storyWhere} from '../../../domain/workforce/review-story';
-import {canPrepare, nextStory, reviewKeyAction, shortSha, storyQueue} from '../../../domain/workforce/review-view';
-import {EMPTY_DRAFT, actFor} from '../../state/review-slice';
-import {closeReview, explain, loadReview, openReview, postArrived, prepare, saveRaise} from './review-actions';
+import {
+    canPrepare,
+    nextStory,
+    reviewKeyAction,
+    sameLines,
+    shortSha,
+    stillAsked,
+    storyQueue,
+    strayRaises,
+} from '../../../domain/workforce/review-view';
+import {EMPTY_DRAFT, NOT_WRITING, actFor, typedAct} from '../../state/review-slice';
+import {
+    cancelRaise,
+    closeReview,
+    explain,
+    loadReview,
+    openReview,
+    postArrived,
+    prepare,
+    prepareEnded,
+    saveRaise,
+    writeRaise,
+} from './review-actions';
 import {CodePanel} from './CodePanel';
 import {NOT_ASKING, ReviewBar} from './ReviewBar';
 import {Section, StoryAnswers} from './StoryAnswers';
 import {StoryItem} from './StoryItem';
 import type {JSX, ReactNode} from 'react';
 import type {ReviewFile} from '../../../domain/workforce/review-page';
+import type {LineRange} from '../../../domain/workforce/review-code';
 import type {CodeTarget} from '../../../domain/workforce/review-view';
 import type {CodeOpener} from './CodeRefs';
 
@@ -51,6 +72,7 @@ function Review({noteId}: {noteId: string}): JSX.Element {
     const forYou = useStore((state) => state.workforce.view.forYou);
     const read = useStore((state) => state.review.views[noteId]) ?? null;
     const draft = useStore((state) => state.review.drafts[noteId]) ?? EMPTY_DRAFT;
+    const writing = useStore((state) => state.review.writing[noteId]) ?? NOT_WRITING;
     const pending = useStore((state) => actFor(state.review, noteId));
 
     const [failed, setFailed] = useState<string | null>(null);
@@ -58,13 +80,19 @@ function Review({noteId}: {noteId: string}): JSX.Element {
     const [asked, setAsked] = useState(false);
     const [asking, setAsking] = useState(NOT_ASKING);
     const [target, setTarget] = useState<CodeTarget | null>(null);
+    const [picked, setPicked] = useState<LineRange | null>(null);
+    const show = useCallback((next: CodeTarget | null) => {
+        setTarget(next);
+        setPicked(next?.anchor ?? null);
+    }, []);
 
     const waiting = forYou.find((entry) => entry.id === noteId);
     const live = waiting && isStoryNote(waiting.draft) ? waiting.draft : null;
     const note = live ?? read?.note ?? null;
     // An answer about an older head, or from before the story, is not about this one.
     const view = read && note && read.note.headSha === note.headSha && !read.note.story === !note.story ? read : null;
-    const about = note ? `${note.headSha} ${note.story !== null} ${waiting?.redrafting}` : '';
+    const redrafting = waiting?.redrafting ?? false;
+    const about = note ? `${note.headSha} ${note.story !== null} ${redrafting}` : '';
 
     const load = useCallback(async () => {
         setFailed(null);
@@ -73,6 +101,19 @@ function Review({noteId}: {noteId: string}): JSX.Element {
     useEffect(() => {
         void load();
     }, [load, about]);
+
+    // Her run ended, or the note says something new: it may be asked again.
+    const draftNow = useMemo(() => JSON.stringify(waiting?.draft), [waiting?.draft]);
+    useEffect(() => {
+        if (!redrafting) setAsked(false);
+    }, [redrafting, draftNow]);
+
+    // A yes is only to what was asked: a new story or anything typed since takes the question away.
+    const {question} = asking;
+    const stale = question !== null && !(note && stillAsked(question, typedAct(note, draft), view));
+    useEffect(() => {
+        if (stale) setAsking((was) => (was.question === question ? {...was, question: null} : was));
+    }, [stale, question]);
 
     useLayoutEffect(() => {
         root.current?.focus({preventScroll: true});
@@ -94,21 +135,21 @@ function Review({noteId}: {noteId: string}): JSX.Element {
             const at = e.target as HTMLElement;
             if (at !== document.body && !root.current?.contains(at)) return;
             const inField = at.matches('textarea, select, [contenteditable="true"], input:not([type="radio"])');
-            const open = asking.box || asking.question !== null;
+            const open = asking.box || (question !== null && !stale);
             const action = reviewKeyAction(e.key, {inField, asking: open, panel: target !== null});
             if (!action) return;
             e.preventDefault();
             if (action.kind === 'step') return step(action.step);
             if (action.kind === 'back') return closeReview();
-            if (action.kind === 'close-panel') setTarget(null);
+            if (action.kind === 'close-panel') show(null);
             if (action.kind === 'close-asking') setAsking(asking.question ? {...asking, question: null} : NOT_ASKING);
             root.current?.focus({preventScroll: true});
         };
         document.addEventListener('keydown', onKey);
         return () => document.removeEventListener('keydown', onKey);
-    }, [asking, target, step]);
+    }, [asking, question, stale, target, step, show]);
 
-    const code: CodeOpener = useMemo(() => ({current: target, open: setTarget}), [target]);
+    const code: CodeOpener = useMemo(() => ({current: target, open: show}), [target, show]);
     const locked = view === null || pending !== null || live === null;
     const place = queue.indexOf(noteId);
 
@@ -128,8 +169,15 @@ function Review({noteId}: {noteId: string}): JSX.Element {
     const ask = async (deep: boolean): Promise<void> => {
         const why = await prepare(noteId, deep);
         setRefused(why);
-        if (why === null) setAsked(true);
+        if (why !== null) return;
+        setAsked(true);
+        // One that fails leaves an earlier story as it was, so only this says why.
+        const ended = await prepareEnded(noteId);
+        if (ended !== null && story) setRefused(`The full review did not finish: ${ended}`);
     };
+    const anchor = target && picked && {path: target.path, startLine: picked.startLine, endLine: picked.endLine};
+    const mine = writing.filter((raise) => raise.headSha === note.headSha);
+    const strays = view ? strayRaises(writing, {note, state, picked: anchor, box: asking.box}) : [];
     const item = (entry: NonNullable<typeof story>['decisions' | 'findings'][number]): JSX.Element => (
         <StoryItem
             key={entry.id}
@@ -137,6 +185,7 @@ function Review({noteId}: {noteId: string}): JSX.Element {
             headSha={note.headSha}
             item={entry}
             state={state}
+            writing={mine.find((raise) => raise.about === entry.id) ?? null}
             locked={locked}
             raiseLabel={raiseLabel}
             code={code}
@@ -191,11 +240,11 @@ function Review({noteId}: {noteId: string}): JSX.Element {
                         {!story && (
                             <Banner
                                 action={
-                                    canPrepare(note) && !waiting?.redrafting && !asked
+                                    canPrepare(note) && !redrafting && !asked
                                         ? {label: 'Prepare it', run: () => void ask(false)}
                                         : null
                                 }>
-                                {asked || waiting?.redrafting
+                                {asked || redrafting
                                     ? 'Patricia is preparing it.'
                                     : note.notPrepared
                                       ? [storyBrief(note), note.notPrepared.detail].filter(Boolean).join('. ')
@@ -224,9 +273,9 @@ function Review({noteId}: {noteId: string}): JSX.Element {
                                     <button
                                         type="button"
                                         className="sw-btn sw-btn-small"
-                                        aria-disabled={asked}
-                                        onClick={() => !asked && void ask(true)}>
-                                        {asked ? 'Asked for a full review' : 'Ask for a full review'}
+                                        aria-disabled={asked || redrafting}
+                                        onClick={() => !asked && !redrafting && void ask(true)}>
+                                        {asked || redrafting ? 'Asked for a full review' : 'Ask for a full review'}
                                     </button>
                                 </div>
                             </Section>
@@ -240,21 +289,25 @@ function Review({noteId}: {noteId: string}): JSX.Element {
                         noteId={noteId}
                         headSha={note.headSha}
                         target={target}
+                        picked={picked}
+                        writing={
+                            mine.find(
+                                (raise) =>
+                                    raise.about === null &&
+                                    sameLines(raise.anchor, anchor) &&
+                                    !state.raises.some((entry) => entry.id === raise.id),
+                            ) ?? null
+                        }
                         files={view?.files ?? null}
                         locked={locked}
                         raiseLabel={raiseLabel}
-                        onRaise={(anchor, body) =>
-                            saveRaise(noteId, {
-                                id: crypto.randomUUID(),
-                                about: null,
-                                anchor,
-                                body,
-                                headSha: note.headSha,
-                            })
-                        }
-                        onExplain={(anchor, question) => explain(noteId, question || 'Explain these lines.', anchor)}
+                        onPick={setPicked}
+                        onWrite={(raise) => writeRaise(noteId, raise)}
+                        onCancel={(raise) => cancelRaise(noteId, raise.id)}
+                        onRaise={(raise) => saveRaise(noteId, raise)}
+                        onExplain={(lines, typed) => explain(noteId, typed || 'Explain these lines.', lines)}
                         onClose={() => {
-                            setTarget(null);
+                            show(null);
                             root.current?.focus({preventScroll: true});
                         }}
                     />
@@ -267,8 +320,14 @@ function Review({noteId}: {noteId: string}): JSX.Element {
                 draft={draft}
                 pending={pending}
                 locked={locked}
-                asking={asking}
+                asking={stale ? {...asking, question: null} : asking}
+                writing={writing}
+                strays={strays}
                 refused={refused}
+                onShow={({raise, place}) => {
+                    if (place === 'box') setAsking({box: true, question: null});
+                    else if (raise.anchor) show({path: raise.anchor.path, anchor: raise.anchor});
+                }}
                 onAsking={setAsking}
                 onRefused={setRefused}
             />

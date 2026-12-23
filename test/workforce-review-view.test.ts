@@ -9,12 +9,15 @@ import {
     raiseAbout,
     raiseDraft,
     reviewKeyAction,
+    stillAsked,
     storyQueue,
+    storyVersion,
+    strayRaises,
     withAgreed,
     withRaise,
     withoutRaise,
 } from '../src/domain/workforce/review-view';
-import {hunksAt, pickLine, plainLines, reviewFileDiff} from '../src/domain/workforce/review-code';
+import {hunksAt, pickLine, plainLines, reviewFileDiff, stepLine} from '../src/domain/workforce/review-code';
 import {boardKeyAction, boardKeys, noteActions} from '../src/domain/workforce/board';
 import {EMPTY_REVIEW_STATE} from '../src/domain/workforce/review-page';
 import {
@@ -127,22 +130,60 @@ test('a raise starts from the finding and its fix, or the decision itself', () =
 
 // ── Acts ──
 
-test('landing asks about open decisions and newer commits, and about nothing once they are answered', () => {
+test('landing asks about open decisions and nothing once they are answered, and never goes past newer commits', () => {
     /* Given */
     const open = pageView('own', OWN);
     const settled = withAgreed(withRaise(EMPTY_REVIEW_STATE, raise), OWN.headSha, 'd2', true);
     /* When */
-    const questions = [
-        actQuestion({kind: 'land'}, open),
-        actQuestion({kind: 'land'}, {...open, state: settled}),
-        actQuestion({kind: 'land'}, {...open, state: settled, newerHead: 'ffee'}),
-    ];
+    const questions = [actQuestion({kind: 'land'}, open), actQuestion({kind: 'land'}, {...open, state: settled})];
     /* Then */
-    assert.deepEqual(questions, [
-        '2 decisions still open. Land anyway?',
-        null,
-        'There are commits this story does not cover. Land anyway?',
-    ]);
+    assert.deepEqual(questions, ['2 decisions still open. Land anyway?', null]);
+    assert.equal(actProblem({kind: 'land'}, open), null);
+    assert.match(actProblem({kind: 'land'}, {...open, newerHead: 'ffee'})!, /newer commits/);
+});
+
+test('a yes counts only for the act, the story and the words it was asked about', () => {
+    /* Given */
+    const view = pageView('own', OWN);
+    const send = {kind: 'send', extra: 'Hi.'} as const;
+    const asked = {act: send, story: storyVersion(OWN), text: actQuestion(send, view)!};
+    const pushed = {...view, note: {...OWN, headSha: 'newer'}};
+    const again = {...view, note: {...OWN, story: {...STORY, decisions: STORY.decisions.slice(0, 1)}}};
+    const answered = {...view, state: withAgreed(EMPTY_REVIEW_STATE, OWN.headSha, 'd1', true)};
+    /* When / Then */
+    assert.equal(stillAsked(asked, send, view), true);
+    assert.equal(stillAsked(asked, {...send, extra: 'Hi!'}, view), false);
+    for (const now of [pushed, again, answered, null]) assert.equal(stillAsked(asked, send, now), false);
+});
+
+test('a comment being written shows only with its own question, lines and commit; elsewhere it stands apart', () => {
+    /* Given */
+    const anchor = {path: 'a.php', startLine: 3, endLine: 4};
+    const lines = {...raise, id: 'r2', about: null, anchor};
+    const at = {note: OWN, state: EMPTY_REVIEW_STATE, picked: anchor, box: false};
+    const placed = (entry: Raise, now = at) => strayRaises([entry], now).map(({place}) => place);
+    /* When / Then */
+    assert.deepEqual(placed(raise), []);
+    assert.deepEqual(placed({...raise, about: 'gone'}), [null]);
+    assert.deepEqual(placed({...raise, headSha: 'older'}), [null]);
+    assert.deepEqual(placed(lines), []);
+    assert.deepEqual(placed(lines, {...at, picked: {...anchor, endLine: 5}}), ['lines']);
+    assert.deepEqual(placed({...lines, headSha: 'older'}), [null]);
+    const kept = {...at, state: withRaise(EMPTY_REVIEW_STATE, {...lines, headSha: 'older'})};
+    assert.deepEqual(placed({...lines, headSha: 'older'}, kept), ['box']);
+    assert.deepEqual(placed({...lines, headSha: 'older'}, {...kept, box: true}), []);
+});
+
+test('the arrows pick the next line shown, and with shift add it', () => {
+    /* Given */
+    const shown = plainLines('a.php', '1\n2\n3\n4');
+    const two = {startLine: 2, endLine: 3};
+    /* When / Then */
+    assert.deepEqual(stepLine(shown, null, 1, false), {startLine: 1, endLine: 1});
+    assert.deepEqual(stepLine(shown, null, -1, true), {startLine: 4, endLine: 4});
+    assert.deepEqual(stepLine(shown, two, 1, false), {startLine: 4, endLine: 4});
+    assert.deepEqual(stepLine(shown, two, -1, true), {startLine: 1, endLine: 3});
+    assert.deepEqual(stepLine(shown, {startLine: 4, endLine: 4}, 1, false), {startLine: 4, endLine: 4});
 });
 
 test('a review needs something to say unless it approves, and is never posted past newer commits or an unanswered one', () => {

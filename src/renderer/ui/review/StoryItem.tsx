@@ -9,9 +9,9 @@ import {SEVERITY_WORDS, explainQuestion, raiseAbout, raiseDraft} from '../../../
 import {isAgreed} from '../../../domain/workforce/review-page';
 import {AskBox} from './AskBox';
 import {CodeRefs} from './CodeRefs';
-import {agree, explain, removeRaise, saveRaise} from './review-actions';
+import {agree, cancelRaise, explain, removeRaise, saveRaise, writeRaise} from './review-actions';
 import type {JSX} from 'react';
-import type {ReviewState} from '../../../domain/workforce/review-page';
+import type {Raise, ReviewState} from '../../../domain/workforce/review-page';
 import type {Decision, Finding} from '../../../domain/workforce/review-story';
 import type {CodeOpener} from './CodeRefs';
 
@@ -20,6 +20,7 @@ export function StoryItem({
     headSha,
     item,
     state,
+    writing,
     locked,
     raiseLabel,
     code,
@@ -29,12 +30,16 @@ export function StoryItem({
     headSha: string;
     item: Decision | Finding;
     state: ReviewState;
+    /** The raise of it being written, on this head. */
+    writing: Raise | null;
     locked: boolean;
     raiseLabel: string;
     code: CodeOpener;
     onRefused(why: string | null): void;
 }): JSX.Element {
-    const [box, setBox] = useState<'raise' | 'explain' | null>(null);
+    const [explaining, setExplaining] = useState(false);
+    /** Raise it was pressed here, so its box takes the focus. */
+    const [pressed, setPressed] = useState(false);
     const [busy, setBusy] = useState(false);
     const finding = 'claim' in item ? item : null;
     const text = 'claim' in item ? item.claim : item.question;
@@ -77,7 +82,7 @@ export function StoryItem({
                 </p>
             )}
             <CodeRefs anchors={anchors} code={code} />
-            {raise && box !== 'raise' && (
+            {raise && !writing && (
                 <div className="rs-raised">
                     <span>Raised, not sent yet</span>
                     <p>{raise.body}</p>
@@ -96,9 +101,22 @@ export function StoryItem({
                 <button
                     type="button"
                     className="sw-btn sw-btn-small"
-                    aria-expanded={box === 'raise'}
-                    aria-disabled={off}
-                    onClick={() => !off && setBox(box === 'raise' ? null : 'raise')}>
+                    aria-expanded={writing !== null}
+                    aria-disabled={off || writing !== null}
+                    onClick={() => {
+                        if (off || writing) return;
+                        setPressed(true);
+                        writeRaise(
+                            noteId,
+                            raise ?? {
+                                id: crypto.randomUUID(),
+                                about: item.id,
+                                anchor: anchors[0] ?? null,
+                                body: raiseDraft(item),
+                                headSha,
+                            },
+                        );
+                    }}>
                     {raise ? 'Edit' : 'Raise it'}
                 </button>
                 {raise && (
@@ -113,36 +131,33 @@ export function StoryItem({
                 <button
                     type="button"
                     className="sw-btn sw-btn-small"
-                    aria-expanded={box === 'explain'}
-                    onClick={() => setBox(box === 'explain' ? null : 'explain')}>
+                    aria-expanded={explaining}
+                    onClick={() => setExplaining(!explaining)}>
                     Explain
                 </button>
             </div>
-            {box === 'raise' && (
+            {writing && (
                 <AskBox
+                    key={writing.id}
                     kind="raise"
                     label={raiseLabel}
-                    initial={raise?.body ?? raiseDraft(item)}
-                    onClose={() => setBox(null)}
+                    typed={{text: writing.body, set: (body) => writeRaise(noteId, {...writing, body})}}
+                    focus={pressed}
+                    onClose={() => cancelRaise(noteId, writing.id)}
                     onSend={async (body) => {
-                        const id = raise?.id ?? crypto.randomUUID();
-                        const kept = {id, about: item.id, anchor: anchors[0] ?? null, body, headSha};
                         // Raised is no longer agreed.
                         const refused =
-                            (await saveRaise(noteId, kept)) ??
+                            (await saveRaise(noteId, {...writing, body})) ??
                             (agreed ? await agree(noteId, headSha, item.id, false) : null);
-                        if (refused !== null) return {error: refused};
-                        setBox(null);
-                        return null;
+                        return refused === null ? null : {error: refused};
                     }}
                 />
             )}
-            {box === 'explain' && (
+            {explaining && (
                 <AskBox
                     kind="explain"
                     label="Ask Patricia. Only you see the answer"
-                    initial=""
-                    onClose={() => setBox(null)}
+                    onClose={() => setExplaining(false)}
                     onSend={(typed) => explain(noteId, explainQuestion(text, typed), anchors[0] ?? null)}
                 />
             )}

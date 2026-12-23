@@ -101,6 +101,46 @@ export function withoutRaise(state: ReviewState, raiseId: string): ReviewState {
     return {...state, raises: state.raises.filter((raise) => raise.id !== raiseId)};
 }
 
+/** What the user is told when an act would leave a comment they are writing behind. */
+export const UNRAISED = 'You are still writing something. Raise it or cancel it first.';
+
+/** A comment being written that the page does not show in its own place. */
+export interface StrayRaise {
+    readonly raise: Raise;
+    /** Where it can go on: its lines in the panel, or the box of Send and Post. Null when what it is about is gone. */
+    readonly place: 'lines' | 'box' | null;
+}
+
+/**
+ * The comments being written (`review-slice`) that need a place of their own:
+ * on lines that are not picked now, or about something this story does not
+ * have. One is never shown under another question, other lines or a newer
+ * commit, which would make it say something the user did not mean.
+ */
+export function strayRaises(
+    writing: readonly Raise[],
+    at: {
+        readonly note: StoryNote;
+        readonly state: ReviewState;
+        readonly picked: Anchor | null;
+        readonly box: boolean;
+    },
+): StrayRaise[] {
+    const {headSha, story} = at.note;
+    const items = new Set([...(story?.decisions ?? []), ...(story?.findings ?? [])].map((item) => item.id));
+    return writing.flatMap((raise): StrayRaise[] => {
+        const current = raise.headSha === headSha;
+        if (current && raise.about !== null && items.has(raise.about)) return [];
+        if (at.state.raises.some((entry) => entry.id === raise.id)) return at.box ? [] : [{raise, place: 'box'}];
+        if (!current || raise.about !== null || !raise.anchor) return [{raise, place: null}];
+        return sameLines(raise.anchor, at.picked) ? [] : [{raise, place: 'lines'}];
+    });
+}
+
+export function sameLines(a: Anchor | null, b: Anchor | null): boolean {
+    return !!a && !!b && a.path === b.path && a.startLine === b.startLine && a.endLine === b.endLine;
+}
+
 /** What Explain asks of her: the item it is about, and the user's own words when there are any. */
 export function explainQuestion(about: string, typed: string): string {
     return `About "${about}": ${typed.trim() || 'explain this.'}`;
@@ -116,7 +156,9 @@ export type ReviewAct =
 /** Why it cannot be done now, in words; null when it can. */
 export function actProblem(act: ReviewAct, view: ReviewPageView): string | null {
     const raises = view.state.raises.length;
-    if (act.kind === 'land') return null;
+    if (act.kind === 'land') {
+        return view.newerHead ? 'There are newer commits. You can land it once she has read them.' : null;
+    }
     if (act.kind === 'send')
         return raises === 0 && !act.extra.trim() ? 'Raise something or write it down first.' : null;
     if (view.state.unconfirmedPost) return 'Say first whether your last review arrived.';
@@ -128,14 +170,29 @@ export function actProblem(act: ReviewAct, view: ReviewPageView): string | null 
 }
 
 /** What is asked once before it is done; null when nothing is open. */
-export function actQuestion(act: ReviewAct, view: Pick<ReviewPageView, 'note' | 'state' | 'newerHead'>): string | null {
+export function actQuestion(act: ReviewAct, view: Pick<ReviewPageView, 'note' | 'state'>): string | null {
     const verb = {land: 'Land', send: 'Send', post: 'Post'}[act.kind] as 'Land' | 'Send' | 'Post';
-    const open = openQuestion(openDecisions(view.note, view.state).length, verb);
-    if (act.kind === 'land' && view.newerHead) {
-        const newer = 'There are commits this story does not cover.';
-        return open ? `${newer} ${open}` : `${newer} Land anyway?`;
-    }
-    return open;
+    return openQuestion(openDecisions(view.note, view.state).length, verb);
+}
+
+/** The question before an act, with the act and the story it was asked about. */
+export interface AskedAct {
+    readonly act: ReviewAct;
+    readonly story: string;
+    readonly text: string;
+}
+
+/** Tells one story from another, also from one told again at the same head. */
+export function storyVersion({headSha, story}: StoryNote): string {
+    return [headSha, ...(story?.decisions ?? []), ...(story?.findings ?? [])]
+        .map((entry) => (typeof entry === 'string' ? entry : entry.id))
+        .join(' ');
+}
+
+/** Whether a yes still means what was asked: the same story, the same words, and nothing typed or chosen since. */
+export function stillAsked(asked: AskedAct, typed: ReviewAct | null, view: ReviewPageView | null): boolean {
+    if (!view || asked.story !== storyVersion(view.note) || asked.text !== actQuestion(asked.act, view)) return false;
+    return asked.act.kind === 'land' || JSON.stringify(asked.act) === JSON.stringify(typed);
 }
 
 /** The Undo toast's line while the act waits. */

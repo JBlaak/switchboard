@@ -82,3 +82,16 @@ test('a verdict counts only on the commit it was chosen on', () => {
     assert.equal(chosenVerdict(draft, 'abc'), 'APPROVE');
     assert.equal(chosenVerdict(draft, 'def'), null);
 });
+
+test('a raise being written is kept until it is raised or cancelled, and longer when more was typed meanwhile', () => {
+    /* Given */
+    const raise = {id: 'r1', about: 'd1', anchor: null, body: 'Drop', headSha: 'abc'};
+    const typed: RendererEvent = {type: 'reviewRaiseTyped', noteId: 'n1', raise};
+    const more: RendererEvent = {type: 'reviewRaiseTyped', noteId: 'n1', raise: {...raise, body: 'Drop it.'}};
+    const kept: RendererEvent = {type: 'reviewRaiseClosed', noteId: 'n1', id: 'r1', kept: 'Drop'};
+    /* When / Then */
+    assert.deepEqual(run(typed, more).writing.n1, [{...raise, body: 'Drop it.'}]);
+    assert.deepEqual(run(typed, kept).writing.n1, []);
+    assert.equal(run(typed, more, kept).writing.n1!.length, 1);
+    assert.deepEqual(run(typed, more, {...kept, kept: null}).writing.n1, []);
+});

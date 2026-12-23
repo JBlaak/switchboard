@@ -87,6 +87,7 @@ function setup(fields: Partial<StoryNote> = {}) {
             prepared.push(args);
             return Promise.resolve({ok: true});
         },
+        prepareEnded: (repository, number) => Promise.resolve({error: `${repository}#${number}: its 60 min limit`}),
         clock: {now: () => NOW},
         log: silentLog,
     });
@@ -134,7 +135,7 @@ test('a stored state that cannot be read is left alone by every action', async (
         await service.reviewPage('n1'),
         await service.reviewAgree('n1', 'd1', true),
         await service.reviewRaise('n1', raiseOf()),
-        await service.reviewSendToSession('n1', 'Please.'),
+        await service.reviewSendToSession('n1', HEAD, 'Please.'),
     ];
     service.closed([{repository: 'acme/web', number: 7}]);
 
@@ -197,6 +198,26 @@ test('a raise written on another head is refused, but an older one can still be 
     assert.deepEqual((await page()).state.raises, [raiseOf({body: 'Rename it.'})]);
 });
 
+test('what the user does while the earlier diff is read is on the page that comes back', async () => {
+    /* Given */
+    const {service, page, notes, workforce, github} = setup();
+    await service.reviewAgree('n1', 'd1', true);
+    workforce.putUp({...notes.notes.get('n1')!, draft: storyNote({headSha: NEWER})});
+    github.now = {...github.now!, headSha: NEWER};
+    github.files.set(NEWER, []);
+    const compared = github.comparedFiles.bind(github);
+    github.comparedFiles = async (repository, base, head) => {
+        if (head === HEAD) await service.reviewAgree('n1', 'd1', true);
+        return compared(repository, base, head);
+    };
+
+    /* When */
+    const view = await page();
+
+    /* Then */
+    assert.deepEqual(view.state.agreed, [`${HEAD}:d1`, `${NEWER}:d1`]);
+});
+
 test('files and screenshots are served by name, never by a way out', async () => {
     /* Given */
     const {service} = setup();
@@ -222,7 +243,7 @@ test('sending gives the session every raise at once and takes them off the page'
     await service.reviewRaise('n1', raiseOf());
 
     /* When */
-    const sent = await service.reviewSendToSession('n1', 'Thanks.');
+    const sent = await service.reviewSendToSession('n1', HEAD, 'Thanks.');
 
     /* Then */
     assert.deepEqual(sent, {ok: true});
@@ -238,7 +259,7 @@ test('a message that did not arrive keeps the raises', async () => {
     answers.send = {error: 'Its session is working.'};
 
     /* When */
-    const sent = await service.reviewSendToSession('n1', '');
+    const sent = await service.reviewSendToSession('n1', HEAD, '');
 
     /* Then */
     assert.deepEqual(sent, {error: 'Its session is working.'});
@@ -250,7 +271,7 @@ test('landing hands the own PR to the Merge manager and ends the note with its l
     const {service, lands, workforce, archived} = setup();
 
     /* When */
-    const landed = await service.reviewLand('n1');
+    const landed = await service.reviewLand('n1', HEAD);
 
     /* Then */
     assert.deepEqual(landed, {ok: true});
@@ -260,13 +281,48 @@ test('landing hands the own PR to the Merge manager and ends the note with its l
     assert.deepEqual(archived, ['patricia-1']);
 });
 
+test('landing stops when the head on GitHub is not the one the user read, or cannot be read', async () => {
+    /* Given */
+    const {service, github, lands, workforce} = setup();
+    github.next.push({...github.now!, headSha: NEWER}, null);
+
+    /* When */
+    const pushed = await service.reviewLand('n1', HEAD);
+    const unread = await service.reviewLand('n1', HEAD);
+
+    /* Then */
+    assert.match(errorOf(pushed), /New commits came in/);
+    assert.match(errorOf(unread), /could not be read/);
+    assert.deepEqual(lands, []);
+    assert.equal(workforce.note('n1')!.state, 'for-you');
+});
+
+test('nothing is landed, sent or posted for a story that came in after the one the user read', async () => {
+    /* Given */
+    const own = setup({headSha: NEWER});
+    const other = setup({...colleague, headSha: NEWER});
+    for (const {github} of [own, other]) github.now = {...github.now!, headSha: NEWER};
+    other.github.files.set(NEWER, []);
+
+    /* When */
+    const results = [
+        await own.service.reviewLand('n1', HEAD),
+        await own.service.reviewSendToSession('n1', HEAD, 'Hi.'),
+        await other.service.reviewPost('n1', HEAD, 'APPROVE', ''),
+    ];
+
+    /* Then */
+    for (const result of results) assert.match(errorOf(result), /New commits came in since you read it/);
+    assert.equal(own.lands.length + own.messages.length + other.github.submitted.length, 0);
+});
+
 test('a refused land leaves the note for the user', async () => {
     /* Given */
     const {service, answers, workforce} = setup();
     answers.land = {ok: false, reason: 'Mark it ready for review first'};
 
     /* When */
-    const landed = await service.reviewLand('n1');
+    const landed = await service.reviewLand('n1', HEAD);
 
     /* Then */
     assert.deepEqual(landed, {error: 'Mark it ready for review first'});
@@ -279,9 +335,9 @@ test("own and colleagues' pull requests each take only their own actions", async
     const other = setup(colleague);
 
     /* When */
-    const posted = await own.service.reviewPost('n1', 'APPROVE', '');
-    const landed = await other.service.reviewLand('n1');
-    const sent = await other.service.reviewSendToSession('n1', 'Hi.');
+    const posted = await own.service.reviewPost('n1', HEAD, 'APPROVE', '');
+    const landed = await other.service.reviewLand('n1', HEAD);
+    const sent = await other.service.reviewSendToSession('n1', HEAD, 'Hi.');
 
     /* Then */
     for (const result of [posted, landed, sent]) assert.match(errorOf(result), /your own pull request/);
@@ -300,7 +356,7 @@ test('one review goes out on the head the user read, with every comment, and end
     );
 
     /* When */
-    const posted = await service.reviewPost('n1', 'REQUEST_CHANGES', 'Two things.');
+    const posted = await service.reviewPost('n1', HEAD, 'REQUEST_CHANGES', 'Two things.');
 
     /* Then */
     assert.deepEqual(posted, {ok: true});
@@ -324,7 +380,7 @@ test('a head that moves right before the request posts nothing', async () => {
     github.next.push(github.now, {...github.now!, headSha: NEWER});
 
     /* When */
-    const posted = await service.reviewPost('n1', 'APPROVE', 'Good.');
+    const posted = await service.reviewPost('n1', HEAD, 'APPROVE', 'Good.');
 
     /* Then */
     assert.match(errorOf(posted), /newer commits/);
@@ -341,7 +397,7 @@ test('a comment written on another head stops the review', async () => {
     github.files.set(NEWER, []);
 
     /* When */
-    const posted = await service.reviewPost('n1', 'COMMENT', 'Hi.');
+    const posted = await service.reviewPost('n1', NEWER, 'COMMENT', 'Hi.');
 
     /* Then */
     assert.match(errorOf(posted), /^1 comment was written on an older commit/);
@@ -357,8 +413,8 @@ test('a review GitHub never answered for is written down first and not posted ag
     github.answer = {kind: 'unanswered', reason: 'timed out'};
 
     /* When */
-    const posted = await service.reviewPost('n1', 'COMMENT', '');
-    const again = await service.reviewPost('n1', 'COMMENT', '');
+    const posted = await service.reviewPost('n1', HEAD, 'COMMENT', '');
+    const again = await service.reviewPost('n1', HEAD, 'COMMENT', '');
 
     /* Then */
     assert.match(during, /"unconfirmedPost":\{"headSha"/);
@@ -376,7 +432,7 @@ test("the user's answer settles it: arrived ends the note, not arrived lets them
     for (const {service, github} of [arrived, lost]) {
         await service.reviewRaise('n1', raiseOf());
         github.answer = {kind: 'unanswered', reason: 'timed out'};
-        await service.reviewPost('n1', 'COMMENT', '');
+        await service.reviewPost('n1', HEAD, 'COMMENT', '');
         github.answer = {kind: 'posted', url: null};
     }
 
@@ -384,7 +440,7 @@ test("the user's answer settles it: arrived ends the note, not arrived lets them
     const yes = await arrived.service.reviewPostArrived('n1', true);
     const no = await lost.service.reviewPostArrived('n1', false);
     const kept = (await lost.page()).state.raises.length;
-    const again = await lost.service.reviewPost('n1', 'COMMENT', '');
+    const again = await lost.service.reviewPost('n1', HEAD, 'COMMENT', '');
 
     /* Then */
     assert.deepEqual([yes, no, again], [{ok: true}, {ok: true}, {ok: true}]);
@@ -402,7 +458,7 @@ test('a review GitHub refused keeps the comments and can be posted again', async
     github.answer = {kind: 'refused', reason: 'Unprocessable'};
 
     /* When */
-    const posted = await service.reviewPost('n1', 'COMMENT', '');
+    const posted = await service.reviewPost('n1', HEAD, 'COMMENT', '');
 
     /* Then */
     assert.match(errorOf(posted), /Unprocessable/);
@@ -416,8 +472,8 @@ test('pressing Post twice posts once', async () => {
 
     /* When */
     const [first, second] = await Promise.all([
-        service.reviewPost('n1', 'APPROVE', ''),
-        service.reviewPost('n1', 'APPROVE', ''),
+        service.reviewPost('n1', HEAD, 'APPROVE', ''),
+        service.reviewPost('n1', HEAD, 'APPROVE', ''),
     ]);
 
     /* Then */
@@ -453,12 +509,14 @@ test('there is nobody to ask about a PR she did not prepare, but it can be prepa
     /* When */
     const answer = await service.reviewExplain('n1', 'Why?', null);
     const asked = await service.reviewPrepare('n1', true);
+    const ended = await service.reviewPrepareEnded('n1');
 
     /* Then */
     assert.match(errorOf(answer), /has not read/);
     assert.equal(drafts.length, 0);
     assert.deepEqual(asked, {ok: true});
     assert.deepEqual(prepared, [['n1', {deep: true}]]);
+    assert.deepEqual(ended, {error: 'acme/web#7: its 60 min limit'});
 });
 
 // ── Forgetting ──

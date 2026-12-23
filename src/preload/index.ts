@@ -180,11 +180,14 @@ const api: SwitchboardApi = {
     reviewRaise: (noteId, raise) => ipcRenderer.invoke(INVOKE.reviewRaise, noteId, raise),
     reviewUnraise: (noteId, raiseId) => ipcRenderer.invoke(INVOKE.reviewUnraise, noteId, raiseId),
     reviewExplain: (noteId, question, anchor) => ipcRenderer.invoke(INVOKE.reviewExplain, noteId, question, anchor),
-    reviewSendToSession: (noteId, extra) => ipcRenderer.invoke(INVOKE.reviewSendToSession, noteId, extra),
-    reviewLand: (noteId) => ipcRenderer.invoke(INVOKE.reviewLand, noteId),
-    reviewPost: (noteId, verdict, body) => ipcRenderer.invoke(INVOKE.reviewPost, noteId, verdict, body),
+    reviewSendToSession: (noteId, headSha, extra) =>
+        ipcRenderer.invoke(INVOKE.reviewSendToSession, noteId, headSha, extra),
+    reviewLand: (noteId, headSha) => ipcRenderer.invoke(INVOKE.reviewLand, noteId, headSha),
+    reviewPost: (noteId, headSha, verdict, body) =>
+        ipcRenderer.invoke(INVOKE.reviewPost, noteId, headSha, verdict, body),
     reviewPostArrived: (noteId, arrived) => ipcRenderer.invoke(INVOKE.reviewPostArrived, noteId, arrived),
     reviewPrepare: (noteId, deep) => ipcRenderer.invoke(INVOKE.reviewPrepare, noteId, deep),
+    reviewPrepareEnded: (noteId) => ipcRenderer.invoke(INVOKE.reviewPrepareEnded, noteId),
     mergeManagerNotLanded: () => ipcRenderer.invoke(INVOKE.mergeManagerNotLanded),
     mergeManagerHandOff: (vmKey) => ipcRenderer.invoke(INVOKE.mergeManagerHandOff, vmKey),
     mergeManagerBringBack: () => ipcRenderer.invoke(INVOKE.mergeManagerBringBack),

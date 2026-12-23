@@ -84,6 +84,8 @@ export interface ReviewPageServiceDeps {
     exists(path: string): boolean;
     screenshots: ReviewScreenshots;
     prepare: PrepareStory;
+    /** How the run the user asked for ends (`ReviewerJob.finished`). */
+    prepareEnded(repository: string, number: number): Promise<ReviewActionResult> | null;
     clock: Clock;
     log: Logger;
 }
@@ -126,14 +128,17 @@ export class ReviewPageService implements ReviewPageApi {
         if (before && now && !then) {
             this.deps.log.warn(`[review] ${where(story)}: the diff you saw could not be read; no changes are marked`);
         }
+        // Again: the user may have acted while the earlier diff was read.
+        const latest = this.read(story);
+        if ('error' in latest) return latest;
         return {
             noteId,
             note: story,
             state: {
-                ...review.state,
+                ...latest.state,
                 lastSeenSha: before?.headSha ?? null,
                 // One still on its way is not one to ask about.
-                unconfirmedPost: this.acting.has(keyOf(story)) ? null : review.state.unconfirmedPost,
+                unconfirmedPost: this.acting.has(keyOf(story)) ? null : latest.state.unconfirmedPost,
             },
             files: now ? markChanged(now, then) : null,
             newerHead: pr && pr.headSha !== story.headSha ? pr.headSha : null,
@@ -237,10 +242,15 @@ export class ReviewPageService implements ReviewPageApi {
         return this.deps.prepare(noteId, {deep});
     }
 
+    public async reviewPrepareEnded(noteId: string): Promise<ReviewActionResult | null> {
+        const found = this.storyOf(noteId);
+        return 'error' in found ? found : this.deps.prepareEnded(found.story.repository, found.story.number);
+    }
+
     // ── The user's own PR ──
 
-    public reviewSendToSession(noteId: string, extra: string): Promise<ReviewActionResult> {
-        return this.act(noteId, 'own', async ({story}) => {
+    public reviewSendToSession(noteId: string, headSha: string, extra: string): Promise<ReviewActionResult> {
+        return this.act(noteId, headSha, 'own', async ({story}) => {
             const review = this.read(story);
             if ('error' in review) return review;
             const {raises} = review.state;
@@ -260,8 +270,15 @@ export class ReviewPageService implements ReviewPageApi {
         });
     }
 
-    public reviewLand(noteId: string): Promise<ReviewActionResult> {
-        return this.act(noteId, 'own', async ({id, story}) => {
+    public reviewLand(noteId: string, headSha: string): Promise<ReviewActionResult> {
+        return this.act(noteId, headSha, 'own', async ({id, story}) => {
+            // The Merge manager merges whatever is there, so what is there must be what the user read.
+            const now = await this.deps.github.pullRequestNow(story.repository, story.number);
+            if (!now) return {error: 'GitHub could not be read. Nothing was landed.'};
+            if (now.state !== 'open') return {error: `The pull request is ${now.state}. Nothing was landed.`};
+            if (now.headSha !== headSha) {
+                return {error: 'New commits came in that this story does not cover. Nothing was landed.'};
+            }
             const result = await this.deps.merging.land(story.repository, story.number, {ownOnly: true});
             if (!result.ok) return {error: result.reason};
             this.remember(story);
@@ -272,10 +289,15 @@ export class ReviewPageService implements ReviewPageApi {
 
     // ── A colleague's PR ──
 
-    public reviewPost(noteId: string, verdict: ReviewVerdictChoice, body: string): Promise<ReviewActionResult> {
-        return this.act(noteId, 'colleague', async ({id, story}) => {
+    public reviewPost(
+        noteId: string,
+        headSha: string,
+        verdict: ReviewVerdictChoice,
+        body: string,
+    ): Promise<ReviewActionResult> {
+        return this.act(noteId, headSha, 'colleague', async ({id, story}) => {
             const {github, clock, log} = this.deps;
-            const {repository, number, headSha} = story;
+            const {repository, number} = story;
             const review = this.read(story);
             if ('error' in review) return review;
             const {raises, unconfirmedPost} = review.state;
@@ -385,9 +407,10 @@ export class ReviewPageService implements ReviewPageApi {
         return found.note.state === 'for-you' ? found : {error: 'That note was answered already.'};
     }
 
-    /** One Land, Send or Post at a time per PR, on the right kind of PR. */
+    /** One Land, Send or Post at a time per PR, on the right kind of PR and on the head the user read. */
     private async act(
         noteId: string,
+        headSha: string,
         owner: StoryNote['owner'],
         run: (found: StoryOf) => Promise<ReviewActionResult>,
     ): Promise<ReviewActionResult> {
@@ -403,6 +426,8 @@ export class ReviewPageService implements ReviewPageApi {
         }
         const key = keyOf(open.story);
         if (this.acting.has(key)) return {error: 'Something is still on its way for this pull request.'};
+        // No wait since the note was read, so nothing comes between this and the lock.
+        if (open.story.headSha !== headSha) return {error: 'New commits came in since you read it. Look at it again.'};
         this.acting.add(key);
         try {
             return await run(open);

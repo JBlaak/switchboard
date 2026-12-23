@@ -77,6 +77,36 @@ test('at most five decisions, each with an id of its own', () => {
     assert.equal(new Set(story.decisions.map((d) => d.id)).size, 5);
 });
 
+test('a question told again keeps its id wherever it stands, and another one under its number gets its own', () => {
+    /* Given */
+    const stay = {question: 'Should it stay?', why: 'It costs.', anchors: [anchor]};
+    const crash = {claim: 'Crashes', fix: 'Guard it', severity: 'bug', anchor};
+    const first = storyOf({
+        headline: 'H.',
+        answers,
+        decisions: [{id: 'd1', ...stay}],
+        findings: [{id: 'f1', ...crash}],
+    });
+    /* When */
+    const again = storyOf({
+        headline: 'H.',
+        answers,
+        decisions: [
+            {id: 'd1', question: 'May it be deleted?'},
+            {id: 'd2', ...stay},
+        ],
+        findings: [
+            {id: 'f1', ...crash, claim: 'Leaks'},
+            {id: 'f2', ...crash, checked: 'Ran it.'},
+        ],
+    });
+    /* Then */
+    assert.equal(again.decisions[1]!.id, first.decisions[0]!.id);
+    assert.notEqual(again.decisions[0]!.id, first.decisions[0]!.id);
+    assert.equal(again.findings[1]!.id, first.findings[0]!.id);
+    assert.notEqual(again.findings[0]!.id, first.findings[0]!.id);
+});
+
 test('an anchor outside the repository is dropped, one past the end of its file is a problem', () => {
     /* Given */
     const decisions = [
@@ -109,19 +139,17 @@ test('agreeing or raising closes a decision, on that head only', () => {
     const story = storyOf({
         headline: 'H.',
         answers,
-        decisions: [
-            {id: 'a', question: 'A?'},
-            {id: 'b', question: 'B?'},
-        ],
+        decisions: [{question: 'A?'}, {question: 'B?'}],
     });
-    const raise = {id: 'r', about: 'b', anchor: null, body: 'Change it', headSha: 'abc'};
-    const state = {...EMPTY_REVIEW_STATE, agreed: ['abc:a'], raises: [raise]};
+    const [a, b] = story.decisions.map((decision) => decision.id);
+    const raise = {id: 'r', about: b!, anchor: null, body: 'Change it', headSha: 'abc'};
+    const state = {...EMPTY_REVIEW_STATE, agreed: [`abc:${a}`], raises: [raise]};
     /* When */
     const now = openDecisions(noteOf(story), state);
     const afterPush = openDecisions(noteOf(story, {headSha: 'def'}), state);
     /* Then */
     assert.deepEqual(now, []);
-    assert.deepEqual(afterPush, ['a', 'b']);
+    assert.deepEqual(afterPush, [a, b]);
     assert.equal(openQuestion(2, 'Land'), '2 decisions still open. Land anyway?');
 });
 

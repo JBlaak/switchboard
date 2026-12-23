@@ -30,12 +30,19 @@ export function registerReviewPageHandlers(ipc: IpcRegistrar, app: Pick<Containe
     ipc.handle(INVOKE.reviewExplain, (noteId: unknown, question: unknown, anchor: unknown) =>
         pages.reviewExplain(asNote(noteId), typeof question === 'string' ? question : '', asAnchor(anchor)),
     );
-    ipc.handle(INVOKE.reviewSendToSession, (noteId: unknown, extra: unknown) =>
-        pages.reviewSendToSession(asNote(noteId), typeof extra === 'string' ? extra : ''),
+    ipc.handle(INVOKE.reviewSendToSession, (noteId: unknown, headSha: unknown, extra: unknown) =>
+        pages.reviewSendToSession(asNote(noteId), asText(headSha, 'head'), typeof extra === 'string' ? extra : ''),
     );
-    ipc.handle(INVOKE.reviewLand, (noteId: unknown) => pages.reviewLand(asNote(noteId)));
-    ipc.handle(INVOKE.reviewPost, (noteId: unknown, verdict: unknown, body: unknown) =>
-        pages.reviewPost(asNote(noteId), asVerdict(verdict), typeof body === 'string' ? body : ''),
+    ipc.handle(INVOKE.reviewLand, (noteId: unknown, headSha: unknown) =>
+        pages.reviewLand(asNote(noteId), asText(headSha, 'head')),
+    );
+    ipc.handle(INVOKE.reviewPost, (noteId: unknown, headSha: unknown, verdict: unknown, body: unknown) =>
+        pages.reviewPost(
+            asNote(noteId),
+            asText(headSha, 'head'),
+            asVerdict(verdict),
+            typeof body === 'string' ? body : '',
+        ),
     );
     ipc.handle(INVOKE.reviewPostArrived, (noteId: unknown, arrived: unknown) =>
         pages.reviewPostArrived(asNote(noteId), asFlag(arrived, 'arrived')),
@@ -43,6 +50,7 @@ export function registerReviewPageHandlers(ipc: IpcRegistrar, app: Pick<Containe
     ipc.handle(INVOKE.reviewPrepare, (noteId: unknown, deep: unknown) =>
         pages.reviewPrepare(asNote(noteId), deep === true),
     );
+    ipc.handle(INVOKE.reviewPrepareEnded, (noteId: unknown) => pages.reviewPrepareEnded(asNote(noteId)));
 }
 
 function asNote(value: unknown): string {

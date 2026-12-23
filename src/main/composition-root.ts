@@ -2026,8 +2026,8 @@ export function buildContainer(): Container {
         git: workspace,
         exists: (target) => fs.exists(target),
         screenshots: new FsReviewScreenshots(fs.join(resolveDataDir(), 'review-screenshots')),
-        // The Reviewer's own side of Prepare it goes here.
-        prepare: () => Promise.resolve({error: 'Patricia cannot prepare a pull request on request yet.'}),
+        prepare: (noteId, options) => reviewer.prepare(noteId, options),
+        prepareEnded: (repository, number) => reviewer.finished(repository, number),
         clock,
         log,
     });

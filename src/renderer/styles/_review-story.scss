@@ -733,6 +733,10 @@
     overflow: auto;
     padding-bottom: 16px;
 
+    &:focus-visible {
+        outline: 2px solid var(--sb-accent);
+        outline-offset: -2px;
+    }
     > .rs-quiet {
         padding: 16px;
     }
@@ -899,6 +903,10 @@
     }
     button {
         margin-left: auto;
+
+        + button {
+            margin-left: 0;
+        }
     }
 }
 

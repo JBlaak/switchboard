@@ -10,8 +10,11 @@
  *   agent could not disprove.
  * - Every piece of code is an **anchor**, lines of a file at the head. A
  *   story with an anchor that is not there is refused (`anchorProblems`).
+ * - A decision's or finding's id comes from what it says, so what the user
+ *   answered stays with that question when a story is told again.
  * - A behaviour counts as proven only when a test is named (`proof`).
  */
+import {contentHash} from '../agent/config-copy';
 
 export const MAX_DECISIONS = 5;
 export const MAX_DIAGRAM_BOXES = 12;
@@ -268,11 +271,15 @@ function list(value: unknown): unknown[] {
     return Array.isArray(value) ? value : [];
 }
 
-/** Ids the page keys on: hers when they are there and unique, else by place. */
+/**
+ * Ids the page keys the user's answers on: made of all an item says, never
+ * hers or its place. A story told again at the same head numbers from one
+ * again, and an answer must not go over to another question.
+ */
 function withIds<T extends {readonly id: string}>(items: readonly T[], prefix: string): T[] {
     const seen = new Set<string>();
-    return items.map((item, i) => {
-        let id = item.id && !seen.has(item.id) ? item.id : `${prefix}${i + 1}`;
+    return items.map((item) => {
+        let id = `${prefix}-${contentHash(JSON.stringify({...item, id: null, checked: null}))}`;
         while (seen.has(id)) id += '-';
         seen.add(id);
         return {...item, id};
@@ -315,7 +322,7 @@ function readDecision(value: unknown): Decision[] {
     const raw = record(value);
     const question = str(raw?.question);
     if (!raw || !question) return [];
-    return [{id: str(raw.id) ?? '', question, why: str(raw.why) ?? '', anchors: list(raw.anchors).flatMap(readAnchor)}];
+    return [{id: '', question, why: str(raw.why) ?? '', anchors: list(raw.anchors).flatMap(readAnchor)}];
 }
 
 const SEVERITIES: readonly Severity[] = ['bug', 'security', 'spec', 'performance', 'minor'];
@@ -327,7 +334,7 @@ function readFinding(value: unknown): Finding[] {
     if (!raw || !claim || !anchor) return [];
     return [
         {
-            id: str(raw.id) ?? '',
+            id: '',
             severity: SEVERITIES.find((s) => s === raw.severity) ?? 'minor',
             claim,
             fix: str(raw.fix) ?? '',

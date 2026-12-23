@@ -5,6 +5,7 @@ import {StoryRuns} from '../src/application/services/workforce/story-runs';
 import type {StoryRequest} from '../src/application/services/workforce/story-runs';
 import type {WorkerDraftRequest, WorkerDraftResult} from '../src/application/services/workforce/worker-runs';
 import {parseVerdicts} from '../src/domain/workforce/review-prompts';
+import {parseStory} from '../src/domain/workforce/review-story';
 import type {BeforeAfter, Finding, StoryNote} from '../src/domain/workforce/review-story';
 import type {PreparationFacts} from '../src/domain/workforce/reviewer';
 import {silentLog} from './support/fakes';
@@ -21,6 +22,13 @@ function finding(id: string): Finding {
         checked: '',
         anchor: {path: 'src/a.ts', startLine: 2, endLine: 3},
     };
+}
+
+/** The id a finding gets once it is read. */
+function idOf(raw: Finding): string {
+    const parsed = parseStory(story({findings: [raw]}));
+    assert.ok('ok' in parsed);
+    return parsed.story.findings[0].id;
 }
 
 function told(value: unknown): string {
@@ -144,8 +152,8 @@ test('a PR is read by Sonnet at its exact head, its title and the messages only 
 test('findings go to a second run by Opus beside the first; only the ones that stand are kept', async () => {
     /* Given */
     const verdicts = [
-        {id: 'f1', stands: false, checked: 'A guard above it.'},
-        {id: 'f2', stands: true, checked: 'Followed it.'},
+        {id: idOf(finding('f1')), stands: false, checked: 'A guard above it.'},
+        {id: idOf(finding('f2')), stands: true, checked: 'Followed it.'},
     ];
     const {prepare, drafts} = setup([
         ran(story({findings: [finding('f1'), finding('f2')]})),
@@ -158,8 +166,8 @@ test('findings go to a second run by Opus beside the first; only the ones that s
     /* Then */
     const findings = outcome.kind === 'story' ? outcome.note.story!.findings : [];
     assert.deepEqual(
-        findings.map((f) => [f.id, f.checked]),
-        [['f2', 'Followed it.']],
+        findings.map((f) => [f.claim, f.checked]),
+        [['Claim f2', 'Followed it.']],
     );
     assert.equal(outcome.kind === 'story' && outcome.sessionId, 'read-1');
     assert.deepEqual([drafts[1].model, drafts[1].ungated], ['opus', true]);
@@ -168,6 +176,8 @@ test('findings go to a second run by Opus beside the first; only the ones that s
         ['beside', WORKTREE],
     );
     assert.ok(!taskOf(drafts[1]).includes('Claim f1'));
+    // The ids the second run answers with are the ones it was given.
+    for (const {id} of verdicts) assert.ok(dataOf(drafts[1]).includes(id));
     assert.match(dataOf(drafts[1]), /Claim f1/);
 });
 

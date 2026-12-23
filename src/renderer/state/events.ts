@@ -24,7 +24,7 @@ import type {DiffMode, ImageDefaults, ReviewKind, WorkTab} from './session-work-
 import type {PlanSource, SessionPlansAnswer} from './plan-slice';
 import type {ProjectView} from './main-area-slice';
 import type {ReviewDraftText, StartedAct} from './review-slice';
-import type {ReviewPageView, ReviewState} from '../../domain/workforce/review-page';
+import type {Raise, ReviewPageView, ReviewState} from '../../domain/workforce/review-page';
 import type {IssueKey, Plan} from '../../domain/plan/model';
 import type {IssueSessionStart} from '../../domain/plan/issue-session';
 import type {ImageMode} from '../ui/session-work/image-compare/modes/types';
@@ -391,6 +391,10 @@ export type LocalEvent =
     /** Main took an agree, a raise or its removal. */
     | {type: 'reviewStateChanged'; noteId: string; state: ReviewState}
     | {type: 'reviewDraftChanged'; noteId: string; draft: Partial<ReviewDraftText>}
+    /** Raise it was opened, or typed in: kept until it is raised or cancelled. */
+    | {type: 'reviewRaiseTyped'; noteId: string; raise: Raise}
+    /** Cancelled (null), or main kept this text of it. */
+    | {type: 'reviewRaiseClosed'; noteId: string; id: string; kept: string | null}
     /** Land it, Send or Post was pressed: it waits under its Undo. */
     | {type: 'reviewActStarted'; act: StartedAct}
     | {type: 'reviewActUndone'; id: string}

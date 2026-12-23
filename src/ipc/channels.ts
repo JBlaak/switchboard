@@ -152,6 +152,7 @@ export const INVOKE = {
     reviewPost: 'review:post',
     reviewPostArrived: 'review:post-arrived',
     reviewPrepare: 'review:prepare',
+    reviewPrepareEnded: 'review:prepare-ended',
     mergeManagerDismissAway: 'merge-manager:dismiss-away',
     inboxPolledAt: 'inbox:polled-at',
     bugPrepareFix: 'bug:prepare-fix',

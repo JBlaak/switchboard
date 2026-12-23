@@ -45,6 +45,7 @@ import {MemoryDiffBlock} from './MemoryDiffBlock';
 import {backToWork, closeBoard, giveThemABreak, noteAnswers, openNoteSession} from './board-actions';
 import {openDesk} from './desk-actions';
 import {isStoryNote} from '../../../domain/workforce/review-story';
+import {storyVersion} from '../../../domain/workforce/review-view';
 import {landQuestion, openReview, prepare, startAct} from '../review/review-actions';
 import type {JSX, KeyboardEvent} from 'react';
 import type {BreakState} from '../../../domain/workforce/break';
@@ -72,7 +73,10 @@ function Board(): JSX.Element {
     const [selected, setSelected] = useState<string | null>(null);
     const [box, setBox] = useState<{noteId: string; box: NoteBox} | null>(null);
     /** What Land it asked on a review story, until it is answered. */
-    const [question, setQuestion] = useState<{noteId: string; text: string} | null>(null);
+    const [asked, setQuestion] = useState<{noteId: string; story: string; text: string} | null>(null);
+    // A yes is to the story that was asked about, not to one that came after.
+    const about = asked && view.forYou.find((note) => note.id === asked.noteId)?.draft;
+    const question = asked && isStoryNote(about) && storyVersion(about) === asked.story ? asked : null;
     const [busy, setBusy] = useState<ReadonlySet<string>>(new Set());
     const [notice, setNotice] = useState<string | null>(null);
 
@@ -138,9 +142,15 @@ function Board(): JSX.Element {
                 setSelected(id);
                 setQuestion(null);
                 void run(id, async () => {
-                    const text = sure ? null : await landQuestion(id, draft);
-                    if (text) setQuestion({noteId: id, text});
-                    return text ? null : startAct(id, draft, {kind: 'land'});
+                    if (!sure) {
+                        const {question: text, refused} = await landQuestion(id, draft);
+                        if (refused) return refused;
+                        if (text) {
+                            setQuestion({noteId: id, story: storyVersion(draft), text});
+                            return null;
+                        }
+                    }
+                    return startAct(id, draft, {kind: 'land'});
                 });
                 root.current?.focus({preventScroll: true});
             },

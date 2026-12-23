@@ -4,20 +4,27 @@
  * **Whole file** the file at the story's head with the lines in view. A file
  * opened from All changed files starts on its hunks.
  *
- * A click on a line picks it (⇧ click up to there), and the foot raises or
- * asks about the picked lines.
+ * A click on a line picks it (⇧ click up to there), as ↑ and ↓ do while the
+ * code has the focus, and the foot raises or asks about the picked lines.
  */
 import {useEffect, useMemo, useRef, useState} from 'react';
 import {DiffRows} from '../session-work/DiffRows';
 import {LineCounts} from '../session-work/LineCounts';
-import {hunksAt, pickLine, plainLines, rangeLabel, reviewFileDiff} from '../../../domain/workforce/review-code';
+import {
+    hunksAt,
+    pickLine,
+    plainLines,
+    rangeLabel,
+    reviewFileDiff,
+    stepLine,
+} from '../../../domain/workforce/review-code';
 import {reviewApi} from './review-api';
 import {AskBox} from './AskBox';
-import type {JSX, MouseEvent} from 'react';
+import type {JSX, KeyboardEvent, MouseEvent} from 'react';
 import type {LineMarks} from '../session-work/DiffRows';
 import type {FileDiff} from '../../../domain/session-work/model';
 import type {LineRange} from '../../../domain/workforce/review-code';
-import type {ReviewFile} from '../../../domain/workforce/review-page';
+import type {Raise, ReviewFile} from '../../../domain/workforce/review-page';
 import type {Anchor} from '../../../domain/workforce/review-story';
 import type {CodeTarget} from '../../../domain/workforce/review-view';
 
@@ -28,12 +35,19 @@ export interface CodePanelProps {
     /** The story's head, so a new story reads the file again. */
     headSha: string;
     target: CodeTarget;
+    /** The lines the foot is about. */
+    picked: LineRange | null;
+    /** The raise of these lines being written. */
+    writing: Raise | null;
     /** The PR's files; null when GitHub could not be read or has not answered. */
     files: readonly ReviewFile[] | null;
     /** Nothing can be raised now (an act waits, or the page is not read yet). */
     locked: boolean;
     raiseLabel: string;
-    onRaise(anchor: Anchor, body: string): Promise<string | null>;
+    onPick(lines: LineRange | null): void;
+    onWrite(raise: Raise): void;
+    onCancel(raise: Raise): void;
+    onRaise(raise: Raise): Promise<string | null>;
     onExplain(anchor: Anchor, question: string): Promise<{answer: string} | {error: string}>;
     onClose(): void;
 }
@@ -42,16 +56,20 @@ export function CodePanel({
     noteId,
     headSha,
     target,
+    picked,
+    writing,
     files,
     locked,
     raiseLabel,
+    onPick,
+    onWrite,
+    onCancel,
     onRaise,
     onExplain,
     onClose,
 }: CodePanelProps): JSX.Element {
     const {path, anchor} = target;
     const [zoom, setZoom] = useState<Zoom>(anchor ? 'lines' : 'hunk');
-    const [picked, setPicked] = useState<LineRange | null>(anchor);
     const text = useFileText(noteId, headSha, path);
     const body = useRef<HTMLDivElement>(null);
 
@@ -80,7 +98,16 @@ export function CodePanel({
         // A drag that selects text is not a pick.
         if (window.getSelection()?.toString()) return;
         const line = (e.target as Element).closest<HTMLElement>('[data-new-line]')?.dataset.newLine;
-        if (line) setPicked((was) => pickLine(was, Number(line), e.shiftKey));
+        if (line) onPick(pickLine(picked, Number(line), e.shiftKey));
+    };
+    const step = (e: KeyboardEvent): void => {
+        if ((e.key !== 'ArrowDown' && e.key !== 'ArrowUp') || e.metaKey || e.ctrlKey || e.altKey || !shown) return;
+        e.preventDefault();
+        const by = e.key === 'ArrowDown' ? 1 : -1;
+        const next = stepLine(shown, picked, by, e.shiftKey);
+        onPick(next);
+        const line = by === 1 ? next?.endLine : next?.startLine;
+        body.current?.querySelector(`[data-new-line="${line}"]`)?.scrollIntoView({block: 'nearest'});
     };
 
     const zooms: {value: Zoom; label: string; off: string | null}[] = [
@@ -125,7 +152,21 @@ export function CodePanel({
                     ))}
                 </div>
             </div>
-            <div ref={body} className={'rs-code' + (marks.plain ? ' is-plain' : '')} onClick={pick}>
+            <div
+                ref={body}
+                className={'rs-code' + (marks.plain ? ' is-plain' : '')}
+                role="group"
+                tabIndex={0}
+                aria-label={`Lines of ${name}. Up and down arrow pick a line, with shift more of them`}
+                aria-describedby="rs-panel-picked"
+                onKeyDown={step}
+                onMouseDown={(e) => {
+                    if (!e.shiftKey) return;
+                    // The browser would select the text up to here, and a selection is not a pick.
+                    e.preventDefault();
+                    window.getSelection()?.removeAllRanges();
+                }}
+                onClick={pick}>
                 {shown && shown.hunks.length > 0 ? (
                     <DiffRows key={zoom} file={shown} mode="unified" eager marks={marks} />
                 ) : (
@@ -134,10 +175,14 @@ export function CodePanel({
             </div>
             <PanelFoot
                 // A pick starts its box afresh.
-                key={picked ? rangeLabel(picked) : ''}
-                picked={picked && {path, ...picked}}
+                key={`${headSha} ${picked ? rangeLabel(picked) : ''}`}
+                picked={picked && {path, startLine: picked.startLine, endLine: picked.endLine}}
+                headSha={headSha}
+                writing={writing}
                 locked={locked}
                 raiseLabel={raiseLabel}
+                onWrite={onWrite}
+                onCancel={onCancel}
                 onRaise={onRaise}
                 onExplain={onExplain}
             />
@@ -164,68 +209,86 @@ function emptyText(
 
 function PanelFoot({
     picked,
+    headSha,
+    writing,
     locked,
     raiseLabel,
+    onWrite,
+    onCancel,
     onRaise,
     onExplain,
 }: {
     picked: Anchor | null;
+    headSha: string;
+    writing: Raise | null;
     locked: boolean;
     raiseLabel: string;
-    onRaise(anchor: Anchor, body: string): Promise<string | null>;
+    onWrite(raise: Raise): void;
+    onCancel(raise: Raise): void;
+    onRaise(raise: Raise): Promise<string | null>;
     onExplain(anchor: Anchor, question: string): Promise<{answer: string} | {error: string}>;
 }): JSX.Element {
-    const [box, setBox] = useState<'raise' | 'explain' | null>(null);
+    const [explaining, setExplaining] = useState(false);
+    /** Raise it was pressed here, so its box takes the focus. */
+    const [pressed, setPressed] = useState(false);
     const [raised, setRaised] = useState(false);
     if (!picked) {
-        return <footer className="rs-panel-foot rs-quiet">Click a line to raise it or ask about it.</footer>;
+        return (
+            <footer className="rs-panel-foot rs-quiet">
+                <span id="rs-panel-picked" role="status">
+                    Click a line, or press ↓ in the code, to raise it or ask about it.
+                </span>
+            </footer>
+        );
     }
     const lines = `${picked.startLine === picked.endLine ? 'Line' : 'Lines'} ${rangeLabel(picked)}`;
     return (
         <footer className="rs-panel-foot">
             <div className="rs-panel-picked">
-                <span>
+                <span id="rs-panel-picked" role="status">
                     {lines} {raised ? 'raised' : ''}
                 </span>
-                <span className="rs-quiet">click a line, ⇧ click for more</span>
+                <span className="rs-quiet">click or ↑ ↓, ⇧ for more</span>
                 <button
                     type="button"
                     className="sw-btn sw-btn-small"
-                    aria-disabled={locked}
-                    aria-expanded={box === 'raise'}
-                    onClick={() => !locked && setBox(box === 'raise' ? null : 'raise')}>
+                    aria-disabled={locked || writing !== null}
+                    aria-expanded={writing !== null}
+                    onClick={() => {
+                        if (locked || writing) return;
+                        setPressed(true);
+                        onWrite({id: crypto.randomUUID(), about: null, anchor: picked, body: '', headSha});
+                    }}>
                     Raise it
                 </button>
                 <button
                     type="button"
                     className="sw-btn sw-btn-small"
-                    aria-expanded={box === 'explain'}
-                    onClick={() => setBox(box === 'explain' ? null : 'explain')}>
+                    aria-expanded={explaining}
+                    onClick={() => setExplaining(!explaining)}>
                     Explain
                 </button>
             </div>
-            {box === 'raise' && (
+            {writing && (
                 <AskBox
+                    key={writing.id}
                     kind="raise"
                     label={raiseLabel}
-                    initial=""
-                    onClose={() => setBox(null)}
+                    typed={{text: writing.body, set: (body) => onWrite({...writing, body})}}
+                    focus={pressed}
+                    onClose={() => onCancel(writing)}
                     onSend={async (body) => {
-                        const refused = await onRaise(picked, body);
-                        if (refused === null) {
-                            setRaised(true);
-                            setBox(null);
-                        }
+                        const refused = await onRaise({...writing, body});
+                        if (refused === null) setRaised(true);
                         return refused === null ? null : {error: refused};
                     }}
                 />
             )}
-            {box === 'explain' && (
+            {explaining && (
                 <AskBox
                     kind="explain"
                     label="Ask Patricia about these lines"
-                    initial=""
-                    onClose={() => setBox(null)}
+                    onClose={() => setExplaining(false)}
                     onSend={(question) => onExplain(picked, question)}
                 />
             )}

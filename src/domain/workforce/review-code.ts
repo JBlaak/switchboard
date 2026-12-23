@@ -78,3 +78,21 @@ export function pickLine(picked: LineRange | null, line: number, extend: boolean
     if (!extend || !picked) return {startLine: line, endLine: line};
     return {startLine: Math.min(picked.startLine, line), endLine: Math.max(picked.endLine, line)};
 }
+
+/**
+ * ↑ or ↓ in the code: the line before or after the picked ones, or with shift
+ * the picked lines and that one. The first or last shown when none is picked.
+ */
+export function stepLine(
+    shown: Pick<FileDiff, 'hunks'>,
+    picked: LineRange | null,
+    step: 1 | -1,
+    extend: boolean,
+): LineRange | null {
+    const lines = shown.hunks.flatMap((hunk) => hunk.lines.flatMap((line) => line.newLine ?? []));
+    const next =
+        step === 1
+            ? lines.find((line) => !picked || line > picked.endLine)
+            : lines.filter((line) => !picked || line < picked.startLine).at(-1);
+    return next === undefined ? picked : pickLine(picked, next, extend);
+}

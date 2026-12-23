@@ -7,22 +7,29 @@
  * Something still open is asked about once; then the act waits under its Undo
  * toast (`ReviewToasts`), and the bar with it.
  */
-import {useEffect, useRef, useState} from 'react';
-import {VERDICTS, actProblem, actQuestion, counted, shortSha} from '../../../domain/workforce/review-view';
+import {useEffect, useRef} from 'react';
+import {
+    VERDICTS,
+    actProblem,
+    actQuestion,
+    counted,
+    shortSha,
+    storyVersion,
+} from '../../../domain/workforce/review-view';
 import {anchorLabel} from '../../../domain/workforce/review-code';
 import {dispatch} from '../../state/app-store';
-import {chosenVerdict} from '../../state/review-slice';
-import {removeRaise, saveRaise, startAct} from './review-actions';
+import {chosenVerdict, typedAct} from '../../state/review-slice';
+import {actBlocked, cancelRaise, removeRaise, saveRaise, startAct, writeRaise} from './review-actions';
 import type {JSX} from 'react';
 import type {Raise, ReviewPageView} from '../../../domain/workforce/review-page';
-import type {ReviewAct} from '../../../domain/workforce/review-view';
+import type {AskedAct, ReviewAct, StrayRaise} from '../../../domain/workforce/review-view';
 import type {PendingAct, ReviewDraftText} from '../../state/review-slice';
 import type {StoryNote} from '../../../domain/workforce/review-story';
 
 /** What is open above the bar: the box, and over it the question before an act. */
 export interface BarAsking {
     readonly box: boolean;
-    readonly question: {readonly act: ReviewAct; readonly text: string} | null;
+    readonly question: AskedAct | null;
 }
 
 export const NOT_ASKING: BarAsking = {box: false, question: null};
@@ -35,7 +42,10 @@ export function ReviewBar({
     pending,
     locked,
     asking,
+    writing,
+    strays,
     refused,
+    onShow,
     onAsking,
     onRefused,
 }: {
@@ -46,8 +56,13 @@ export function ReviewBar({
     pending: PendingAct | null;
     locked: boolean;
     asking: BarAsking;
+    /** Every raise being written. */
+    writing: readonly Raise[];
+    /** The ones with no place on the page now. */
+    strays: readonly StrayRaise[];
     /** Main's last refusal of anything on the page. */
     refused: string | null;
+    onShow(stray: StrayRaise): void;
     onAsking(asking: BarAsking): void;
     onRefused(why: string | null): void;
 }): JSX.Element {
@@ -63,16 +78,17 @@ export function ReviewBar({
         if (why === null) onAsking(NOT_ASKING);
         else onAsking({...asking, question: null});
     };
-    const press = (act: ReviewAct): void => {
-        if (locked || !view || actProblem(act, view)) return;
+    const press = async (act: ReviewAct): Promise<void> => {
+        if (locked || !view) return;
+        const why = actProblem(act, view) ?? (await actBlocked(noteId));
+        onRefused(why);
+        if (why !== null) return;
         const text = actQuestion(act, view);
-        if (text) onAsking({...asking, question: {act, text}});
+        if (text) onAsking({...asking, question: {act, story: storyVersion(note), text}});
         else void start(act);
     };
 
-    const boxAct: ReviewAct | null = own
-        ? {kind: 'send', extra: draft.extra.trim()}
-        : verdict && {kind: 'post', verdict, body: draft.body.trim()};
+    const boxAct = typedAct(note, draft);
     const problem = view && (boxAct ? actProblem(boxAct, view) : 'Choose a verdict first.');
 
     return (
@@ -95,7 +111,14 @@ export function ReviewBar({
                             ))}
                         </fieldset>
                     )}
-                    <RaiseList noteId={noteId} raises={raises} own={own} headSha={note.headSha} onRefused={onRefused} />
+                    <RaiseList
+                        noteId={noteId}
+                        raises={raises}
+                        writing={writing}
+                        own={own}
+                        headSha={note.headSha}
+                        onRefused={onRefused}
+                    />
                     <label className="rs-field">
                         <span>{own ? 'Anything else for the session' : 'Review text'}</span>
                         <textarea
@@ -111,6 +134,7 @@ export function ReviewBar({
                     </p>
                 </div>
             )}
+            <Strays noteId={noteId} strays={strays} onShow={onShow} />
             {refused && (
                 <p className="rs-error" role="alert">
                     {refused}
@@ -137,7 +161,7 @@ export function ReviewBar({
                                 type="button"
                                 className="sw-btn is-primary"
                                 aria-disabled={locked || problem !== null}
-                                onClick={() => boxAct && press(boxAct)}>
+                                onClick={() => boxAct && problem === null && void press(boxAct)}>
                                 {own ? counted('Send', raises.length) : 'Post review'}
                             </button>
                         </>
@@ -155,7 +179,7 @@ export function ReviewBar({
                                     type="button"
                                     className="sw-btn is-primary"
                                     aria-disabled={locked}
-                                    onClick={() => press({kind: 'land'})}>
+                                    onClick={() => void press({kind: 'land'})}>
                                     Land it
                                 </button>
                             )}
@@ -200,15 +224,68 @@ export function Question({
     );
 }
 
+/** Comments being written about lines not shown now, or about something this story no longer has. */
+function Strays({
+    noteId,
+    strays,
+    onShow,
+}: {
+    noteId: string;
+    strays: readonly StrayRaise[];
+    onShow(stray: StrayRaise): void;
+}): JSX.Element | null {
+    if (strays.length === 0) return null;
+    return (
+        <ul className="rs-raises" aria-label="Not raised yet">
+            {strays.map((stray) => {
+                const {raise, place} = stray;
+                return (
+                    <li key={raise.id}>
+                        <div className="rs-raise-head">
+                            <code title={raise.anchor?.path}>
+                                {raise.anchor ? anchorLabel(raise.anchor) : 'On the whole PR'}
+                            </code>
+                            <span className="rs-quiet">
+                                {place
+                                    ? 'Not raised yet'
+                                    : `Written for an earlier story (${shortSha(raise.headSha)}). Copy it to use it`}
+                            </span>
+                            {place && (
+                                <button type="button" className="sw-btn sw-btn-small" onClick={() => onShow(stray)}>
+                                    Go on
+                                </button>
+                            )}
+                            <button
+                                type="button"
+                                className="sw-btn sw-btn-small"
+                                onClick={() => cancelRaise(noteId, raise.id)}>
+                                Discard
+                            </button>
+                        </div>
+                        <textarea
+                            aria-label="Not raised"
+                            readOnly
+                            rows={Math.min(4, raise.body.split('\n').length)}
+                            value={raise.body}
+                        />
+                    </li>
+                );
+            })}
+        </ul>
+    );
+}
+
 function RaiseList({
     noteId,
     raises,
+    writing,
     own,
     headSha,
     onRefused,
 }: {
     noteId: string;
     raises: readonly Raise[];
+    writing: readonly Raise[];
     own: boolean;
     headSha: string;
     onRefused(why: string | null): void;
@@ -234,8 +311,10 @@ function RaiseList({
                         </button>
                     </div>
                     <RaiseText
-                        key={raise.body}
                         raise={raise}
+                        typed={writing.find((entry) => entry.id === raise.id)?.body ?? null}
+                        onType={(body) => writeRaise(noteId, {...raise, body})}
+                        onDrop={() => cancelRaise(noteId, raise.id)}
                         onSave={(body) => void saveRaise(noteId, {...raise, body}).then(onRefused)}
                     />
                 </li>
@@ -245,18 +324,32 @@ function RaiseList({
 }
 
 /** Kept as the field is left, which a press on Send or Post does first; an emptied one goes back to what it was. */
-function RaiseText({raise, onSave}: {raise: Raise; onSave(body: string): void}): JSX.Element {
-    const [text, setText] = useState(raise.body);
+function RaiseText({
+    raise,
+    typed,
+    onType,
+    onDrop,
+    onSave,
+}: {
+    raise: Raise;
+    /** What is typed and not kept yet. */
+    typed: string | null;
+    onType(body: string): void;
+    onDrop(): void;
+    onSave(body: string): void;
+}): JSX.Element {
+    const text = typed ?? raise.body;
     return (
         <textarea
             aria-label="Comment"
             rows={Math.min(8, Math.max(2, text.split('\n').length))}
             value={text}
-            onChange={(e) => setText(e.target.value)}
+            onChange={(e) => onType(e.target.value)}
             onBlur={() => {
                 const body = text.trim();
-                if (!body) setText(raise.body);
-                else if (body !== raise.body) onSave(body);
+                if (typed === null) return;
+                if (!body || body === raise.body) onDrop();
+                else onSave(body);
             }}
         />
     );

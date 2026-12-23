@@ -2,6 +2,9 @@
  * The small box of Raise it and Explain. A raise starts from what she wrote
  * and is kept as the user leaves it; Explain takes a question or nothing at
  * all, and shows her answer in the box. ⌘⏎ sends, ⏎ is a new line in a raise.
+ *
+ * What is typed in a raise belongs to the caller (`raise`), who keeps it when
+ * the box goes off the page.
  */
 import {useState} from 'react';
 import {BlockMarkdown} from '../grill/Markdown';
@@ -10,18 +13,24 @@ import type {JSX} from 'react';
 export function AskBox({
     kind,
     label,
-    initial,
+    typed = null,
+    focus = true,
     onSend,
     onClose,
 }: {
     kind: 'raise' | 'explain';
     label: string;
-    initial: string;
+    /** The raise's text, kept outside; an Explain keeps its own. */
+    typed?: {readonly text: string; set(text: string): void} | null;
+    /** False for a box that was open already: coming back to the page leaves its keys alone. */
+    focus?: boolean;
     /** Null when it is done, her answer, or why not. */
     onSend(text: string): Promise<{answer: string} | {error: string} | null>;
     onClose(): void;
 }): JSX.Element {
-    const [text, setText] = useState(initial);
+    const [own, setOwn] = useState('');
+    const text = typed ? typed.text : own;
+    const setText = typed ? typed.set : setOwn;
     const [busy, setBusy] = useState(false);
     const [answer, setAnswer] = useState<string | null>(null);
     const [error, setError] = useState<string | null>(null);
@@ -44,7 +53,7 @@ export function AskBox({
                 <textarea
                     value={text}
                     rows={kind === 'raise' ? Math.min(8, Math.max(3, text.split('\n').length + 1)) : 2}
-                    autoFocus
+                    autoFocus={focus}
                     placeholder={kind === 'explain' ? 'A question, or leave it empty' : 'What should change?'}
                     onChange={(e) => setText(e.target.value)}
                     onKeyDown={(e) => {

@@ -72,16 +72,24 @@ export interface ReviewPageApi {
     reviewUnraise(noteId: string, raiseId: string): Promise<ReviewActionResult>;
     /** A private question to Patricia; nothing reaches GitHub. */
     reviewExplain(noteId: string, question: string, anchor: Anchor | null): Promise<{answer: string} | {error: string}>;
+    // Send, Land and Post each say which head the user read, and are refused when the note is about another.
     /** Own PR: every raise and `extra` as one message to the session that wrote it. */
-    reviewSendToSession(noteId: string, extra: string): Promise<ReviewActionResult>;
-    /** Own PR: hand it to the Merge manager. */
-    reviewLand(noteId: string): Promise<ReviewActionResult>;
+    reviewSendToSession(noteId: string, headSha: string, extra: string): Promise<ReviewActionResult>;
+    /** Own PR: hand it to the Merge manager; refused when its head on GitHub is not the one read. */
+    reviewLand(noteId: string, headSha: string): Promise<ReviewActionResult>;
     /** Colleague's PR: one review on the story's head; refused when the head moved on. */
-    reviewPost(noteId: string, verdict: ReviewVerdictChoice, body: string): Promise<ReviewActionResult>;
+    reviewPost(
+        noteId: string,
+        headSha: string,
+        verdict: ReviewVerdictChoice,
+        body: string,
+    ): Promise<ReviewActionResult>;
     /** The user's answer to `unconfirmedPost`. */
     reviewPostArrived(noteId: string, arrived: boolean): Promise<ReviewActionResult>;
     /** Prepare it now, also when idle or when her share is used up. `deep` runs the full review. */
     reviewPrepare(noteId: string, deep: boolean): Promise<ReviewActionResult>;
+    /** How the run the user asked for ends; null when none is going. A failed one leaves an earlier story as it was. */
+    reviewPrepareEnded(noteId: string): Promise<ReviewActionResult | null>;
 }
 
 /** How long Land, Send and Post wait for an Undo, in the page. */

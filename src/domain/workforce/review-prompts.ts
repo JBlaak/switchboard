@@ -60,8 +60,8 @@ const SHAPE = [
     '  "answers": [{"question": "<id>", "answer": "<one to three sentences>", "quote": null,',
     '    "details": [{"text": "<a point worth opening>", "anchors": [ANCHOR]}]}],',
     '  "behaviours": [{"text": "<one thing it should do>", "proof": "tested" | "partly" | "not-tested", "test": "<test file and name>" | null}],',
-    '  "decisions": [{"id": "d1", "question": "<a question>", "why": "<what depends on it>", "anchors": [ANCHOR]}],',
-    '  "findings": [{"id": "f1", "severity": "bug" | "security" | "spec" | "performance" | "minor",',
+    '  "decisions": [{"question": "<a question>", "why": "<what depends on it>", "anchors": [ANCHOR]}],',
+    '  "findings": [{"severity": "bug" | "security" | "spec" | "performance" | "minor",',
     '    "claim": "<what goes wrong, and when>", "fix": "<the change that solves it>", "checked": "", "anchor": ANCHOR}],',
     '  "diagram": null | {"caption": "<one sentence>",',
     '    "boxes": [{"id": "a", "label": "<module>", "sub": "<its role>" | null, "change": "new" | "changed" | "same" | "outside", "anchor": ANCHOR}],',
@@ -227,7 +227,7 @@ export function disproveTask(pr: PreparationFacts, findings: readonly Finding[])
         NEVER,
         [
             'End with one JSON object in a ```json fenced block, with every id from the data block, and nothing after it:',
-            '{"findings": [{"id": "f1", "stands": true | false, "checked": "<one plain sentence: what you followed or ran, and what it showed>"}]}',
+            '{"findings": [{"id": "<its id>", "stands": true | false, "checked": "<one plain sentence: what you followed or ran, and what it showed>"}]}',
         ].join('\n'),
     ].join('\n\n');
     return {task, data: findingsText(findings)};

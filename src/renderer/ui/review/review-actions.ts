@@ -14,15 +14,17 @@ import {dispatch, getState} from '../../state/app-store';
 import {STORAGE_KEYS, readStored, writeStored} from '../../state/storage';
 import {actFor, type StartedAct} from '../../state/review-slice';
 import {
+    UNRAISED,
+    actProblem,
     actQuestion,
     actWaiting,
     prName,
+    storyVersion,
     withAgreed,
     withRaise,
     withoutRaise,
     type ReviewAct,
 } from '../../../domain/workforce/review-view';
-import {EMPTY_REVIEW_STATE} from '../../../domain/workforce/review-page';
 import {isStoryNote, type Anchor, type StoryNote} from '../../../domain/workforce/review-story';
 import {launchRocket} from '../../lib/motion/rocket';
 import {reviewApi} from './review-api';
@@ -43,18 +45,21 @@ const newestRead = new Map<string, number>();
 let reads = 0;
 
 export async function loadReview(noteId: string): Promise<string | null> {
+    const read = await readReview(noteId);
+    return read.newest && 'error' in read.answer ? read.answer.error : null;
+}
+
+async function readReview(
+    noteId: string,
+): Promise<{newest: boolean; answer: ReviewPageView | {readonly error: string}}> {
     const read = ++reads;
     newestRead.set(noteId, read);
-    let answer: ReviewPageView | {readonly error: string};
-    try {
-        answer = await reviewApi().reviewPage(noteId);
-    } catch (err) {
-        answer = {error: (err as Error).message};
-    }
-    if (newestRead.get(noteId) !== read) return null;
-    if ('error' in answer) return answer.error;
-    dispatch({type: 'reviewLoaded', view: answer});
-    return null;
+    const answer = await reviewApi()
+        .reviewPage(noteId)
+        .catch((err: Error) => ({error: err.message}));
+    const newest = newestRead.get(noteId) === read;
+    if (newest && !('error' in answer)) dispatch({type: 'reviewLoaded', view: answer});
+    return {newest, answer};
 }
 
 // ── Agree and raise ──
@@ -66,11 +71,14 @@ async function change(
     noteId: string,
     call: () => Promise<ReviewActionResult>,
     apply: (state: ReviewState) => ReviewState,
+    /** The raise this settles, and its text when that is what was kept. */
+    settles: {readonly id: string; readonly kept: string | null} | null = null,
 ): Promise<string | null> {
     const run = (async () => {
         const refused = await answered(call);
         const view = getState().review.views[noteId];
         if (refused === null && view) dispatch({type: 'reviewStateChanged', noteId, state: apply(view.state)});
+        if (refused === null && settles) dispatch({type: 'reviewRaiseClosed', noteId, ...settles});
         return refused;
     })();
     const mine = saving.get(noteId) ?? new Set();
@@ -92,6 +100,7 @@ export function saveRaise(noteId: string, raise: Raise): Promise<string | null> 
         noteId,
         () => reviewApi().reviewRaise(noteId, raise),
         (state) => withRaise(state, raise),
+        {id: raise.id, kept: raise.body},
     );
 }
 
@@ -100,7 +109,17 @@ export function removeRaise(noteId: string, raiseId: string): Promise<string | n
         noteId,
         () => reviewApi().reviewUnraise(noteId, raiseId),
         (state) => withoutRaise(state, raiseId),
+        {id: raiseId, kept: null},
     );
+}
+
+/** Open a raise to write, or keep what was typed in one. */
+export function writeRaise(noteId: string, raise: Raise): void {
+    dispatch({type: 'reviewRaiseTyped', noteId, raise});
+}
+
+export function cancelRaise(noteId: string, id: string): void {
+    dispatch({type: 'reviewRaiseClosed', noteId, id, kept: null});
 }
 
 export function explain(
@@ -117,21 +136,36 @@ export function prepare(noteId: string, deep = false): Promise<string | null> {
     return answered(() => reviewApi().reviewPrepare(noteId, deep));
 }
 
+/** Why the run the user asked for failed; null when it did not, or when none is going any more. */
+export function prepareEnded(noteId: string): Promise<string | null> {
+    return answered(async () => (await reviewApi().reviewPrepareEnded(noteId)) ?? {ok: true});
+}
+
 export async function postArrived(noteId: string, arrived: boolean): Promise<string | null> {
-    return change(
+    const refused = await change(
         noteId,
         () => reviewApi().reviewPostArrived(noteId, arrived),
         (state) => ({...state, unconfirmedPost: null}),
     );
+    // One that arrived took its comments with it.
+    void loadReview(noteId);
+    return refused;
 }
 
 // ── Acts ──
 
+/** Why no act can go now: a change main refused, or a comment still being written. Waits for the changes under way. */
+export async function actBlocked(noteId: string): Promise<string | null> {
+    const refused = (await Promise.all(saving.get(noteId) ?? [])).find((why) => why !== null);
+    if (refused) return refused;
+    return getState().review.writing[noteId]?.length ? UNRAISED : null;
+}
+
 /** Start Land it, Send or Post under its Undo. Answers why not, or null once it waits. */
 export async function startAct(noteId: string, note: StoryNote, act: ReviewAct): Promise<string | null> {
     if (actFor(getState().review, noteId)) return null;
-    const refused = (await Promise.all(saving.get(noteId) ?? [])).find((why) => why !== null);
-    if (refused) return refused;
+    const blocked = await actBlocked(noteId);
+    if (blocked) return blocked;
     const started: StartedAct = {
         id: crypto.randomUUID(),
         noteId,
@@ -164,7 +198,7 @@ export function undoLastReviewAct(): boolean {
 export async function sendAct(id: string, from: Element | null): Promise<void> {
     const pending = getState().review.acts.find((act) => act.id === id);
     if (pending?.phase !== 'waiting') return;
-    const {noteId, act} = pending;
+    const {noteId, headSha, act} = pending;
     dispatch({type: 'reviewActSending', id});
     // From here main does it, whatever happens to this window.
     storeWaiting();
@@ -173,11 +207,13 @@ export async function sendAct(id: string, from: Element | null): Promise<void> {
         ? 'new commits came in. Look at it again.'
         : await answered(() => {
               const api = reviewApi();
-              if (act.kind === 'land') return api.reviewLand(noteId);
-              if (act.kind === 'send') return api.reviewSendToSession(noteId, act.extra);
-              return api.reviewPost(noteId, act.verdict, act.body);
+              if (act.kind === 'land') return api.reviewLand(noteId, headSha);
+              if (act.kind === 'send') return api.reviewSendToSession(noteId, headSha, act.extra);
+              return api.reviewPost(noteId, headSha, act.verdict, act.body);
           });
     dispatch({type: 'reviewActFinished', id, error});
+    // What main made of it, also when it failed: a post GitHub never answered is asked about.
+    void loadReview(noteId);
     if (error !== null) return;
     if (act.kind === 'land' && rect) launchRocket(rect.left + rect.width / 2, rect.top + rect.height / 2);
     const {route} = getState().mainArea;
@@ -222,16 +258,21 @@ async function answered(call: () => Promise<ReviewActionResult>): Promise<string
 }
 
 /**
- * What Land it asks first on the whiteboard; null when nothing is open. What
- * the user agreed to is main's to say, so a story with decisions is read
- * first; when it cannot be, every decision counts as open.
+ * What Land it asks first on the whiteboard, or why it cannot; both null when
+ * nothing is open. What the user agreed to and where the PR's head is now are
+ * main's to say, so they are read every time, never taken from an earlier read.
  */
-export async function landQuestion(noteId: string, note: StoryNote): Promise<string | null> {
-    if (!note.story?.decisions.length) return null;
-    const known = (): ReviewPageView | null => {
-        const view = getState().review.views[noteId];
-        return view?.note.headSha === note.headSha ? view : null;
-    };
-    if (!known()) await loadReview(noteId);
-    return actQuestion({kind: 'land'}, known() ?? {note, state: EMPTY_REVIEW_STATE, newerHead: null});
+export async function landQuestion(
+    noteId: string,
+    note: StoryNote,
+): Promise<{readonly question: string | null; readonly refused: string | null}> {
+    const blocked = await actBlocked(noteId);
+    if (blocked) return {question: null, refused: blocked};
+    const {answer} = await readReview(noteId);
+    if ('error' in answer) return {question: null, refused: answer.error};
+    if (storyVersion(answer.note) !== storyVersion(note)) {
+        return {question: null, refused: 'The story just changed. Look at it again.'};
+    }
+    const act = {kind: 'land'} as const;
+    return {question: actQuestion(act, answer), refused: actProblem(act, answer)};
 }

@@ -31,26 +31,33 @@ test('every call of the page has a handler that passes it on', () => {
 
     /* When */
     call(INVOKE.reviewRaise, 'n1', raiseOf());
-    call(INVOKE.reviewPost, 'n1', 'APPROVE', 'Good.');
+    call(INVOKE.reviewPost, 'n1', 'abc', 'APPROVE', 'Good.');
+    call(INVOKE.reviewLand, 'n1', 'abc');
+    call(INVOKE.reviewSendToSession, 'n1', 'abc', 'Hi.');
     call(INVOKE.reviewExplain, 'n1', 'Why?', null);
 
     /* Then */
-    assert.equal(handlers.size, 12);
+    assert.equal(handlers.size, 13);
     assert.deepEqual(calls, [
         ['reviewRaise', 'n1', raiseOf()],
-        ['reviewPost', 'n1', 'APPROVE', 'Good.'],
+        ['reviewPost', 'n1', 'abc', 'APPROVE', 'Good.'],
+        ['reviewLand', 'n1', 'abc'],
+        ['reviewSendToSession', 'n1', 'abc', 'Hi.'],
         ['reviewExplain', 'n1', 'Why?', null],
     ]);
 });
 
-test('a verdict, an answer or a raise that is not one is refused, never guessed', () => {
+test('a head, a verdict, an answer or a raise that is not one is refused, never guessed', () => {
     /* Given */
     const {call, calls} = setup();
 
     /* When */
     const wrong = [
-        () => call(INVOKE.reviewPost, 'n1', undefined, 'Good.'),
-        () => call(INVOKE.reviewPost, 'n1', 'approve', 'Good.'),
+        () => call(INVOKE.reviewPost, 'n1', 'abc', undefined, 'Good.'),
+        () => call(INVOKE.reviewPost, 'n1', 'abc', 'approve', 'Good.'),
+        () => call(INVOKE.reviewPost, 'n1', '', 'APPROVE', 'Good.'),
+        () => call(INVOKE.reviewLand, 'n1'),
+        () => call(INVOKE.reviewSendToSession, 'n1', undefined, 'Hi.'),
         () => call(INVOKE.reviewPostArrived, 'n1', undefined),
         () => call(INVOKE.reviewRaise, 'n1', {...raiseOf(), body: ' '}),
         () => call(INVOKE.reviewPage, ''),
