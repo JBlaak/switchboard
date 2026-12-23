@@ -32,6 +32,9 @@ export type LookResult =
 
 export type SendResult = {readonly ok: true; readonly link: string | null} | {readonly error: string};
 
+/** The Secretary's answer to a colleague's question about the calendar. */
+export type CalendarAnswer = {readonly ok: true; readonly answer: string} | {readonly error: string};
+
 export interface WorkerJob {
     readonly job: JobId;
     look(): Promise<LookResult>;

@@ -1814,6 +1814,16 @@ export function buildContainer(): Container {
     });
 
     // The new jobs (#575–#578), each only working once hired (#579).
+    // Patsy, the Secretary (#577): her calendar looks, drafts and responses go
+    // through her runs; she works only once hired, as the loop walks the hired.
+    const secretaryJob = new SecretaryJob({
+        runs: workerRuns,
+        hours: new CalendarWorkingHours({look: workerRuns, worker: 'secretary', clock, log}),
+        workforce,
+        clock,
+        log,
+    });
+    workerJobs.register(secretaryJob);
     // Pattie · Correspondent (#576): working hours are the default weekdays
     // 09:00–17:00 until the Secretary's calendar read (#577) can give the
     // calendar's own.
@@ -1823,17 +1833,7 @@ export function buildContainer(): Container {
             workforce,
             openNotes: () => workforce.view().forYou.filter((note) => note.worker === 'correspondent'),
             workingHours: () => DEFAULT_WORKING_HOURS,
-            clock,
-            log,
-        }),
-    );
-    // Patsy, the Secretary (#577): her calendar looks, drafts and responses go
-    // through her runs; she works only once hired, as the loop walks the hired.
-    workerJobs.register(
-        new SecretaryJob({
-            runs: workerRuns,
-            hours: new CalendarWorkingHours({look: workerRuns, worker: 'secretary', clock, log}),
-            workforce,
+            patsy: () => (workforce.isHired('secretary') ? secretaryJob : null),
             clock,
             log,
         }),

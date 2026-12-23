@@ -11,7 +11,9 @@
  *   which `isStale` answers from, so the stale sweep after a look costs nothing.
  *   Finished email threads that went quiet become archive candidates, after
  *   the replies; their note needs no draft run.
- * - `draft` / `redraft`: a reply from the thread, which only goes into a data block.
+ * - `draft` / `redraft`: a reply from the thread, which only goes into a data
+ *   block. When it needs the user's calendar she asks Patsy one question and
+ *   writes the reply with her answer; Patsy's run is hers, on her share.
  * - `send`: a run with exactly one tool, the Slack send or the Gmail reply,
  *   passing the stored text unchanged. Never Auto-send. An archive note's
  *   Yes takes its thread out of the inbox, unless a newer message came in.
@@ -20,6 +22,7 @@ import {
     ARCHIVE_RUN_TOOLS,
     CORRESPONDENT_READ_TOOLS,
     MAX_OPEN_ARCHIVES,
+    answeredData,
     archiveData,
     archiveKey,
     archivePrompt,
@@ -29,6 +32,7 @@ import {
     draftPrompt,
     lookData,
     lookPrompt,
+    parseAsk,
     parseLook,
     parseReply,
     parseSend,
@@ -42,11 +46,14 @@ import {
     threadKey,
     threadMovedOn,
     waitingLongEnough,
+    withPatsysAnswer,
 } from '../../../domain/workforce/correspondent';
 import type {
     ArchiveDraft,
+    CalendarHelp,
     FinishedThread,
     LookAnswer,
+    ThreadMessage,
     TrackedThread,
     WaitingThread,
 } from '../../../domain/workforce/correspondent';
@@ -55,8 +62,8 @@ import type {WorkingHours} from '../../../domain/workforce/working-hours';
 import type {Note, NoteInput, NoteResult} from '../../../domain/workforce/notes';
 import type {Clock} from '../../ports/clock';
 import type {Logger} from '../../ports/logger';
-import type {LookResult, SendResult, WorkCandidate, WorkerJob} from '../../ports/worker-job';
-import type {WorkerLook} from '../../ports/worker-look';
+import type {CalendarAnswer, LookResult, SendResult, WorkCandidate, WorkerJob} from '../../ports/worker-job';
+import type {WorkerLook, WorkerLookResult} from '../../ports/worker-look';
 
 const WORKER = 'correspondent' as const;
 
@@ -69,6 +76,8 @@ export interface CorrespondentJobDeps {
     openNotes: () => readonly Note[];
     /** The user's working day; weekdays 09:00–17:00 until the calendar's are known. */
     workingHours: () => WorkingHours;
+    /** Patsy, for a question about the calendar; null while she is not hired. */
+    patsy: () => {answer(question: string): Promise<CalendarAnswer>} | null;
     clock: Clock;
     log: Logger;
 }
@@ -135,25 +144,18 @@ export class CorrespondentJob implements WorkerJob {
         const context = candidate.context as WaitingThread | FinishedThread;
         if ('why' in context) return archiveNote(candidate, context);
         const thread = context;
-        const result = await this.deps.runs.look({
-            worker: WORKER,
-            prompt: draftPrompt(thread),
-            data: threadData(thread.messages),
-            model: DRAFT_MODEL,
-            tools: CORRESPONDENT_READ_TOOLS,
-        });
+        const result = await this.write(thread.messages, (calendar) => draftPrompt(thread, calendar));
         if ('error' in result) {
             this.deps.log.info(`[workforce] correspondent could not draft ${candidate.source.key}: ${result.error}`);
             return null;
         }
-        const text = parseReply(result.text);
-        if (!text) return null;
+        if (!result.text) return null;
         return {
             worker: WORKER,
             kind: 'prepared',
             title: candidate.title,
-            detail: thread.summary,
-            draft: replyDraft(thread, text),
+            detail: result.patsy ? withPatsysAnswer(thread.summary, result.patsy) : thread.summary,
+            draft: replyDraft(thread, result.text),
             source: candidate.source,
             sessionId: null,
         };
@@ -199,21 +201,18 @@ export class CorrespondentJob implements WorkerJob {
             this.deps.workforce.redrafted(note.id, note.draft, 'This note has no reply to change.');
             return;
         }
-        const result = await this.deps.runs.look({
-            worker: WORKER,
-            prompt: redraftPrompt(draft, instruction),
-            data: threadData(draft.messages),
-            model: DRAFT_MODEL,
-            tools: CORRESPONDENT_READ_TOOLS,
-        });
-        const text = 'error' in result ? null : parseReply(result.text);
-        if (!text) {
+        const result = await this.write(draft.messages, (calendar) => redraftPrompt(draft, instruction, calendar));
+        if ('error' in result || !result.text) {
             const why = 'error' in result ? result.error : 'the redraft said nothing usable';
             // The note comes back as it was, saying why, rather than staying Redrafting… for good.
             this.deps.workforce.redrafted(note.id, note.draft, `Could not change the reply: ${why}. ${note.detail}`);
             return;
         }
-        const put = this.deps.workforce.redrafted(note.id, {...draft, text}, null);
+        const put = this.deps.workforce.redrafted(
+            note.id,
+            {...draft, text: result.text},
+            result.patsy ? withPatsysAnswer(note.detail, result.patsy) : null,
+        );
         if ('error' in put) this.deps.log.warn(`[workforce] correspondent redraft of ${note.id}: ${put.error}`);
     }
 
@@ -226,6 +225,41 @@ export class CorrespondentJob implements WorkerJob {
         return Promise.resolve(
             this.notToArchive.has(key) || threadMovedOn({key, version: archive.latest}, this.latest),
         );
+    }
+
+    /**
+     * Write a reply: one run, or two when the first asks Patsy about the
+     * calendar. `text` is null when the run gave no reply; `patsy` is her
+     * answer when she gave one.
+     */
+    private async write(
+        messages: readonly ThreadMessage[],
+        prompt: (calendar: CalendarHelp) => string,
+    ): Promise<{text: string | null; patsy: string | null} | {error: string}> {
+        const run = (calendar: CalendarHelp, data: string): Promise<WorkerLookResult> =>
+            this.deps.runs.look({
+                worker: WORKER,
+                prompt: prompt(calendar),
+                data,
+                model: DRAFT_MODEL,
+                tools: CORRESPONDENT_READ_TOOLS,
+            });
+        const thread = threadData(messages);
+        const patsy = this.deps.patsy();
+        const first = await run(patsy ? 'can-ask' : 'cannot-ask', thread);
+        if ('error' in first) return first;
+        const reply = parseReply(first.text);
+        const question = patsy && !reply ? parseAsk(first.text) : null;
+        if (!patsy || !question) return {text: reply, patsy: null};
+
+        const said = await patsy.answer(question);
+        if ('error' in said) this.deps.log.info(`[workforce] secretary could not answer correspondent: ${said.error}`);
+        const answer = 'ok' in said ? said.answer : null;
+        const second = answer
+            ? await run('answered', answeredData(thread, question, answer))
+            : await run('no-answer', thread);
+        if ('error' in second) return second;
+        return {text: parseReply(second.text), patsy: answer};
     }
 
     /** The threads of her notes on the board, for the look to follow. */

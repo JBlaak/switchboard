@@ -6,8 +6,10 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import type {WorkerLookRequest, WorkerLookResult} from '../src/application/ports/worker-look';
+import type {CalendarAnswer} from '../src/application/ports/worker-job';
 import type {HeadlessResult} from '../src/application/services/headless-run';
 import {CorrespondentJob} from '../src/application/services/workforce/correspondent-job';
+import type {CorrespondentJobDeps} from '../src/application/services/workforce/correspondent-job';
 import {WorkerRuns} from '../src/application/services/workforce/worker-runs';
 import {alreadyHad} from '../src/domain/workforce/cadence';
 import {
@@ -43,7 +45,21 @@ function fakeRuns(...answers: Array<WorkerLookResult | string>) {
     };
 }
 
-function job(runs: ReturnType<typeof fakeRuns>, open: Note[] = []) {
+type Patsy = NonNullable<ReturnType<CorrespondentJobDeps['patsy']>>;
+
+/** Patsy answering every question the same; the questions kept. */
+function fakePatsy(answer: CalendarAnswer) {
+    const questions: string[] = [];
+    return {
+        questions,
+        answer: async (question: string): Promise<CalendarAnswer> => {
+            questions.push(question);
+            return answer;
+        },
+    };
+}
+
+function job(runs: ReturnType<typeof fakeRuns>, open: Note[] = [], patsy: Patsy | null = null) {
     const redrafts: Array<{id: string; draft: unknown; detail: string | null}> = [];
     const correspondent = new CorrespondentJob({
         runs,
@@ -55,6 +71,7 @@ function job(runs: ReturnType<typeof fakeRuns>, open: Note[] = []) {
         },
         openNotes: () => open,
         workingHours: () => DEFAULT_WORKING_HOURS,
+        patsy: () => patsy,
         clock: {now: () => NOW},
         log: silentLog,
     });
@@ -304,6 +321,84 @@ test('no note when the draft finds no reply is needed', async () => {
 
     /* Then */
     assert.equal(input, null);
+});
+
+// ── Asking Patsy ──
+
+const FREE = 'Free on Thursday 7 January 2027, 10:00–11:00.';
+const QUESTION = 'Is there an hour free on 6, 7 or 8 January 2027?';
+
+function dateCandidate() {
+    const thread = parseLook(lookText({waiting: [slackThread({summary: 'Asks for a date'})]}))!.waiting[0];
+    return {source: {key: 'k', version: 'v'}, title: 't', context: thread};
+}
+
+test('a reply that needs the calendar is written with what Patsy answered, and the note says it', async () => {
+    /* Given */
+    const runs = fakeRuns(JSON.stringify({ask: QUESTION}), JSON.stringify({reply: 'Thursday at 10:00 works.'}));
+    const patsy = fakePatsy({ok: true, answer: FREE});
+    const {correspondent} = job(runs, [], patsy);
+
+    /* When */
+    const input = await correspondent.draft(dateCandidate());
+
+    /* Then */
+    assert.deepEqual(patsy.questions, [QUESTION]);
+    const [first, second] = runs.requests;
+    assert.match(first.prompt, /"ask"/);
+    assert.doesNotMatch(second.prompt, /"ask"/);
+    assert.ok(second.data!.includes(FREE));
+    assert.ok(!second.prompt.includes(FREE));
+    assert.deepEqual(second.tools, CORRESPONDENT_READ_TOOLS);
+    assert.equal((input!.draft as ReplyDraft).text, 'Thursday at 10:00 works.');
+    assert.equal(input!.detail, `Asks for a date · Patsy: ${FREE}`);
+});
+
+test('when Patsy cannot answer, the reply is still drafted, with the date left to the user', async () => {
+    /* Given */
+    const runs = fakeRuns(JSON.stringify({ask: QUESTION}), JSON.stringify({reply: 'How about [date]?'}));
+    const {correspondent} = job(runs, [], fakePatsy({error: 'Out of share till Mon'}));
+
+    /* When */
+    const input = await correspondent.draft(dateCandidate());
+
+    /* Then */
+    assert.match(runs.requests[1].prompt, /in brackets/);
+    assert.match(runs.requests[1].prompt, /could not be read/);
+    assert.equal((input!.draft as ReplyDraft).text, 'How about [date]?');
+    assert.equal(input!.detail, 'Asks for a date');
+});
+
+test('with Patsy not hired nothing offers to ask her, and a question anyway goes nowhere', async () => {
+    /* Given */
+    const runs = fakeRuns(JSON.stringify({ask: QUESTION}));
+    const {correspondent} = job(runs);
+
+    /* When */
+    const input = await correspondent.draft(dateCandidate());
+
+    /* Then */
+    assert.equal(input, null);
+    assert.equal(runs.requests.length, 1);
+    assert.doesNotMatch(runs.requests[0].prompt, /Patsy/);
+});
+
+test('a Change can ask Patsy again, and her new answer takes the place of the old one', async () => {
+    /* Given */
+    const runs = fakeRuns(JSON.stringify({ask: QUESTION}), JSON.stringify({reply: 'Thursday at 10:00?'}));
+    const {correspondent, redrafts} = job(runs, [], fakePatsy({ok: true, answer: FREE}));
+
+    /* When */
+    await correspondent.redraft(
+        note(SLACK_DRAFT, {detail: 'Asks for a date · Patsy: Free on Monday.'}),
+        'A week later',
+    );
+
+    /* Then */
+    assert.match(runs.requests[1].prompt, /A week later/);
+    assert.deepEqual(redrafts, [
+        {id: 'n1', draft: {...SLACK_DRAFT, text: 'Thursday at 10:00?'}, detail: `Asks for a date · Patsy: ${FREE}`},
+    ]);
 });
 
 // ── Send ──
@@ -694,6 +789,7 @@ test('a connector that needs signing in puts up a reconnect note through her run
         workforce: {redrafted: () => ({error: 'unused'})},
         openNotes: () => [],
         workingHours: () => DEFAULT_WORKING_HOURS,
+        patsy: () => null,
         clock: {now: () => NOW},
         log: silentLog,
     });
