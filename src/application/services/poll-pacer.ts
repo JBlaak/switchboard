@@ -54,7 +54,7 @@ export class PollPacer {
     private readonly polls = new Set<PacedPoll>();
     private readonly actions = new Map<PollerName, () => void>();
     /** Mains and watched until told otherwise: today's pace. */
-    private current: PollConditions = {onBattery: false, watched: true, onBreak: false};
+    private current: PollConditions = {onBattery: false, watched: true, onBreak: false, onVacation: false};
     private onScreen: OnScreen = NOTHING_ON_SCREEN;
 
     constructor(private readonly deps: PollPacerDeps) {}
@@ -95,9 +95,9 @@ export class PollPacer {
         this.change({...this.current, watched});
     }
 
-    /** The workforce went on a break, or came back from one (#570). */
-    public breakChanged(onBreak: boolean): void {
-        this.change({...this.current, onBreak});
+    /** The workforce went on a break (`onVacation`: a vacation), or came back from one (#570). */
+    public breakChanged(onBreak: boolean, onVacation = false): void {
+        this.change({...this.current, onBreak, onVacation});
     }
 
     /** Refresh `name` with this rather than by running its intervals now. */
@@ -150,7 +150,8 @@ export class PollPacer {
         const same =
             next.onBattery === this.current.onBattery &&
             next.watched === this.current.watched &&
-            next.onBreak === this.current.onBreak;
+            next.onBreak === this.current.onBreak &&
+            next.onVacation === this.current.onVacation;
         if (same) return;
         this.current = next;
         for (const poll of [...this.polls]) this.schedule(poll);

@@ -1,6 +1,6 @@
 /**
  * The workforce (#568): its view, a worker's history, answering a note,
- * starting or ending a break (#570), and a note's memory change and a
+ * starting or ending a break (#570) or a vacation, and a note's memory change and a
  * worker's memory files (#571), and a worker's desk (#574): its share, Look
  * now, talking to it and Let go.
  * Settings › Workforce (#579) hires a new job with its hiring answers and
@@ -35,6 +35,10 @@ export function registerWorkforceHandlers(ipc: IpcRegistrar, app: Container): vo
         app.workforceBreaks.startBreak();
         return app.workforceBreaks.state();
     });
+    ipc.handle(INVOKE.workforceStartVacation, () => {
+        app.workforceBreaks.startVacation();
+        return app.workforceBreaks.state();
+    });
     ipc.handle(INVOKE.workforceBackToWork, () => {
         app.workforceBreaks.backToWork();
         return app.workforceBreaks.state();
@@ -60,7 +64,8 @@ export function registerWorkforceHandlers(ipc: IpcRegistrar, app: Container): vo
         const job = asJob(worker);
         if (!isNewJob(job)) return {error: `${jobSpec(job).name} looks on its own page.`};
         if (!app.workforce.isHired(job)) return {error: `${jobSpec(job).name} is not hired.`};
-        if (app.workforceBreaks.breakNow()) return {error: 'The workforce is on a break.'};
+        const pause = app.workforceBreaks.state();
+        if (pause.on) return {error: `The workforce is on ${pause.reason === 'vacation' ? 'vacation' : 'a break'}.`};
         await app.workerLoop.lookNow(job);
         return {ok: true};
     });

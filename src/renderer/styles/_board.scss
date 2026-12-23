@@ -776,11 +776,15 @@
     text-align: center;
 }
 
-/* Narrow: the list over the open item. */
-@container board (max-width: 720px) {
+/* The views, a break and a vacation beside the title take more than a row here. */
+@container board (max-width: 900px) {
     .sw-header-row {
         flex-wrap: wrap;
     }
+}
+
+/* Narrow: the list over the open item. */
+@container board (max-width: 720px) {
     .wb-panes {
         grid-template-columns: minmax(0, 1fr);
         grid-template-rows: minmax(120px, 38%) minmax(0, 1fr);

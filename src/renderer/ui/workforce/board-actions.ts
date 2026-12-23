@@ -3,7 +3,7 @@
  * Workforce line) and close it back to the office, answer a note through the
  * workforce core (Yes, Change, No because, Take over, Dismiss, Snooze), answer a
  * memory change (Keep, Edit, Only this once), open a note's session, and the
- * break (Give them a break, Back to work).
+ * break (Give them a break, Send them on vacation, Back to work).
  *
  * Every answer goes to main, which pushes the new view (`workforceChanged`):
  * the card moves when main says so, never optimistically. An answer resolves
@@ -62,6 +62,13 @@ export function giveThemABreak(): void {
     });
 }
 
+export function sendOnVacation(): void {
+    void window.api.workforceStartVacation().catch(() => {
+        // Main pushes the vacation when it starts.
+    });
+}
+
+/** Back to work, from a break or a vacation. */
 export function backToWork(): void {
     void window.api.workforceBackToWork().catch(() => {
         // Main pushes the break when it ends.

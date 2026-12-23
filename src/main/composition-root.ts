@@ -1802,7 +1802,7 @@ export function buildContainer(): Container {
         workforce.managersChanged();
     });
     workforceBreaks.onChanged((state) => {
-        pollPacer.breakChanged(state.on);
+        pollPacer.breakChanged(state.on, state.reason === 'vacation');
         workforce.breakChanged();
     });
     workforceBreaks.onBreakEnded(() => schedules.catchUp('break'));
@@ -1897,6 +1897,9 @@ export function buildContainer(): Container {
         clock,
         log,
     });
+    workforceBreaks.onVacationEnded(() => void workerLoop.startAgain());
+    // A vacation from before the restart goes on, before anything looks.
+    workforceBreaks.officeChanged();
     workerLoop.start();
     // Patricia · Reviewer (#575): your open PRs and the ones waiting on your
     // review, each read in a scratch worktree of its local checkout.

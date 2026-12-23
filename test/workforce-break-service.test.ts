@@ -1,7 +1,11 @@
 /** The break service (#570): power, sleep and the user's buttons, with a fake clock, timers and power source. */
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {BreakService, WORKFORCE_LAST_LOOKS_KEY} from '../src/application/services/workforce/break-service';
+import {
+    BreakService,
+    WORKFORCE_LAST_LOOKS_KEY,
+    WORKFORCE_VACATION_KEY,
+} from '../src/application/services/workforce/break-service';
 import {fakeTimers, silentLog} from './support/fakes';
 import {memorySettings} from './support/workforce';
 import type {BreakState} from '../src/domain/workforce/break';
@@ -167,4 +171,96 @@ test('last looks are kept in settings, so a restart still knows them', () => {
         log: silentLog,
     });
     assert.equal(again.lastLook('reviewer'), at(15));
+});
+
+// ── Vacation ──
+
+test('a vacation lasts until they are brought back, which is told once', () => {
+    /* Given */
+    const w = world();
+    let back = 0;
+    w.breaks.onVacationEnded(() => back++);
+    w.breaks.startVacation();
+
+    /* When */
+    w.power(true);
+    w.breaks.slept();
+    w.clock.at = at(9, 0, 28);
+    w.breaks.woke();
+    w.breaks.startBreak();
+    const aWeekLater = w.breaks.state();
+    w.breaks.backToWork();
+
+    /* Then */
+    assert.deepEqual(aWeekLater, {on: true, reason: 'vacation', until: null});
+    assert.equal(w.breaks.breakNow(), false);
+    assert.deepEqual([w.ended(), back], [1, 1]);
+});
+
+test('the end of an ordinary break is not the end of a vacation', () => {
+    /* Given */
+    const w = world();
+    let back = 0;
+    w.breaks.onVacationEnded(() => back++);
+    w.breaks.startBreak();
+
+    /* When */
+    w.breaks.backToWork();
+
+    /* Then */
+    assert.deepEqual([w.ended(), back], [1, 0]);
+});
+
+test('a vacation goes on after a restart, until they are brought back', () => {
+    /* Given */
+    const w = world();
+    w.breaks.startVacation();
+    const restarted = () =>
+        new BreakService({
+            officeShown: () => true,
+            settings: w.settings,
+            clock: w.clock,
+            timers: w.timers,
+            log: silentLog,
+        });
+
+    /* When */
+    const again = restarted();
+    again.officeChanged();
+    const stillAway = again.state().reason;
+    again.backToWork();
+    const afterReturn = restarted();
+    afterReturn.officeChanged();
+
+    /* Then */
+    assert.equal(w.settings.values[WORKFORCE_VACATION_KEY], false);
+    assert.equal(stillAway, 'vacation');
+    assert.equal(afterReturn.breakNow(), false);
+});
+
+test('letting the last hire go ends the vacation, so the next hire starts working', () => {
+    /* Given */
+    const w = world();
+    w.breaks.startVacation();
+
+    /* When */
+    w.hired.office = false;
+    w.breaks.officeChanged();
+    w.hired.office = true;
+    w.breaks.officeChanged();
+
+    /* Then */
+    assert.equal(w.breaks.breakNow(), false);
+});
+
+test('with no new job hired there is no vacation to start', () => {
+    /* Given */
+    const w = world({office: false});
+
+    /* When */
+    w.breaks.startVacation();
+
+    /* Then */
+    assert.equal(w.breaks.breakNow(), false);
+    assert.equal(w.settings.values[WORKFORCE_VACATION_KEY], undefined);
 });

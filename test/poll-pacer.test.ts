@@ -387,3 +387,24 @@ test('when a short break ends, a poll not yet due carries on at its pace', (t) =
     assert.equal(atOnce, 0);
     assert.equal(h.runs('inbox'), 1);
 });
+
+test('on vacation the hires’ polls stop, and the user’s own go on', (t) => {
+    /* Given */
+    const h = setUp(t);
+    const hires = ['inbox', 'issue-manager', 'bug-fix', 'workers'] as const;
+    const others = ['merge-manager', 'merge-queue', 'pr-watch', 'tasks'] as const;
+    for (const name of [...hires, ...others]) h.every(name, MINUTE);
+
+    /* When */
+    h.pacer.breakChanged(true, true);
+    h.tick(3 * MINUTE);
+    const away = [hires.map(h.runs), others.map(h.runs)];
+    h.pacer.breakChanged(false);
+
+    /* Then */
+    assert.deepEqual(away, [
+        [0, 0, 0, 0],
+        [3, 3, 3, 3],
+    ]);
+    assert.deepEqual(hires.map(h.runs), [1, 1, 1, 1]);
+});

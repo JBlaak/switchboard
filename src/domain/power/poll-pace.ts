@@ -20,6 +20,10 @@
  * attention included, except the Merge manager's: its lanes and fix errands
  * keep landing (`BREAK_EXEMPT`). When the break ends each poll runs at once
  * if its interval passed meanwhile, otherwise it waits out the rest.
+ *
+ * On vacation only the hires' own polls stop (`VACATION_PAUSED`): it can last
+ * for weeks while the user works on, and their sessions' pull requests, tasks
+ * and queue places are not the hires' work.
  */
 
 /** How much slower a poll runs on battery while nobody watches the window. */
@@ -42,6 +46,8 @@ export interface PollConditions {
     readonly watched: boolean;
     /** The workforce is on a break (#570); absent is no break. */
     readonly onBreak?: boolean;
+    /** That break is a vacation. */
+    readonly onVacation?: boolean;
 }
 
 /** The interval a poll with this base interval runs at under these conditions. */
@@ -67,9 +73,13 @@ export type PollerName =
 /** The polls a break leaves running: the Merge manager's lanes, its remote reads and fix errands. */
 export const BREAK_EXEMPT: readonly PollerName[] = ['merge-manager'];
 
-/** Whether `name` is stopped under these conditions: on a break, and not exempt. */
+/** The polls a vacation stops: the sources of the hires that are away. */
+export const VACATION_PAUSED: readonly PollerName[] = ['inbox', 'issue-manager', 'bug-fix', 'workers'];
+
+/** Whether `name` is stopped under these conditions: on a break and not exempt, or a hire's on vacation. */
 export function pausedOnBreak(name: PollerName, conditions: PollConditions): boolean {
-    return conditions.onBreak === true && !BREAK_EXEMPT.includes(name);
+    if (conditions.onBreak !== true) return false;
+    return conditions.onVacation === true ? VACATION_PAUSED.includes(name) : !BREAK_EXEMPT.includes(name);
 }
 
 /** The least time since `name` last ran before attention runs it again. */

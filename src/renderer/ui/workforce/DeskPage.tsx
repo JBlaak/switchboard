@@ -66,7 +66,8 @@ function Desk({worker, view, from}: {worker: WorkerView; view: WorkforceView; fr
     const root = useRef<HTMLDivElement>(null);
     const spec = jobSpec(worker.job);
     const onBreak = view.break.on;
-    const asleep = onBreak && worker.job !== 'merge';
+    const resting = onBreak && worker.job !== 'merge';
+    const onVacation = view.break.reason === 'vacation';
     const [notice, setNotice] = useState<string | null>(null);
 
     useLayoutEffect(() => {
@@ -108,14 +109,14 @@ function Desk({worker, view, from}: {worker: WorkerView; view: WorkforceView; fr
                         Back to the {from} <kbd className="sw-kbd">esc</kbd>
                     </button>
                     <span className="dk-figure">
-                        <PatchFigure kind={worker.job} size={48} shadow={false} sleep={asleep} />
+                        <PatchFigure kind={worker.job} size={48} shadow={false} sleep={resting && !onVacation} />
                     </span>
                     <div className="sw-heading">
                         <h1 className="sw-title">
                             {spec.name} <span className="dk-job">· {spec.title}</span>
                         </h1>
                         <div className="sw-subline">
-                            <span>{asleep ? 'On a break' : worker.status}</span>
+                            <span>{resting ? (onVacation ? 'On vacation' : 'On a break') : worker.status}</span>
                         </div>
                     </div>
                     {spec.manager ? (
@@ -123,7 +124,11 @@ function Desk({worker, view, from}: {worker: WorkerView; view: WorkforceView; fr
                             Open the {spec.title}
                         </button>
                     ) : (
-                        <LookNow worker={worker.job} onBreak={onBreak} onRefused={setNotice} />
+                        <LookNow
+                            worker={worker.job}
+                            pause={onVacation ? 'vacation' : onBreak ? 'break' : null}
+                            onRefused={setNotice}
+                        />
                     )}
                 </div>
             </header>
@@ -155,21 +160,21 @@ function Desk({worker, view, from}: {worker: WorkerView; view: WorkforceView; fr
 
 function LookNow({
     worker,
-    onBreak,
+    pause,
     onRefused,
 }: {
     worker: JobId;
-    onBreak: boolean;
+    pause: 'break' | 'vacation' | null;
     onRefused: (why: string | null) => void;
 }): JSX.Element {
     const [looking, setLooking] = useState(false);
-    const disabled = onBreak || looking;
+    const disabled = pause !== null || looking;
     return (
         <button
             type="button"
             className="sw-btn"
             aria-disabled={disabled}
-            title={onBreak ? 'Not on a break' : undefined}
+            title={pause === 'vacation' ? 'Not on vacation' : pause ? 'Not on a break' : undefined}
             onClick={() => {
                 if (disabled) return;
                 setLooking(true);

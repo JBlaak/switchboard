@@ -2,7 +2,7 @@
  * The sidebar Workforce line (#573): one line under the shelves, only once
  * the office is shown (ground rule 2). An office icon, "Workforce" and the
  * number of notes for you; during a break a moon and "On a break · on
- * battery" or "On a break · until 08:00" under it. Clicked, it opens the
+ * battery" or "On a break · until 08:00" under it, on vacation a suitcase. Clicked, it opens the
  * board.
  *
  * Rendered into `#sidebar-workforce`.
@@ -12,6 +12,7 @@ import {shallowEqual} from '../../state/store';
 import {useStore} from '../use-store';
 import {openBoard} from './board-actions';
 import {MoonIcon} from './MoonIcon';
+import {SuitcaseIcon} from './SuitcaseIcon';
 import type {JSX} from 'react';
 import type {BreakState} from '../../../domain/workforce/break';
 
@@ -50,7 +51,7 @@ export function WorkforceLineView({
             aria-label={label}
             onClick={onOpen}>
             <span className="workforce-line-icon" aria-hidden="true">
-                {pause.on ? <MoonIcon /> : <OfficeIcon />}
+                {pause.reason === 'vacation' ? <SuitcaseIcon /> : pause.on ? <MoonIcon /> : <OfficeIcon />}
             </span>
             <span className="workforce-line-text">
                 <span className="workforce-line-label">Workforce</span>

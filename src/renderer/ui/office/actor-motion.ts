@@ -87,14 +87,14 @@ export class ActorMotion {
         }
     }
 
-    /** Fade in where it stands: a new hire at the door. */
-    public appear(): void {
+    /** Fade in where it stands, after `delay`: someone coming in at the door. */
+    public appear(delay = 0): void {
         const frames: Frame[] = [
             {offset: 0, opacity: 0},
             {offset: 1, opacity: 1},
         ];
         for (const part of [this.parts.face, this.parts.shadow, this.parts.tag]) {
-            part.animate(frames as Keyframe[], {duration: FADE_MS});
+            part.animate(frames as Keyframe[], {duration: FADE_MS, delay, fill: 'backwards'});
         }
     }
 

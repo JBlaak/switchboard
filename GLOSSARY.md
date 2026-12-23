@@ -134,3 +134,7 @@ _Avoid_: Adopt, claim
 **Break**:
 A pause of the whole workforce, on battery or by hand, in which nobody looks, drafts, runs or moves. The Merge manager keeps landing during a break.
 _Avoid_: Snooze (that is for sessions and notes), pause
+
+**Vacation**:
+A break without an end: the hires leave the office for an adventure and stay away, also over a restart, until the user brings them back. Only the Merge manager and Patch stay in. Coming back, every hire starts its work again at once.
+_Avoid_: Holiday, day off

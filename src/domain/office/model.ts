@@ -24,12 +24,12 @@ export interface OfficeWorker {
     state: WorkerState;
 }
 
-export type BreakReason = 'battery' | 'hand';
+export type BreakReason = 'battery' | 'hand' | 'vacation';
 
 export interface OfficeBreak {
     on: boolean;
     reason: BreakReason | null;
-    /** When a break by hand ends (epoch ms); null on battery. */
+    /** When a break by hand ends (epoch ms); null on battery and on vacation. */
     until: number | null;
 }
 
@@ -95,7 +95,11 @@ export function officeViewOfCore(core: CoreView): WorkforceView {
         })),
         notes: core.forYou.map((note) => ({workerId: note.worker})),
         break: core.break.on
-            ? {on: true, reason: core.break.reason === 'by-hand' ? 'hand' : 'battery', until: core.break.until}
+            ? {
+                  on: true,
+                  reason: core.break.reason === 'by-hand' ? 'hand' : (core.break.reason ?? 'battery'),
+                  until: core.break.until,
+              }
             : NO_BREAK,
         huddles: core.huddles,
     };

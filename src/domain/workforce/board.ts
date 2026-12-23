@@ -100,17 +100,21 @@ export function clock(at: number): string {
 
 /** Why the break, short: "on battery", "until 08:00". */
 export function breakReason(pause: BreakState): string {
+    if (pause.reason === 'vacation') return 'until you bring them back';
     if (pause.reason === 'battery') return 'on battery';
     return pause.until !== null ? `until ${clock(pause.until)}` : 'by hand';
 }
 
 /** The sidebar line's second line during a break: "On a break · on battery"; null when there is none. */
 export function breakLine(pause: BreakState): string | null {
+    if (pause.reason === 'vacation') return 'On vacation';
     return pause.on ? `On a break · ${breakReason(pause)}` : null;
 }
 
 /** The break card's explanation on the board. */
 export function breakExplanation(pause: BreakState): string {
+    if (pause.reason === 'vacation')
+        return 'Only Pax is in, landing pull requests. The others start their work again when you bring them back.';
     if (pause.reason === 'battery') return 'Your Mac is on battery. They pick up again when you plug in.';
     return pause.until !== null
         ? `They pick up again at ${clock(pause.until)}, or when you call them back.`
