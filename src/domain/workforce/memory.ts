@@ -242,7 +242,8 @@ const NEVER_GRANTS: Readonly<Record<JobId, readonly RegExp[]>> = {
     correspondent: [
         /\b(react|reacts|reacting)\b/i,
         /\blabel\w*/i,
-        /\barchiv\w*/i,
+        // What to suggest archiving is hers to learn; archiving by herself is not.
+        /(?<!\bsuggest(ing)? )\barchiv\w*/i,
         /\bmark\w* (\w+ )?as read\b/i,
         /\bnew thread/i,
     ],

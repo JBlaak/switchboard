@@ -13,8 +13,12 @@
  *   only ever go into a data block.
  * - **Send**: exactly the stored reply, as the user, in the same thread:
  *   Slack `slack_send_message` (with the thread's ts when it is one) or
- *   Gmail `reply` to the waiting message. These are the only write tools,
- *   and only a send run gets one, the one it needs.
+ *   Gmail `reply` to the waiting message. These and the archive's are the
+ *   only write tools, and only a send run gets one, the one it needs.
+ * - **Archive**: an email thread that is finished (nobody owes an answer) and
+ *   has been quiet for a working day gets a note suggesting to archive it.
+ *   Yes takes the thread out of the inbox, unless a newer message came in.
+ *   Gmail only: the Slack connector cannot archive a conversation.
  * - **Stale**: the thread's latest message is no longer the one the note was
  *   made for (the user answered elsewhere, or the thread moved on).
  */
@@ -41,11 +45,19 @@ export const CORRESPONDENT_READ_TOOLS: readonly string[] = [
 export const SLACK_SEND_TOOL = `${SLACK}slack_send_message`;
 /** Replies to one Gmail message, in its thread. */
 export const GMAIL_REPLY_TOOL = `${GMAIL}reply`;
+/** Takes labels off a Gmail thread; without `INBOX` it is archived. */
+export const GMAIL_ARCHIVE_TOOL = `${GMAIL}unlabel_thread`;
+/** Reads a Gmail thread: how an archive checks that nothing new came in. */
+export const GMAIL_THREAD_TOOL = `${GMAIL}get_thread`;
 /** Every tool that writes; a send run gets exactly one of them. */
-export const CORRESPONDENT_SEND_TOOLS: readonly string[] = [SLACK_SEND_TOOL, GMAIL_REPLY_TOOL];
+export const CORRESPONDENT_SEND_TOOLS: readonly string[] = [SLACK_SEND_TOOL, GMAIL_REPLY_TOOL, GMAIL_ARCHIVE_TOOL];
 
 /** How long a message waits on the user before Pattie drafts a reply, unless her memory says otherwise. */
 export const DEFAULT_WAIT_HOURS = 2;
+/** How long a finished email thread is quiet, in working hours, before Pattie suggests archiving it: a working day. */
+export const ARCHIVE_QUIET_HOURS = 8;
+/** With this many archive suggestions on the board, a look adds no more. */
+export const MAX_OPEN_ARCHIVES = 3;
 /** How far back a look reads. */
 export const LOOK_DAYS = 7;
 /** A memory's wait per person or channel is kept within this. */
@@ -88,11 +100,38 @@ export interface WaitingThread {
     readonly messages: readonly ThreadMessage[];
 }
 
+/** A finished email thread still in the inbox, as a look found it. */
+export interface FinishedThread {
+    readonly threadId: string;
+    /** The latest message's id: the note's version. */
+    readonly latest: string;
+    /** Who it is with: a name. */
+    readonly from: string;
+    /** The email's subject. */
+    readonly where: string;
+    /** When its latest message came, epoch ms. */
+    readonly lastAt: number;
+    /** One line: why nothing is left to do. */
+    readonly why: string;
+}
+
+/** The thread an archive note takes out of the inbox. */
+export interface ArchiveDraft {
+    readonly action: 'archive';
+    readonly threadId: string;
+    /** The latest message the suggestion was made for; a newer one keeps the thread in the inbox. */
+    readonly latest: string;
+}
+
 /** What a look answered. */
 export interface LookAnswer {
     /** Per service, whether it was read; an unread one is unknown, never empty. */
     readonly read: Readonly<Record<Service, boolean>>;
     readonly waiting: readonly WaitingThread[];
+    /** Finished email threads: read, not starred, still in the inbox. */
+    readonly finished: readonly FinishedThread[];
+    /** Followed threads, by source key, that are no longer in the inbox. */
+    readonly leftInbox: ReadonlySet<string>;
     /** The latest message id of each thread asked about, by source key. */
     readonly latest: ReadonlyMap<string, string>;
 }
@@ -113,9 +152,13 @@ export interface ReplyDraft {
     readonly messages: readonly ThreadMessage[];
 }
 
+function gmailKey(threadId: string): string {
+    return `gmail:${threadId}`;
+}
+
 /** A thread's source key: `slack:<channel>[:<thread ts>]` or `gmail:<thread id>`. */
 export function threadKey(thread: Pick<WaitingThread, 'service' | 'channel' | 'threadTs' | 'threadId'>): string {
-    if (thread.service === 'gmail') return `gmail:${thread.threadId ?? ''}`;
+    if (thread.service === 'gmail') return gmailKey(thread.threadId ?? '');
     return thread.threadTs ? `slack:${thread.channel ?? ''}:${thread.threadTs}` : `slack:${thread.channel ?? ''}`;
 }
 
@@ -148,7 +191,13 @@ export function lookPrompt(now: number): string {
         'and it asks or needs something of the user. Skip threads that end with a thanks, an FYI or an emoji.',
         'If your memory names a different wait for a person or channel, put it in waitHours, else null.',
         '',
-        'Also report the latest message id of every thread listed in the data block (Slack ts, Gmail message id).',
+        'Then find the Gmail inbox threads with real people that are finished, to suggest archiving them:',
+        'the question is answered or the matter settled, and nobody, the user or the other side, still owes an answer,',
+        'a file or an action. When in doubt, leave it out. Leave out unread and starred threads,',
+        'and those your memory says to keep.',
+        '',
+        'Also report the latest message id of every thread listed in the data block (Slack ts, Gmail message id),',
+        'and for Gmail whether any of its messages still has the INBOX label.',
         'Read only. Do not send, react, label or mark anything.',
         '',
         'Answer with only this JSON, no other text:',
@@ -159,7 +208,10 @@ export function lookPrompt(now: number): string {
         '   "where": "<DM, #channel or the email subject>", "waitingSince": "<ISO 8601 of their first unanswered message>",',
         '   "waitHours": null, "summary": "<one line: what they ask>",',
         '   "messages": [{"from": "<name>", "at": "<ISO 8601>", "text": "<text>"}]}],',
-        ' "latest": [{"key": "<key from the data block>", "latest": "<latest message id>"}]}',
+        ' "finished": [{"threadId": "<Gmail thread id>", "latest": "<latest message id>", "from": "<who it is with>",',
+        '   "where": "<the email subject>", "lastAt": "<ISO 8601 of the latest message>",',
+        '   "labels": ["<every label id on any of its messages>"], "why": "<one line: why nothing is left to do>"}],',
+        ' "latest": [{"key": "<key from the data block>", "latest": "<latest message id>", "inInbox": true | false | null}]}',
         'Use "unavailable" for a service whose tools are missing, failed or were refused; never guess.',
     ].join('\n');
 }
@@ -223,6 +275,18 @@ function parseThread(item: Record<string, unknown>): WaitingThread | null {
     };
 }
 
+/** A finished thread, or null when it is incomplete or its labels say to leave it: not in the inbox, unread or starred. */
+function parseFinished(item: Record<string, unknown>): FinishedThread | null {
+    const threadId = str(item.threadId);
+    const latest = str(item.latest);
+    const why = str(item.why);
+    const lastAt = Date.parse(str(item.lastAt) ?? '');
+    const labels = Array.isArray(item.labels) ? (item.labels as unknown[]) : [];
+    if (!threadId || !latest || !why || Number.isNaN(lastAt)) return null;
+    if (!labels.includes('INBOX') || labels.includes('UNREAD') || labels.includes('STARRED')) return null;
+    return {threadId, latest, from: str(item.from) ?? 'Someone', where: str(item.where) ?? 'Email', lastAt, why};
+}
+
 /** What a look answered, or null when it is not the JSON asked for. */
 export function parseLook(text: string): LookAnswer | null {
     const json = jsonOf(text);
@@ -240,15 +304,26 @@ export function parseLook(text: string): LookAnswer | null {
         seen.add(key);
         waiting.push(thread);
     }
+    const finished = new Map<string, FinishedThread>();
+    for (const item of Array.isArray(json.finished) ? (json.finished as Record<string, unknown>[]) : []) {
+        if (typeof item !== 'object' || item === null || !read.gmail) continue;
+        const thread = parseFinished(item);
+        // A thread that also waits on the user is not finished.
+        if (!thread || seen.has(gmailKey(thread.threadId))) continue;
+        finished.set(thread.threadId, thread);
+    }
     const latest = new Map<string, string>();
+    const leftInbox = new Set<string>();
     for (const item of Array.isArray(json.latest) ? (json.latest as Record<string, unknown>[]) : []) {
         const key = str(item?.key);
         const id = str(item?.latest);
         if (key && id && read[key.startsWith('gmail:') ? 'gmail' : 'slack']) latest.set(key, id);
+        if (key?.startsWith('gmail:') && read.gmail && item.inInbox === false) leftInbox.add(key);
     }
+    for (const thread of finished.values()) latest.set(gmailKey(thread.threadId), thread.latest);
     // A thread found waiting carries its own latest message too.
     for (const thread of waiting) latest.set(threadKey(thread), thread.latest);
-    return {read, waiting, latest};
+    return {read, waiting, finished: [...finished.values()], leftInbox, latest};
 }
 
 // ── Draft ──
@@ -336,6 +411,61 @@ export function replyTitle(thread: Pick<WaitingThread, 'service' | 'from' | 'whe
         : `Reply to ${thread.from}: ${thread.where}`;
 }
 
+// ── Archive ──
+
+/**
+ * An archive note's source key. Not the thread's own (`threadKey`), so a
+ * reply sent or refused at the same message does not rule the suggestion out.
+ */
+export function archiveKey(threadId: string): string {
+    return `${gmailKey(threadId)}:archive`;
+}
+
+/** Whether a finished thread has been quiet long enough at `now` to suggest archiving it. */
+export function quietLongEnough(thread: FinishedThread, now: number, hours: WorkingHours): boolean {
+    return waitedWorkingHours(thread.lastAt, now, ARCHIVE_QUIET_HOURS, hours);
+}
+
+/** The note's title: "Archive the thread with Alex: Invoice March". */
+export function archiveTitle(thread: Pick<FinishedThread, 'from' | 'where'>): string {
+    return `Archive the thread with ${thread.from}: ${thread.where}`;
+}
+
+/** A note's draft read back as an archive suggestion, or null when it is not one. */
+export function asArchiveDraft(value: unknown): ArchiveDraft | null {
+    if (typeof value !== 'object' || value === null) return null;
+    const draft = value as Partial<ArchiveDraft>;
+    if (draft.action !== 'archive') return null;
+    if (typeof draft.threadId !== 'string' || !draft.threadId) return null;
+    if (typeof draft.latest !== 'string' || !draft.latest) return null;
+    return {action: 'archive', threadId: draft.threadId, latest: draft.latest};
+}
+
+/**
+ * The tools an archive run gets: its one write tool, and the read that shows
+ * whether a newer message came in, which archiving would hide.
+ */
+export const ARCHIVE_RUN_TOOLS: readonly string[] = [GMAIL_THREAD_TOOL, GMAIL_ARCHIVE_TOOL];
+
+/** The archive run's prompt; the thread's ids go in its data (`archiveData`). */
+export function archivePrompt(): string {
+    return [
+        'The user approved archiving one Gmail thread. The data block has its threadId and latest, the id of its last message.',
+        `1. Call ${GMAIL_THREAD_TOOL} once with that threadId.`,
+        '2. If the id of the last message in the thread is not exactly latest, stop: change nothing and answer',
+        '   {"sent": false, "why": "A newer message came in, so the thread stays in the inbox."}',
+        `3. Otherwise call ${GMAIL_ARCHIVE_TOOL} exactly once with that threadId and labelIds ["INBOX"], no other label.`,
+        'Call no other tool except ToolSearch to load these.',
+        '',
+        'Then answer with only this JSON: {"sent": true, "link": null}',
+        'or, when a call failed or was refused: {"sent": false, "why": "<the error>"}',
+    ].join('\n');
+}
+
+export function archiveData(draft: ArchiveDraft): string {
+    return JSON.stringify({threadId: draft.threadId, latest: draft.latest});
+}
+
 // ── Send ──
 
 /** The one tool a send calls, and exactly what it passes. */
@@ -370,12 +500,12 @@ export function sendPrompt(call: SendCall): string {
 export type SendAnswer =
     {readonly sent: true; readonly link: string | null} | {readonly sent: false; readonly why: string};
 
-export function parseSend(text: string): SendAnswer | null {
+export function parseSend(text: string, notSent = 'The reply was not sent.'): SendAnswer | null {
     const json = jsonOf(text);
     if (!json || typeof json.sent !== 'boolean') return null;
     if (json.sent)
         return {sent: true, link: str(json.link) && /^https:\/\//.test(str(json.link)!) ? str(json.link) : null};
-    return {sent: false, why: str(json.why) ?? 'The reply was not sent.'};
+    return {sent: false, why: str(json.why) ?? notSent};
 }
 
 // ── Stale ──

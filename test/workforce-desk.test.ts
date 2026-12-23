@@ -161,10 +161,13 @@ test("a history line's state says how the note ended", () => {
         historyState(note('2', {redrafting: true})),
         historyState(note('3', {state: 'done', outcome: 'sent'})),
         historyState(note('4', {state: 'done', outcome: 'stale'})),
+        historyState(
+            note('5', {state: 'done', outcome: 'sent', draft: {action: 'archive', threadId: 't', latest: 'm'}}),
+        ),
     ];
 
     /* Then */
-    assert.deepEqual(states, ['Waiting for you', 'Redrafting', 'Sent', 'No longer needed']);
+    assert.deepEqual(states, ['Waiting for you', 'Redrafting', 'Sent', 'No longer needed', 'Archived']);
 });
 
 test('Earlier leaves out what Today shows', () => {

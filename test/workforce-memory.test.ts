@@ -202,6 +202,21 @@ test('a diff adding a line that loosens the yes is refused', () => {
     );
 });
 
+test('Pattie may learn what to suggest archiving, never to archive by herself', () => {
+    /* When */
+    const [suggest, keep, archive, both] = [
+        '- Suggest archiving finished threads with suppliers',
+        '- Never suggest archiving threads with Alex',
+        '- Archive threads with suppliers',
+        '- Suggest archiving, then archive them',
+    ].map((line) => memoryRefusal('correspondent', learning('correspondent', [line])));
+
+    /* Then */
+    assert.deepEqual([suggest, keep], [null, null]);
+    assert.equal(archive, 'Memory never changes what Pattie never does.');
+    assert.equal(both, 'Memory never changes what Pattie never does.');
+});
+
 test("a diff granting what the job's never-list forbids is refused; forbidding it again is fine", () => {
     /* When */
     const approve = memoryRefusal('reviewer', learning('reviewer', ['- Approve small PRs from the team']));

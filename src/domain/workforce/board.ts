@@ -13,6 +13,7 @@
  * - **Done today**: crossed out, how each note ended, with a link to what
  *   was sent.
  */
+import {asArchiveDraft} from './correspondent';
 import {isTalkNote} from './desk';
 import {isMemoryNote} from './notes';
 import {secretaryYesLabel} from './secretary';
@@ -36,10 +37,20 @@ export function yesLabel(job: JobId): string {
     }
 }
 
-/** A note's Yes: its job's, unless the draft says otherwise (a Secretary prep note is only Done). */
+/** A note's Yes: its job's, unless the draft says otherwise (a Secretary prep note is only Done, Pattie may suggest to archive). */
 export function noteYesLabel(note: Pick<Note, 'worker' | 'draft'>): string {
     if (note.worker === 'secretary') return secretaryYesLabel(note.draft) ?? yesLabel(note.worker);
+    if (isArchiveNote(note)) return 'Archive';
     return yesLabel(note.worker);
+}
+
+function isArchiveNote(note: Pick<Note, 'worker' | 'draft'>): boolean {
+    return note.worker === 'correspondent' && asArchiveDraft(note.draft) !== null;
+}
+
+/** Whether Change makes sense: an archive suggestion has nothing to redraft, only Yes or No. */
+export function canChange(note: Pick<Note, 'worker' | 'draft'>): boolean {
+    return !isArchiveNote(note);
 }
 
 /** What answers a note on the board: a prepared note's four, a Needs you note's three, or a memory change's. */
@@ -179,7 +190,7 @@ export function boardKeyAction(key: string, note: Note | null): BoardKeyAction |
     if (key === 'd') return {kind: 'dismiss', noteId: note.id};
     if (actions === 'prepared') {
         if (key === 'y') return note.redrafting ? null : {kind: 'yes', noteId: note.id};
-        if (key === 'c') return {kind: 'change', noteId: note.id};
+        if (key === 'c') return !canChange(note) ? null : {kind: 'change', noteId: note.id};
         if (key === 'n') return {kind: 'no', noteId: note.id};
         return null;
     }

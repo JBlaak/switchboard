@@ -13,11 +13,13 @@ import {alreadyHad} from '../src/domain/workforce/cadence';
 import {
     CORRESPONDENT_READ_TOOLS,
     CORRESPONDENT_SEND_TOOLS,
+    GMAIL_ARCHIVE_TOOL,
     GMAIL_REPLY_TOOL,
+    GMAIL_THREAD_TOOL,
     SLACK_SEND_TOOL,
     parseLook,
 } from '../src/domain/workforce/correspondent';
-import type {ReplyDraft, WaitingThread} from '../src/domain/workforce/correspondent';
+import type {ArchiveDraft, ReplyDraft, WaitingThread} from '../src/domain/workforce/correspondent';
 import {jobSpec} from '../src/domain/workforce/catalogue';
 import type {Note, NoteInput, NoteResult} from '../src/domain/workforce/notes';
 import {DEFAULT_WORKING_HOURS} from '../src/domain/workforce/working-hours';
@@ -445,6 +447,204 @@ test('a reconnect note is never stale through her', async () => {
 
     /* Then */
     assert.equal(stale, false);
+});
+
+// ── Archive ──
+
+const ARCHIVE_DRAFT: ArchiveDraft = {action: 'archive', threadId: 'thread-done-1', latest: 'message-done-3'};
+
+function finishedThread(fields: Record<string, unknown> = {}): Record<string, unknown> {
+    return {
+        threadId: 'thread-done-1',
+        latest: 'message-done-3',
+        from: 'Alex',
+        where: 'Invoice March',
+        // Monday 09:00: a working day and six hours before NOW.
+        lastAt: iso(new Date(2026, 11, 21, 9, 0).getTime()),
+        labels: ['INBOX', 'IMPORTANT'],
+        why: 'Alex confirmed the payment; nothing left to answer.',
+        ...fields,
+    };
+}
+
+function archiveNote(fields: Partial<Note> = {}): Note {
+    return note(GMAIL_DRAFT, {
+        title: 'Archive the thread with Alex: Invoice March',
+        draft: ARCHIVE_DRAFT,
+        source: {key: 'gmail:thread-done-1:archive', version: 'message-done-3'},
+        ...fields,
+    });
+}
+
+test('a finished email thread gets a note suggesting to archive it, after the replies and without a draft run', async () => {
+    /* Given */
+    const runs = fakeRuns(lookText({waiting: [slackThread()], finished: [finishedThread()]}));
+    const {correspondent} = job(runs);
+
+    /* When */
+    const looked = await correspondent.look();
+    const candidates = looked.kind === 'found' ? looked.candidates : [];
+    const input = await correspondent.draft(candidates[1]);
+
+    /* Then */
+    assert.deepEqual(
+        candidates.map((c) => c.title),
+        ['Reply to Sam in #release', 'Archive the thread with Alex: Invoice March'],
+    );
+    assert.deepEqual(input, {
+        worker: 'correspondent',
+        kind: 'prepared',
+        title: 'Archive the thread with Alex: Invoice March',
+        detail: 'Alex confirmed the payment; nothing left to answer.',
+        draft: ARCHIVE_DRAFT,
+        source: {key: 'gmail:thread-done-1:archive', version: 'message-done-3'},
+        sessionId: null,
+    });
+    assert.equal(runs.requests.length, 1);
+});
+
+test('no archive suggestion for a thread that is recent, unread, starred, out of the inbox, unexplained or waiting', async () => {
+    /* Given */
+    const waitingEmail = {
+        service: 'gmail',
+        threadId: 'waiting',
+        latest: 'm',
+        from: 'Kim',
+        where: 'Planning',
+        waitingSince: iso(NOW - HOUR),
+        messages: [],
+    };
+    const runs = fakeRuns(
+        lookText({
+            waiting: [waitingEmail],
+            finished: [
+                finishedThread({threadId: 'recent', lastAt: iso(NOW - 5 * HOUR)}),
+                finishedThread({threadId: 'unread', labels: ['INBOX', 'UNREAD']}),
+                finishedThread({threadId: 'starred', labels: ['INBOX', 'STARRED']}),
+                finishedThread({threadId: 'archived', labels: ['IMPORTANT']}),
+                finishedThread({threadId: 'unlabelled', labels: undefined}),
+                finishedThread({threadId: 'unexplained', why: ''}),
+                finishedThread({threadId: 'waiting'}),
+            ],
+        }),
+        lookText({gmail: 'unavailable', finished: [finishedThread()]}),
+    );
+    const {correspondent} = job(runs);
+
+    /* When */
+    const looked = await correspondent.look();
+    const unread = await correspondent.look();
+
+    /* Then */
+    assert.deepEqual(looked, {kind: 'found', candidates: []});
+    assert.deepEqual(unread, {kind: 'found', candidates: []});
+});
+
+test('no archive suggestion while its reply is on the board, or while three suggestions already are', async () => {
+    /* Given */
+    const finished = [finishedThread()];
+    const reply = note({...GMAIL_DRAFT, threadId: 'thread-done-1'});
+    const three = ['a', 'b', 'c'].map((id) => archiveNote({id, draft: {...ARCHIVE_DRAFT, threadId: id}}));
+
+    /* When */
+    const replying = await job(fakeRuns(lookText({finished})), [reply]).correspondent.look();
+    const full = await job(fakeRuns(lookText({finished})), three).correspondent.look();
+    const room = await job(fakeRuns(lookText({finished})), three.slice(1)).correspondent.look();
+
+    /* Then */
+    assert.deepEqual(
+        [replying, full, room].map((r) => (r.kind === 'found' ? r.candidates.length : null)),
+        [0, 0, 1],
+    );
+});
+
+test('a No to archiving is not asked again until the thread moves on; a sent reply does not rule it out', async () => {
+    /* Given */
+    const {correspondent} = job(fakeRuns(lookText({finished: [finishedThread()]})));
+    const looked = await correspondent.look();
+    const source = looked.kind === 'found' ? looked.candidates[0].source : null;
+    const refused = archiveNote({state: 'done', outcome: 'dropped'});
+    const replied = note(GMAIL_DRAFT, {
+        state: 'done',
+        outcome: 'sent',
+        source: {key: 'gmail:thread-done-1', version: 'message-done-3'},
+    });
+
+    /* When */
+    const afterNo = alreadyHad(source!, [refused]);
+    const afterReply = alreadyHad(source!, [replied]);
+    const movedOn = alreadyHad({...source!, version: 'message-done-4'}, [refused]);
+
+    /* Then */
+    assert.deepEqual([afterNo, afterReply, movedOn], [true, false, false]);
+});
+
+test('Yes archives that thread only, with the archive tool and the read that checks for a newer message', async () => {
+    /* Given */
+    const runs = fakeRuns(JSON.stringify({sent: true, link: null}));
+    const {correspondent} = job(runs);
+
+    /* When */
+    const result = await correspondent.send(archiveNote());
+
+    /* Then */
+    assert.deepEqual(result, {ok: true, link: null});
+    assert.deepEqual(runs.requests[0].tools, [GMAIL_THREAD_TOOL, GMAIL_ARCHIVE_TOOL]);
+    assert.deepEqual(JSON.parse(runs.requests[0].data!), {threadId: 'thread-done-1', latest: 'message-done-3'});
+    assert.match(runs.requests[0].prompt, /labelIds \["INBOX"\]/);
+    assert.ok(jobSpec('correspondent').sendTools.includes(GMAIL_ARCHIVE_TOOL));
+    assert.ok(!jobSpec('correspondent').allowedTools.includes(GMAIL_ARCHIVE_TOOL));
+});
+
+test('an archive that was held back, or said nothing clear, is an error', async () => {
+    /* Given */
+    const newer = 'A newer message came in, so the thread stays in the inbox.';
+    const runs = fakeRuns(JSON.stringify({sent: false, why: newer}), JSON.stringify({sent: false}), 'Done!');
+    const {correspondent} = job(runs);
+
+    /* When */
+    const held = await correspondent.send(archiveNote());
+    const unexplained = await correspondent.send(archiveNote());
+    const unclear = await correspondent.send(archiveNote());
+
+    /* Then */
+    assert.deepEqual(held, {error: newer});
+    assert.deepEqual(unexplained, {error: 'The thread was not archived.'});
+    assert.match('error' in unclear ? unclear.error : '', /check it in Gmail/);
+});
+
+test('an archive suggestion goes stale when the thread moved on, waits on the user or left the inbox', async () => {
+    /* Given */
+    const open = [archiveNote()];
+    const key = 'gmail:thread-done-1';
+    const same = {key, latest: 'message-done-3', inInbox: true};
+    const waiting = {
+        service: 'gmail',
+        threadId: 'thread-done-1',
+        latest: 'message-done-3',
+        waitingSince: iso(NOW - HOUR),
+        messages: [],
+    };
+    const runs = fakeRuns(
+        lookText({latest: [same]}),
+        lookText({latest: [{...same, latest: 'message-done-4'}]}),
+        lookText({latest: [{...same, inInbox: false}]}),
+        lookText({latest: [same], waiting: [waiting]}),
+        lookText({gmail: 'unavailable', latest: [{...same, inInbox: false}]}),
+        {error: 'offline'},
+    );
+    const {correspondent} = job(runs, open);
+
+    /* When */
+    const stale: boolean[] = [];
+    for (let i = 0; i < 6; i++) {
+        await correspondent.look();
+        stale.push(await correspondent.isStale(open[0]));
+    }
+
+    /* Then */
+    assert.deepEqual(stale, [false, true, true, true, false, false]);
+    assert.match(runs.requests[0].data ?? '', /"key": "gmail:thread-done-1"/);
 });
 
 // ── Through the workers' runs ──
