@@ -10,8 +10,12 @@
  * allowed at the top level of a non-module file.
  */
 declare module '*.css';
-/** A picture the renderer bundles (the office's painting): a data: URL. */
-declare module '*.svg' {
+/** A picture the renderer bundles (the office's painting and its slices): a data: URL. */
+declare module '*.png' {
+    const url: string;
+    export default url;
+}
+declare module '*.jpg' {
     const url: string;
     export default url;
 }

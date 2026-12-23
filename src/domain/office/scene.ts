@@ -71,54 +71,16 @@ export interface Slice {
     z: number;
     /** Plants sway a little; desks hold still. */
     sways: boolean;
-    /** The shape cut out of the painting: CSS polygon points from the slice's top left. */
-    outline: string;
 }
 
 /** The desks and plants cut out of the painting, each drawn at its floor line. */
 export const SLICES: readonly Slice[] = [
-    {
-        name: 'r2',
-        x: 713, y: 513, w: 165, h: 151, z: 617,
-        sways: false,
-        outline:
-            '68px 0px, 124px 3px, 150px 33px, 164px 66px, 164px 78px, 112px 100px, 112px 150px, 15px 143px, 4px 101px, 1px 39px, 60px 17px',
-    },
-    {
-        name: 'r1',
-        x: 860, y: 412, w: 163, h: 172, z: 500,
-        sways: false,
-        outline:
-            '52px 0px, 78px 11px, 73px 38px, 107px 33px, 115px 51px, 144px 58px, 163px 87px, 160px 109px, 114px 172px, 69px 165px, 39px 163px, 13px 154px, 4px 120px, 0px 56px, 41px 55px, 42px 35px',
-    },
-    {
-        name: 'r3',
-        x: 985, y: 495, w: 166, h: 145, z: 600,
-        sways: false,
-        outline:
-            '69px 1px, 121px 14px, 154px 40px, 166px 70px, 164px 83px, 110px 145px, 1px 145px, 1px 42px',
-    },
-    {
-        name: 'plant_front',
-        x: 483, y: 644, w: 83, h: 108, z: 750,
-        sways: true,
-        outline:
-            '0px 1px, 82px 6px, 83px 58px, 83px 69px, 66px 75px, 62px 106px, 24px 108px, 24px 75px, 12px 69px',
-    },
-    {
-        name: 'plant_sofa',
-        x: 866, y: 260, w: 54, h: 87, z: 345,
-        sways: true,
-        outline:
-            '0px 0px, 54px 0px, 54px 45px, 47px 52px, 47px 87px, 11px 87px, 10px 52px',
-    },
-    {
-        name: 'plant_cab',
-        x: 1302, y: 411, w: 31, h: 42, z: 451,
-        sways: true,
-        outline:
-            '1px 0px, 31px 0px, 30px 42px, 3px 42px',
-    },
+    {name: 'r2', x: 713, y: 513, w: 165, h: 151, z: 617, sways: false},
+    {name: 'r1', x: 860, y: 412, w: 163, h: 172, z: 500, sways: false},
+    {name: 'r3', x: 985, y: 495, w: 166, h: 145, z: 600, sways: false},
+    {name: 'plant_front', x: 483, y: 644, w: 83, h: 108, z: 750, sways: true},
+    {name: 'plant_sofa', x: 866, y: 260, w: 54, h: 87, z: 345, sways: true},
+    {name: 'plant_cab', x: 1302, y: 411, w: 31, h: 42, z: 451, sways: true},
 ];
 
 /** Where a walker stands at the board, at the cooler and when it comes in. */
