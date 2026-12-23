@@ -8,6 +8,7 @@
  * Nothing in the renderer shows any of it until `officeShown`; with no new
  * job hired the app looks exactly as before.
  */
+import {isStoryNote} from './review-story';
 import {NO_BREAK} from './break';
 import {outOfShareLabel} from './budget';
 import {jobSpec} from './catalogue';
@@ -47,6 +48,13 @@ export interface WorkerWeekView {
     readonly used: WeekUse | null;
     readonly outOfShare: 'share' | 'cap' | null;
     readonly outOfShareUntil: number | null;
+}
+
+/** What the Reviewer is at, which no note says. */
+export interface ReviewerNow {
+    /** `heldLine`: the user's own PRs that are not ready; null when there are none. */
+    readonly held: string | null;
+    isPreparing(repository: string, number: number): boolean;
 }
 
 export interface WorkforceView {
@@ -92,10 +100,10 @@ export function workforceView(
     now: number,
     breakState: BreakState = NO_BREAK,
     weekOf?: (job: JobId) => WorkerWeekView,
-    huddles: readonly Huddle[] = [],
+    reviewer: ReviewerNow | null = null,
 ): WorkforceView {
     const onBoard = notes.filter((note) => hired.includes(note.worker));
-    const forYou = notesForYou(onBoard);
+    const forYou = notesForYou(onBoard).map((note) => preparing(note, reviewer));
     return {
         workers: hired.map((job) => {
             const spec = jobSpec(job);
@@ -124,6 +132,12 @@ export function workforceView(
         notesCount: forYou.length,
         workerSessions: [...workerSessions].sort(),
         break: breakState,
-        huddles,
+        ...(reviewer?.held && hired.includes('reviewer') ? {reviewHeld: reviewer.held} : {}),
     };
+}
+
+/** A PR's note while she reads it, first or again: shown as being worked on, never stored so. */
+function preparing(note: Note, reviewer: ReviewerNow | null): Note {
+    if (!reviewer || !isStoryNote(note.draft)) return note;
+    return reviewer.isPreparing(note.draft.repository, note.draft.number) ? {...note, redrafting: true} : note;
 }

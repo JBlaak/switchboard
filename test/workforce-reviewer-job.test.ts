@@ -206,7 +206,7 @@ test('own PRs that are not ready stay off the board with their reason, and cost 
         mine(7, {lastCommitAt: NOW - IDLE_MS - 1}),
     ];
     const told: number[] = [];
-    job.onHeldChanged((held) => told.push(held.length));
+    job.onChanged(() => void told.push(job.held().length));
 
     /* When */
     await round();

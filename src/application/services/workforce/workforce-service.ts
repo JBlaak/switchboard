@@ -51,7 +51,7 @@ import type {BreakState} from '../../../domain/workforce/break';
 import type {JobId, NewJob} from '../../../domain/workforce/catalogue';
 import type {ManagerSwitches} from '../../../domain/workforce/hire';
 import type {MemoryDiff, Note, NoteInput, NoteResult} from '../../../domain/workforce/notes';
-import type {WorkerWeekView, WorkforceView} from '../../../domain/workforce/view';
+import type {ReviewerNow, WorkerWeekView, WorkforceView} from '../../../domain/workforce/view';
 import type {Clock} from '../../ports/clock';
 import type {IdGenerator} from '../../ports/ids';
 import type {Logger} from '../../ports/logger';
@@ -85,8 +85,8 @@ export interface WorkforceServiceDeps {
     breaks?: () => BreakState;
     /** Each worker's week from the budget (#569); absent, every worker shows its default share and no use. */
     weekOf?: (job: JobId) => WorkerWeekView;
-    /** The hires' last huddles; absent, nobody talks. */
-    huddles?: () => readonly Huddle[];
+    /** What the Reviewer is at: her quiet line on the board, and which notes she is preparing. */
+    reviewer?: () => ReviewerNow | null;
 }
 
 export class WorkforceService {
@@ -127,8 +127,13 @@ export class WorkforceService {
             now,
             this.deps.breaks?.(),
             this.weekOf,
-            this.deps.huddles?.(),
+            this.deps.reviewer?.() ?? null,
         );
+    }
+
+    /** The Reviewer's quiet line, or what she is preparing, changed. */
+    public reviewerChanged(): void {
+        this.push();
     }
 
     public note(id: string): Note | null {

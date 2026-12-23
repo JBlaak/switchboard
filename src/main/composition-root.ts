@@ -102,6 +102,13 @@ import {CalendarWorkingHours} from '../application/services/workforce/calendar-w
 import {WorkerLoop} from '../application/services/workforce/worker-loop';
 import {CorrespondentJob} from '../application/services/workforce/correspondent-job';
 import {ReviewerJob} from '../application/services/workforce/reviewer-job';
+import {REVIEW_WORKTREE_SWEEP_MS, ReviewWorktreeSweep} from '../application/services/workforce/review-worktree-sweep';
+import {heldLine} from '../domain/workforce/review-ready';
+import type {ReviewerNow} from '../domain/workforce/view';
+import {StoryRuns} from '../application/services/workforce/story-runs';
+import {PullRequestAsks} from '../application/services/workforce/pull-request-asks';
+import {isSamePullRequest} from '../domain/merge-manager/archive-on-merge';
+import {landedKey} from '../domain/merge-manager/model';
 import {ReviewPageService} from '../application/services/workforce/review-page-service';
 import {PullRequestSession} from '../application/services/workforce/pull-request-session';
 import {BranchWorktrees} from '../application/services/support/branch-worktrees';
@@ -1757,15 +1764,7 @@ export function buildContainer(): Container {
                 .map((entry) => entry.settings.weekCap),
         changed: () => workforce.weeksChanged(),
     });
-    // The hires' huddles: a hire asks the ones hired beside it what its work depends on.
-    const huddles = new Huddles({
-        jobs: workerJobs,
-        isHired: (job) => workforce.isHired(job),
-        breakNow: () => workforceBreaks.breakNow(),
-        changed: () => workforce.huddlesChanged(),
-        ids,
-        log,
-    });
+    let reviewerNow: ReviewerNow | null = null;
     const workforce = new WorkforceService({
         store: new SqliteWorkforceStore(database.db),
         settings,
@@ -1778,7 +1777,7 @@ export function buildContainer(): Container {
         ids,
         log,
         breaks: () => workforceBreaks.state(),
-        huddles: () => huddles.recent(),
+        reviewer: () => reviewerNow,
     });
     schedules.onChanged(() => {
         scheduleOn = null;
@@ -1913,7 +1912,56 @@ export function buildContainer(): Container {
             asks: (repository, number) => pullRequestAsks.of(repository, number),
             log,
         }),
-    );
+        workforce: {
+            isHired: (job) => workforce.isHired(job),
+            openNotes: () => workforce.view().forYou.filter((note) => note.worker === 'reviewer'),
+            history: (worker) => workforce.history(worker),
+            note: (id) => workforce.note(id),
+            putUp: (input) => workforce.putUp(input),
+            redrafted: (id, draft, detail) => workforce.redrafted(id, draft, detail),
+        },
+        projectFor: checkoutOf,
+        landed: (repository, number) => {
+            const key = landedKey(repository, number);
+            const {lanes} = mergingHost?.state() ?? mergeManager.state();
+            return lanes.some((lane) => lane.pullRequests.some((pr) => pr.key === key));
+        },
+        sessionWorking: (repository, number) => {
+            const working = new Set(
+                registry
+                    .snapshot()
+                    .filter(([, live]) => !live.exited && !live.isPlainTerminal && live.cliBusy.busy)
+                    .map(([sessionId]) => sessionId),
+            );
+            return sessionsOn(repository, number).some((session) => working.has(session.sessionId));
+        },
+        canDraft: async () => 'ok' in (await workforceBudget.canStart('reviewer', 'draft')),
+        clock,
+        log,
+    });
+    workerJobs.register(reviewer);
+    reviewer.onChanged(() => {
+        reviewerNow = {
+            held: heldLine(reviewer.held()),
+            isPreparing: (repository, number) => reviewer.isPreparing(repository, number),
+        };
+        workforce.reviewerChanged();
+    });
+    const reviewWorktrees = new ReviewWorktreeSweep({
+        workforce,
+        checkoutOf,
+        git: localWorkspace,
+        sessionPaths: () => [
+            ...sessionCandidates()
+                .filter((session) => workforce.workerOf(session.sessionId) === null)
+                .map((session) => session.projectPath),
+            ...registry.snapshot().flatMap(([, live]) => (live.exited ? [] : [live.projectPath])),
+        ],
+        clock,
+        log,
+    });
+    void reviewWorktrees.sweep();
+    pollPacer.timers('workers').setInterval(() => void reviewWorktrees.sweep(), REVIEW_WORKTREE_SWEEP_MS);
     // The review page: what the user does with a story she prepared. Only this
     // is handed the review that may approve (`submitUserReview`).
     const reviewPages = new ReviewPageService({

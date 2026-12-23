@@ -1,4 +1,4 @@
-/** The review calls of `window.api`, until `SwitchboardApi` itself declares them. */
+/** The review calls of `window.api`. */
 import type {ReviewPageApi} from '../../../domain/workforce/review-page';
 
-export const reviewApi = (): ReviewPageApi => window.api as unknown as ReviewPageApi;
+export const reviewApi = (): ReviewPageApi => window.api;

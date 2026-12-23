@@ -118,7 +118,7 @@ export class ReviewerJob implements WorkerJob {
     /** The ones the user asked for, until their note is up to date. */
     private readonly askedFor = new Map<string, Promise<ReviewActionResult>>();
     private heldNow: readonly NotReady[] = [];
-    private readonly heldListeners = new Set<(held: readonly NotReady[]) => void>();
+    private readonly changeListeners = new Set<() => void>();
 
     constructor(private readonly deps: ReviewerJobDeps) {}
 
@@ -129,10 +129,10 @@ export class ReviewerJob implements WorkerJob {
         return this.heldNow;
     }
 
-    /** Hear `held` change; answers the unsubscribe. */
-    public onHeldChanged(listener: (held: readonly NotReady[]) => void): () => void {
-        this.heldListeners.add(listener);
-        return () => this.heldListeners.delete(listener);
+    /** Hear `held` or `isPreparing` change; answers the unsubscribe. */
+    public onChanged(listener: () => void): () => void {
+        this.changeListeners.add(listener);
+        return () => this.changeListeners.delete(listener);
     }
 
     /** Whether a run is preparing this PR now. */
@@ -159,23 +159,23 @@ export class ReviewerJob implements WorkerJob {
         if (!pr) return {error: 'That note is gone.'};
         const key = reviewKey(pr.repository, pr.number);
         if (this.preparing.has(key)) return {error: 'She is preparing it already.'};
-        this.preparing.add(key);
+        this.setPreparing(key, true);
         try {
             const work = await this.workFor(pr);
             if ('error' in work) {
-                this.preparing.delete(key);
+                this.setPreparing(key, false);
                 return work;
             }
             const finished = this.prepareAsked(work, options.deep)
                 .catch((err: Error) => ({error: err.message || 'The run failed.'}))
                 .finally(() => {
-                    this.preparing.delete(key);
+                    this.setPreparing(key, false);
                     this.askedFor.delete(key);
                 });
             this.askedFor.set(key, finished);
             return {ok: true};
         } catch (err) {
-            this.preparing.delete(key);
+            this.setPreparing(key, false);
             return {error: (err as Error).message || 'It could not be prepared.'};
         }
     }
@@ -250,7 +250,7 @@ export class ReviewerJob implements WorkerJob {
         const {key} = candidate.source;
         // The look is minutes old by now: the user may have asked for it meanwhile.
         if (this.preparing.has(key) || isSettled(this.notes().get(key), work.facts.headSha)) return null;
-        this.preparing.add(key);
+        this.setPreparing(key, true);
         try {
             const outcome = await this.run(work, {deep: false, asked: false});
             if (outcome.kind === 'refused') {
@@ -259,7 +259,7 @@ export class ReviewerJob implements WorkerJob {
             }
             return outcome.input;
         } finally {
-            this.preparing.delete(key);
+            this.setPreparing(key, false);
         }
     }
 
@@ -457,6 +457,16 @@ export class ReviewerJob implements WorkerJob {
 
     // ── Inside ──
 
+    private setPreparing(key: string, on: boolean): void {
+        if (on) this.preparing.add(key);
+        else this.preparing.delete(key);
+        this.changed();
+    }
+
+    private changed(): void {
+        for (const listener of [...this.changeListeners]) listener();
+    }
+
     private notes(): Map<string, Note> {
         return latestNotes([...this.deps.workforce.openNotes(), ...this.deps.workforce.history(WORKER)]);
     }
@@ -529,7 +539,7 @@ export class ReviewerJob implements WorkerJob {
         const same = held.length === this.heldNow.length && held.every((reason, i) => reason === this.heldNow[i]);
         if (same) return;
         this.heldNow = held;
-        for (const listener of [...this.heldListeners]) listener(held);
+        this.changed();
     }
 }
 
