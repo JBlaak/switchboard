@@ -24,6 +24,7 @@ import {
     scheduleManagerPanel,
     boardPanel,
     deskPanel,
+    reviewPanel,
     terminalArea,
 } from '../../lib/dom';
 import {showEmptyScreen} from '../../features/patch/patch';
@@ -58,6 +59,7 @@ function swapTo(route: MainAreaRoute): void {
     scheduleManagerPanel.style.display = route.kind === 'scheduleManager' ? '' : 'none';
     boardPanel.style.display = route.kind === 'board' ? '' : 'none';
     deskPanel.style.display = route.kind === 'desk' ? '' : 'none';
+    reviewPanel.style.display = route.kind === 'review' ? '' : 'none';
     if (route.kind === 'empty') showEmptyScreen();
     else placeholder.style.display = 'none';
 }

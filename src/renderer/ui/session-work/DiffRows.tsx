@@ -41,11 +41,22 @@ const FIRST_ROWS = 100;
 /** Rows added per frame while a file fills in. */
 const STEP_ROWS = 400;
 
+/** What the review page's code panel draws on a file's lines; keep the object stable. */
+export interface LineMarks {
+    /** New-side lines to highlight, both ends included. */
+    readonly lines: {readonly startLine: number; readonly endLine: number} | null;
+    /** The new-side start of each hunk that says "Changed since you saw it". */
+    readonly changedHunks: ReadonlySet<number>;
+    /** Leave the hunk headers out: the rows are the file's own text. */
+    readonly plain: boolean;
+}
+
 export const DiffRows = memo(function DiffRows({
     file,
     mode,
     eager,
     review = null,
+    marks = null,
 }: {
     file: FileDiff;
     mode: DiffMode;
@@ -53,8 +64,15 @@ export const DiffRows = memo(function DiffRows({
     eager: boolean;
     /** The threads, pending comments and composer on its lines, and whether they take a `+`; null on a plain diff. */
     review?: FileReview | null;
+    /** The code panel's highlight (unified only); null on every other diff. */
+    marks?: LineMarks | null;
 }): JSX.Element {
-    const rows = useMemo(() => (mode === 'split' ? splitRows(file) : unifiedRows(file)), [file, mode]);
+    const plain = marks?.plain ?? false;
+    const rows = useMemo(() => {
+        if (mode === 'split') return splitRows(file);
+        const all = unifiedRows(file);
+        return plain ? all.filter((row) => row.kind !== 'hunk') : all;
+    }, [file, mode, plain]);
     const language = useLanguage(file.path);
     const shown = useProgressiveCount(rows.length, eager ? FIRST_ROWS : 0, mode);
     const style = {'--sw-digits': lineNumberDigits(file)} as CSSProperties;
@@ -82,6 +100,7 @@ export const DiffRows = memo(function DiffRows({
                     language={language}
                     path={file.path}
                     review={review}
+                    marks={marks}
                 />
             ),
         );
@@ -107,6 +126,7 @@ const UnifiedChunk = memo(function UnifiedChunk({
     language,
     path,
     review,
+    marks,
 }: {
     rows: readonly UnifiedRow[];
     start: number;
@@ -114,13 +134,16 @@ const UnifiedChunk = memo(function UnifiedChunk({
     language: string | null;
     path: string;
     review: FileReview | null;
+    marks: LineMarks | null;
 }): JSX.Element {
     const html = useMemo(() => highlightUnifiedRows(rows, start, end, language), [rows, start, end, language]);
     const out: JSX.Element[] = [];
     for (let i = start; i < end; i++) {
         const row = rows[i];
         if (row.kind === 'hunk') {
-            out.push(<HunkRow key={i} text={hunkHeader(row.hunk)} />);
+            out.push(
+                <HunkRow key={i} text={hunkHeader(row.hunk)} changed={marks?.changedHunks.has(row.hunk.newStart)} />,
+            );
             continue;
         }
         const {line} = row;
@@ -128,8 +151,9 @@ const UnifiedChunk = memo(function UnifiedChunk({
         out.push(
             <div
                 key={i}
-                className={'sw-dl is-' + line.kind}
+                className={'sw-dl is-' + line.kind + (isMarked(line, marks) ? ' is-marked' : '')}
                 data-kind={line.kind}
+                data-new-line={marks ? (line.newLine ?? undefined) : undefined}
                 {...commentTarget(line, commentable)}>
                 <span className="sw-dl-act">
                     {commentable && <PlusButton itemId={review!.itemId} path={path} line={line} />}
@@ -204,11 +228,19 @@ const SplitChunk = memo(function SplitChunk({
     );
 });
 
-function HunkRow({text}: {text: string}): JSX.Element {
+function isMarked(line: DiffLine, marks: LineMarks | null): boolean {
+    const lines = marks?.lines;
+    return !!lines && line.newLine !== null && line.newLine >= lines.startLine && line.newLine <= lines.endLine;
+}
+
+function HunkRow({text, changed = false}: {text: string; changed?: boolean}): JSX.Element {
     return (
         <div className="sw-dl is-hunk" data-kind="hunk">
             <span className="sw-dl-act" />
-            <span className="sw-dl-hunk">{text}</span>
+            <span className="sw-dl-hunk">
+                {text}
+                {changed && <span className="rs-changed">Changed since you saw it</span>}
+            </span>
         </div>
     );
 }

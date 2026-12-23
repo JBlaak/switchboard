@@ -63,8 +63,8 @@ export interface WorkforceView {
     readonly workerSessions: readonly string[];
     /** The break (#570): on, why (battery or by hand) and until when; never on before the office shows. */
     readonly break: BreakState;
-    /** The hires' last huddles, oldest first; the ones not ended are going on now. */
-    readonly huddles: readonly Huddle[];
+    /** The user's own PRs not on the board yet and why (`heldLine`), quiet under For you; left out when there are none. */
+    readonly reviewHeld?: string | null;
 }
 
 export const EMPTY_WORKFORCE_VIEW: WorkforceView = {

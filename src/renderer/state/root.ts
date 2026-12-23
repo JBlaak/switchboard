@@ -25,6 +25,8 @@ import {initialMergeManagerState, mergeManagerReducer, rekeyMergeManager} from '
 import {initialScheduleManagerState, scheduleManagerReducer} from './schedule-manager-slice';
 import {initialWorkforceState, rekeyWorkforce, workforceReducer} from './workforce-slice';
 import type {WorkforceState} from './workforce-slice';
+import {initialReviewState, reviewReducer} from './review-slice';
+import type {ReviewSliceState} from './review-slice';
 import type {ScheduleManagerSliceState} from './schedule-manager-slice';
 import {initialScheduleCreateState, scheduleCreateReducer} from './schedule-create-slice';
 import type {ScheduleCreateState} from './schedule-create-slice';
@@ -145,6 +147,8 @@ export interface RendererState {
     readonly shipStatus: ShipStatusState;
     /** The workforce (#568): hired workers, notes, Done today, the office, the workers' sessions. */
     readonly workforce: WorkforceState;
+    /** The review page: each story's page, what was typed for it, and the acts under their Undo. */
+    readonly review: ReviewSliceState;
 }
 
 export function initialRendererState(activeSessionId: string | null = null): RendererState {
@@ -192,6 +196,7 @@ export function initialRendererState(activeSessionId: string | null = null): Ren
         github: initialGithubState,
         shipStatus: initialShipStatusState,
         workforce: initialWorkforceState,
+        review: initialReviewState,
     };
 }
 
@@ -247,6 +252,7 @@ export function rootReducer(state: RendererState, event: RendererEvent): Rendere
     const github = githubReducer(state.github, event);
     const shipStatus = shipStatusReducer(state.shipStatus, event);
     const workforce = workforceReducer(state.workforce, event);
+    const review = reviewReducer(state.review, event);
 
     return settle(state, {
         view,
@@ -292,6 +298,7 @@ export function rootReducer(state: RendererState, event: RendererEvent): Rendere
         github,
         shipStatus,
         workforce,
+        review,
     });
 }
 
@@ -380,6 +387,8 @@ export function rekeyState(state: RendererState, oldId: string, newId: string): 
         shipStatus: state.shipStatus,
         // A worker's session stays the worker's, out of the list, under its new id.
         workforce: rekeyWorkforce(state.workforce, oldId, newId),
+        // Keyed by note id.
+        review: state.review,
     });
 }
 

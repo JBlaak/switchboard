@@ -3,8 +3,8 @@
  * session's work page, a project, the app settings, the Tasks page (#249),
  * the Issue manager page (#415), the Bug manager page (#414), the Merge
  * manager page (#439), the Schedule manager's overview or one schedule's
- * page, the workforce's board (#573), a worker's desk (#574), or the empty
- * screen.
+ * page, the workforce's board (#573), a worker's desk (#574), one PR's review
+ * page, or the empty screen.
  *
  * It is the one answer to "what is on screen", which is what the sidebar
  * highlight is derived from (`highlightedSession`). The active session id
@@ -46,6 +46,8 @@ export type MainAreaRoute =
     | {readonly kind: 'board'}
     /** A worker's desk (#574), opened from the office or the board's Doing now; Esc goes back there. */
     | {readonly kind: 'desk'; readonly worker: JobId; readonly from: 'office' | 'board'}
+    /** The review story of one PR, by its note on the board. */
+    | {readonly kind: 'review'; readonly noteId: string}
     | {readonly kind: 'empty'};
 
 export interface MainAreaState {
@@ -148,6 +150,14 @@ export function mainAreaReducer(state: MainAreaState, event: RendererEvent, retu
             if (state.route.kind !== 'desk') return state;
             return routed(state, state.route.from === 'board' ? {kind: 'board'} : EMPTY);
 
+        // A story's note on the board, or J/K on another's page.
+        case 'reviewOpened':
+            return routed(state, {kind: 'review', noteId: event.noteId});
+
+        // Esc or Back to the board: the board is its queue, wherever it was opened from.
+        case 'reviewClosed':
+            return state.route.kind === 'review' ? routed(state, {kind: 'board'}) : state;
+
         case 'blaakTasksSwitched':
             return !event.on && state.route.kind === 'tasks' ? routed(state, back(returnTo)) : state;
 
@@ -235,6 +245,8 @@ function sameRoute(a: MainAreaRoute, b: MainAreaRoute): boolean {
             return b.kind === 'project' && b.projectPath === a.projectPath && sameView(a.view, b.view);
         case 'scheduleManager':
             return b.kind === 'scheduleManager' && b.key === a.key;
+        case 'review':
+            return b.kind === 'review' && b.noteId === a.noteId;
         default:
             return b.kind === a.kind;
     }

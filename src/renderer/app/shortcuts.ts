@@ -32,6 +32,7 @@ import {toggleBugPage} from '../ui/bug-manager/page-actions';
 import {toggleScheduleManager} from '../ui/schedule-manager/actions';
 import {trayKeyOnScreen} from '../ui/session-tray/actions';
 import {undoArchive} from '../ui/archive-undo/actions';
+import {undoLastReviewAct} from '../ui/review/review-actions';
 import {toggleTasksPage} from '../ui/tasks-page/actions';
 import {toggleIssueManager} from '../ui/issue-manager/actions';
 import {getState} from '../state/app-store';
@@ -71,8 +72,11 @@ export function installShortcuts(): void {
             archiveActiveSession();
         }
 
-        // Cmd+Z, while the Undo toast is up, takes the archive back.
-        if (isUndoArchiveKey(e) && getState().archiveUndo.undo) {
+        // Cmd+Z takes back the review act still waiting (Land it, Send, Post), which is the shorter wait of the two;
+        // else, while the Undo toast is up, the archive.
+        if (isUndoArchiveKey(e) && undoLastReviewAct()) {
+            e.preventDefault();
+        } else if (isUndoArchiveKey(e) && getState().archiveUndo.undo) {
             e.preventDefault();
             void undoArchive();
         }

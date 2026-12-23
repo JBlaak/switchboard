@@ -340,3 +340,19 @@ test("a worker's desk goes back to where it was opened: the board, or the office
     assert.deepEqual(backToBoard.mainArea.route, {kind: 'board'});
     assert.deepEqual(backToOffice.mainArea.route, {kind: 'empty'});
 });
+
+test('a review page opens from the board, J/K swap it, and it always goes back to the board', () => {
+    /* Given */
+    const state = run(onScreen('a'), {type: 'boardOpened'});
+
+    /* When */
+    const first = run(state, {type: 'reviewOpened', noteId: 'n1'});
+    const second = run(first, {type: 'reviewOpened', noteId: 'n2'});
+    const closed = run(second, {type: 'reviewClosed'});
+
+    /* Then */
+    assert.deepEqual(first.mainArea.route, {kind: 'review', noteId: 'n1'});
+    assert.deepEqual(second.mainArea.route, {kind: 'review', noteId: 'n2'});
+    assert.equal(highlightedSession(second.mainArea), null);
+    assert.deepEqual(closed.mainArea.route, {kind: 'board'});
+});

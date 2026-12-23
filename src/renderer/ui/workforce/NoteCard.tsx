@@ -8,6 +8,8 @@
  *   Take over and Dismiss (put away unanswered). An archive suggestion has
  *   no Change: there is nothing to redraft.
  * - Needs you: Open (its session) · Take over · Dismiss.
+ * - A review story: Open its page, Land it on the user's own PR, Prepare it
+ *   when it is not, Dismiss (`StoryNoteBody`).
  * - A memory tidy-up: only its memory change, answered by Keep, Edit or Only
  *   this once.
  *
@@ -27,14 +29,17 @@ import {MemoryDiffBlock} from './MemoryDiffBlock';
 import {ReviewDraftPreview} from './ReviewDraftPreview';
 import {isReviewDraft} from '../../../domain/workforce/reviewer';
 import {SecretaryDraft} from './SecretaryDraft';
+import {isStoryNote} from '../../../domain/workforce/review-story';
+import {StoryNoteBody} from './StoryNoteBody';
 import type {JSX} from 'react';
 import type {NewJob} from '../../../domain/workforce/catalogue';
 import type {Note} from '../../../domain/workforce/notes';
 import type {MemoryDiffActions} from './MemoryDiffBlock';
+import type {StoryNoteActions} from './StoryNoteBody';
 
 export type NoteBox = 'change' | 'no';
 
-export interface NoteCardActions extends MemoryDiffActions {
+export interface NoteCardActions extends MemoryDiffActions, StoryNoteActions {
     select(noteId: string): void;
     yes(noteId: string): void;
     openBox(noteId: string, box: NoteBox | null): void;
@@ -49,11 +54,13 @@ export interface NoteCardProps {
     note: Note;
     selected: boolean;
     box: NoteBox | null;
+    /** What Land it asks first on a review story; null while it does not. */
+    question: string | null;
     busy: boolean;
     actions: NoteCardActions;
 }
 
-export function NoteCard({note, selected, box, busy, actions}: NoteCardProps): JSX.Element {
+export function NoteCard({note, selected, box, question, busy, actions}: NoteCardProps): JSX.Element {
     const spec = jobSpec(note.worker);
     const kind = noteActions(note);
     const act = (run: () => void) => () => {
@@ -74,16 +81,18 @@ export function NoteCard({note, selected, box, busy, actions}: NoteCardProps): J
                     <span>{spec.title}</span>
                 </span>
                 {kind === 'needs-you' && <span className="wb-pill is-needs-you">Needs you</span>}
-                {note.redrafting && <span className="wb-pill">Redrafting…</span>}
+                {note.redrafting && <span className="wb-pill">{kind === 'story' ? 'Preparing…' : 'Redrafting…'}</span>}
             </header>
-            {note.sessionId ? (
+            {isStoryNote(note.draft) ? (
+                <StoryNoteBody note={note} story={note.draft} question={question} busy={busy} actions={actions} />
+            ) : note.sessionId ? (
                 <button type="button" className="wb-note-title is-link" onClick={() => actions.open(note.sessionId!)}>
                     {note.title}
                 </button>
             ) : (
                 <h3 className="wb-note-title">{note.title}</h3>
             )}
-            {note.detail && <p className="wb-note-detail">{note.detail}</p>}
+            {kind !== 'story' && note.detail && <p className="wb-note-detail">{note.detail}</p>}
             {kind === 'prepared' && <DraftPreview note={note} />}
             {note.worker === 'correspondent' && <ReplyPreview draft={note.draft} />}
             {note.worker === 'reviewer' && isReviewDraft(note.draft) && <ReviewDraftPreview draft={note.draft} />}
