@@ -10,6 +10,7 @@
  */
 import type Database from 'better-sqlite3';
 import {isJobId} from '../../domain/workforce/catalogue';
+import {asHuddleLines} from '../../domain/workforce/huddle';
 import type {WorkforceStore} from '../../application/ports/workforce-store';
 import type {JobId} from '../../domain/workforce/catalogue';
 import type {MemoryDiff, Note} from '../../domain/workforce/notes';
@@ -45,6 +46,7 @@ function toNote(row: Row): Note | null {
             changes: Array.isArray(note.changes) ? note.changes : [],
             redrafting: note.redrafting === true,
             memoryDiff: toMemoryDiff(note.memoryDiff),
+            ...(note.huddle ? {huddle: asHuddleLines(note.huddle)} : {}),
         };
     } catch {
         return null;

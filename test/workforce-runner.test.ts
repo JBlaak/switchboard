@@ -17,6 +17,7 @@ import type {RunnerProposal} from '../src/domain/workforce/runner';
 import type {BlaakTasksResult, TaskDetail, TaskRow, TaskView} from '../src/domain/tasks/model';
 import type {Note, NoteResult} from '../src/domain/workforce/notes';
 import {silentLog} from './support/fakes';
+import {huddlesWith} from './support/workforce';
 
 const PROJECTS = [{projectPath: '/code/acme-web'}, {projectPath: '/code/acme-api'}];
 
@@ -103,6 +104,7 @@ function harness(
         history?: Note[];
         projects?: {projectPath: string}[];
     } = {},
+    huddles = huddlesWith().huddles,
 ) {
     const looks: WorkerLookRequest[] = [];
     const starts: WorkRequest[] = [];
@@ -153,6 +155,8 @@ function harness(
             },
             history: () => options.history ?? [],
         },
+        huddles,
+        clock: {now: () => 1_766_700_000_000},
         log: silentLog,
     });
     return {job, looks, starts, linked, redrafts};
@@ -439,4 +443,36 @@ test("isStale asks the task list about the note's task", async () => {
     /* Then */
     assert.equal(stale, true);
     assert.equal(other, false);
+});
+
+// ── A colleague's question ──
+
+test('a question is answered from his open tasks, as data and with no tools', async () => {
+    /* Given */
+    const {job, looks} = harness({
+        lists: {due: {kind: 'ok', value: [row('t1'), {...row('t2'), title: 'Old thing', status: 'Done'}]}},
+        look: {ok: true, text: JSON.stringify({answer: 'One chore is open.'}), costUsd: 0.01},
+    });
+
+    /* When */
+    const answer = await job.answer({from: 'secretary', question: 'What is due Friday?', said: [], mayAsk: []});
+
+    /* Then */
+    assert.deepEqual(answer, {answer: 'One chore is open.'});
+    assert.deepEqual(looks[0]!.tools, []);
+    assert.ok(looks[0]!.data!.includes(row('t1').title) && looks[0]!.data!.includes('What is due Friday?'));
+    assert.ok(!looks[0]!.data!.includes('Old thing'));
+});
+
+test('with no task list to read he says so, without a run', async () => {
+    /* Given */
+    const off = {kind: 'off'} as const;
+    const {job, looks} = harness({lists: {today: off, due: off, quick: off}});
+
+    /* When */
+    const answer = await job.answer({from: 'secretary', question: 'q', said: [], mayAsk: []});
+
+    /* Then */
+    assert.deepEqual(answer, {error: 'no task list is set up'});
+    assert.equal(looks.length, 0);
 });

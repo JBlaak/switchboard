@@ -12,9 +12,11 @@ import {NO_BREAK} from './break';
 import {outOfShareLabel} from './budget';
 import {jobSpec} from './catalogue';
 import {officeShown} from './hire';
+import {huddleStatus} from './huddle';
 import {doneToday, notesForYou} from './notes';
 import type {BreakState} from './break';
 import type {JobId, Share} from './catalogue';
+import type {Huddle} from './huddle';
 import type {WeekUse} from './ledger';
 import type {Note} from './notes';
 
@@ -25,7 +27,7 @@ export interface WorkerView {
     readonly manager: boolean;
     /**
      * One line for its desk and the office: "2 notes for you", "Redrafting a
-     * note", "Nothing for you"; "Out of share till Mon" when its share or the
+     * note", "Talking with Patsy", "Nothing for you"; "Out of share till Mon" when its share or the
      * workforce cap stops it (#569).
      */
     readonly status: string;
@@ -61,6 +63,8 @@ export interface WorkforceView {
     readonly workerSessions: readonly string[];
     /** The break (#570): on, why (battery or by hand) and until when; never on before the office shows. */
     readonly break: BreakState;
+    /** The hires' last huddles, oldest first; the ones not ended are going on now. */
+    readonly huddles: readonly Huddle[];
 }
 
 export const EMPTY_WORKFORCE_VIEW: WorkforceView = {
@@ -71,6 +75,7 @@ export const EMPTY_WORKFORCE_VIEW: WorkforceView = {
     notesCount: 0,
     workerSessions: [],
     break: NO_BREAK,
+    huddles: [],
 };
 
 /** A worker's status line from its notes for you. */
@@ -87,6 +92,7 @@ export function workforceView(
     now: number,
     breakState: BreakState = NO_BREAK,
     weekOf?: (job: JobId) => WorkerWeekView,
+    huddles: readonly Huddle[] = [],
 ): WorkforceView {
     const onBoard = notes.filter((note) => hired.includes(note.worker));
     const forYou = notesForYou(onBoard);
@@ -105,9 +111,10 @@ export function workforceView(
                 name: spec.name,
                 title: spec.title,
                 manager: spec.manager,
-                // Notes for you come first; a stopped worker with none says why it is idle.
+                // A huddle going on, then notes for you; a stopped worker with none says why it is idle.
                 status:
-                    week.outOfShare && mine.length === 0 ? outOfShareLabel(week.outOfShareUntil) : workerStatus(mine),
+                    huddleStatus(huddles, job) ??
+                    (week.outOfShare && mine.length === 0 ? outOfShareLabel(week.outOfShareUntil) : workerStatus(mine)),
                 ...week,
             };
         }),
@@ -117,5 +124,6 @@ export function workforceView(
         notesCount: forYou.length,
         workerSessions: [...workerSessions].sort(),
         break: breakState,
+        huddles,
     };
 }

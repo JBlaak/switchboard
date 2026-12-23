@@ -17,6 +17,8 @@
  *   the task moved on meanwhile.
  * - `redraft`: the same look with the user's change; the new proposal comes
  *   back through `redrafted`.
+ * - `answer`: a colleague's question about the task list, which he reads
+ *   himself; the run gets it as data and no tools.
  * - `isStale`: the task is done, dropped, removed, started or changed.
  */
 import {
@@ -31,13 +33,20 @@ import {
     runnerCandidates,
     RUNNER_VIEWS,
     taskIdOf,
+    tasksData,
+    tasksPrompt,
 } from '../../../domain/workforce/runner';
+import {colleagueData, colleagueLines, parseColleague, withHelp, withSaid} from '../../../domain/workforce/huddle';
+import type {ColleagueAnswer, ColleagueAsk, HuddleLine} from '../../../domain/workforce/huddle';
+import {DRAFT_MODEL} from '../../../domain/workforce/runs';
 import type {RunnerProject, RunnerProposal} from '../../../domain/workforce/runner';
 import type {BlaakTasksResult, TaskDetail, TaskRow, TaskView} from '../../../domain/tasks/model';
 import type {Note, NoteInput, NoteResult, SourceRef} from '../../../domain/workforce/notes';
+import type {Clock} from '../../ports/clock';
 import type {Logger} from '../../ports/logger';
 import type {LookResult, SendResult, WorkCandidate, WorkerJob} from '../../ports/worker-job';
 import type {WorkerLookRequest, WorkerLookResult} from '../../ports/worker-look';
+import type {HuddleWork, Huddling} from './huddles';
 import type {WorkRequest, WorkStartResult} from './work-errands';
 
 export interface RunnerJobDeps {
@@ -57,9 +66,17 @@ export interface RunnerJobDeps {
     runs: {look(request: WorkerLookRequest): Promise<WorkerLookResult>};
     errands: {start(request: WorkRequest): Promise<WorkStartResult>};
     workforce: {
-        redrafted(id: string, draft: unknown, detail?: string | null): NoteResult;
+        redrafted(
+            id: string,
+            draft: unknown,
+            detail?: string | null,
+            huddle?: readonly HuddleLine[] | null,
+        ): NoteResult;
         history(worker: 'runner'): readonly Note[];
     };
+    /** His colleagues, for what a task leaves open. */
+    huddles: Huddling;
+    clock: Clock;
     log: Logger;
 }
 
@@ -92,11 +109,11 @@ export class RunnerJob implements WorkerJob {
         if (projects.length === 0) return null;
         const detail = await this.deps.tasks.get(context.taskId);
         const task = detail.kind === 'ok' ? detail.value : null;
-        const looked = await this.deps.runs.look({
-            worker: 'runner',
-            prompt: proposalPrompt(projects, this.deps.tasks.repoOf(context.taskId)),
-            data: proposalData(task ?? {title: context.title}),
-        });
+        const looked = await this.propose(
+            context.title,
+            proposalPrompt(projects, this.deps.tasks.repoOf(context.taskId)),
+            proposalData(task ?? {title: context.title}),
+        );
         if ('error' in looked) {
             this.deps.log.info(`[workforce] runner could not draft task ${context.taskId}: ${looked.error}`);
             return null;
@@ -113,6 +130,7 @@ export class RunnerJob implements WorkerJob {
             draft: proposal,
             source: candidate.source,
             sessionId: null,
+            huddle: looked.said,
         };
     }
 
@@ -148,11 +166,11 @@ export class RunnerJob implements WorkerJob {
         }
         const projects = this.deps.projects();
         const detail = await this.deps.tasks.get(before.taskId);
-        const looked = await this.deps.runs.look({
-            worker: 'runner',
-            prompt: proposalPrompt(projects, this.deps.tasks.repoOf(before.taskId), {proposal: before, instruction}),
-            data: proposalData(detail.kind === 'ok' ? detail.value : {title: before.taskTitle}),
-        });
+        const looked = await this.propose(
+            before.taskTitle,
+            proposalPrompt(projects, this.deps.tasks.repoOf(before.taskId), {proposal: before, instruction}),
+            proposalData(detail.kind === 'ok' ? detail.value : {title: before.taskTitle}),
+        );
         const proposal: RunnerProposal | null =
             'error' in looked
                 ? null
@@ -162,7 +180,30 @@ export class RunnerJob implements WorkerJob {
             this.deps.workforce.redrafted(note.id, before, note.detail);
             return;
         }
-        this.deps.workforce.redrafted(note.id, proposal, proposalNote(proposal).detail);
+        const said = 'error' in looked ? null : looked.said;
+        this.deps.workforce.redrafted(note.id, proposal, proposalNote(proposal).detail, said);
+    }
+
+    /** A colleague's question about the task list. */
+    public async answer(ask: ColleagueAsk): Promise<ColleagueAnswer> {
+        const answers = await Promise.all(RUNNER_VIEWS.map((view) => this.deps.tasks.list({view})));
+        if (!answers.some((answer) => answer.kind === 'ok')) return {error: whyNot(answers[0])};
+        const rows = answers.flatMap((answer) => (answer.kind === 'ok' ? answer.value : []));
+        const result = await this.deps.runs.look({
+            worker: 'runner',
+            prompt: tasksPrompt(this.deps.clock.now(), colleagueLines(ask)),
+            data: `${tasksData(rows)}\n\n${colleagueData(ask)}`,
+            model: DRAFT_MODEL,
+            tools: [],
+        });
+        return 'error' in result ? result : parseColleague(result.text, ask);
+    }
+
+    /** One proposal, asking his colleagues on the way when the task needs them. */
+    private propose(about: string, prompt: string, data: string): Promise<HuddleWork> {
+        return this.deps.huddles.work('runner', about, (help) =>
+            this.deps.runs.look({worker: 'runner', prompt: withHelp(prompt, help), data: withSaid(data, help)}),
+        );
     }
 
     public async isStale(note: Note): Promise<boolean> {

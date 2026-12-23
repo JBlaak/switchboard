@@ -19,7 +19,7 @@ export function OfficeTag({name, line, tone, style}: OfficeTagProps): JSX.Elemen
     return (
         <span className={`office-tag is-${tone}`} style={style}>
             <span className="office-tag-name">{name}</span>
-            <span className="office-tag-line">{line}</span>
+            {line && <span className="office-tag-line">{line}</span>}
         </span>
     );
 }

@@ -87,6 +87,7 @@ import {InboxSettingsService} from '../application/services/inbox-settings-servi
 import {InboxService} from '../application/services/inbox-service';
 import {WorkforceService} from '../application/services/workforce/workforce-service';
 import {WorkerJobRegistry} from '../application/services/workforce/worker-job-registry';
+import {Huddles} from '../application/services/workforce/huddles';
 import {RunnerJob} from '../application/services/workforce/runner-job';
 import {BreakService} from '../application/services/workforce/break-service';
 import {officeShown} from '../domain/workforce/hire';
@@ -1747,6 +1748,15 @@ export function buildContainer(): Container {
                 .map((entry) => entry.settings.weekCap),
         changed: () => workforce.weeksChanged(),
     });
+    // The hires' huddles: a hire asks the ones hired beside it what its work depends on.
+    const huddles = new Huddles({
+        jobs: workerJobs,
+        isHired: (job) => workforce.isHired(job),
+        breakNow: () => workforceBreaks.breakNow(),
+        changed: () => workforce.huddlesChanged(),
+        ids,
+        log,
+    });
     const workforce = new WorkforceService({
         store: new SqliteWorkforceStore(database.db),
         settings,
@@ -1759,6 +1769,7 @@ export function buildContainer(): Container {
         ids,
         log,
         breaks: () => workforceBreaks.state(),
+        huddles: () => huddles.recent(),
     });
     schedules.onChanged(() => {
         scheduleOn = null;
@@ -1828,6 +1839,7 @@ export function buildContainer(): Container {
         runs: workerRuns,
         hours: new CalendarWorkingHours({look: workerRuns, worker: 'secretary', clock, log}),
         workforce,
+        huddles,
         clock,
         log,
     });
@@ -1841,7 +1853,7 @@ export function buildContainer(): Container {
             workforce,
             openNotes: () => workforce.view().forYou.filter((note) => note.worker === 'correspondent'),
             workingHours: () => DEFAULT_WORKING_HOURS,
-            patsy: () => (workforce.isHired('secretary') ? secretaryJob : null),
+            huddles,
             clock,
             log,
         }),
@@ -1867,6 +1879,7 @@ export function buildContainer(): Container {
             memory: workerMemory,
             workforce,
             projectFor: checkoutOf,
+            huddles,
             clock,
             log,
         }),
@@ -1951,6 +1964,8 @@ export function buildContainer(): Container {
             runs: workerRuns,
             errands: workErrands,
             workforce,
+            huddles,
+            clock,
             log,
         }),
     );

@@ -171,6 +171,42 @@ export function proposalPrompt(
     return parts.join('\n\n');
 }
 
+/** The most tasks he looks through for a colleague's question. */
+const TASKS_ASKED = 60;
+
+/** A colleague's question about the task list, answered as `rules` say (`colleagueLines`); list and question are data. */
+export function tasksPrompt(now: number, rules: readonly string[]): string {
+    return [
+        `It is ${new Date(now).toString()}. You are the user's Task runner. The data block holds the user's open tasks and`,
+        'a question a colleague working on something for the user asks you. Answer it from the tasks alone: what is still',
+        'open for what the question is about, when it is due, and how full the days it names are.',
+        'Never name a task, a client or a person the question is not about: say "other work" instead.',
+        ...rules,
+    ].join('\n');
+}
+
+/** The task list as a question reads it: a line each, once each, done and dropped ones left out. */
+export function tasksData(rows: readonly TaskRow[]): string {
+    const open = new Map(rows.filter((row) => row.status !== 'Done' && row.status !== 'Dropped').map((r) => [r.id, r]));
+    const lines = [...open.values()]
+        .slice(0, TASKS_ASKED)
+        .map((row) =>
+            [
+                `- ${row.title}`,
+                row.status,
+                row.deadline ? `due ${row.deadline}` : null,
+                row.today ? 'on today' : null,
+                row.client,
+                row.effort,
+                row.waitingOn ? `waiting on ${row.waitingOn}` : null,
+                row.lastUpdate ? `last: ${row.lastUpdate}` : null,
+            ]
+                .filter(Boolean)
+                .join(' · '),
+        );
+    return `--- The user's open tasks ---\n${lines.join('\n') || '(none)'}`;
+}
+
 /** The task as the proposal look and the work errand read it, in their data block. */
 export function proposalData(task: {
     readonly title: string;

@@ -13,6 +13,9 @@
  * - `send`: Yes posts exactly the note's review as the user, and answers the
  *   review's page.
  * - `redraft`: Change continues the draft's session with the instruction.
+ * - `answer`: a colleague asks where a pull request stands: from the search and
+ *   her notes, with no tools. Her own drafts may ask her colleagues, in the
+ *   draft's session.
  * - `isStale`: from the last search (see `reviewStale`).
  *
  * Never approves: drafts are Comment or Request changes, and only Yes posts.
@@ -28,7 +31,13 @@ import {
     reviewStale,
     reviewTask,
     reviewTitle,
+    reviewsData,
+    reviewsPrompt,
+    saidInstruction,
 } from '../../../domain/workforce/reviewer';
+import {colleagueData, colleagueLines, parseColleague, withHelp} from '../../../domain/workforce/huddle';
+import type {ColleagueAnswer, ColleagueAsk, HuddleLine} from '../../../domain/workforce/huddle';
+import {DRAFT_MODEL} from '../../../domain/workforce/runs';
 import type {ReviewDraft, ReviewRequest, ReviewRequests} from '../../../domain/workforce/reviewer';
 import type {Note, NoteInput, NoteResult} from '../../../domain/workforce/notes';
 import type {JobId} from '../../../domain/workforce/catalogue';
@@ -36,23 +45,34 @@ import type {Clock} from '../../ports/clock';
 import type {GitHubReviews} from '../../ports/github-reviews';
 import type {Logger} from '../../ports/logger';
 import type {LookResult, SendResult, WorkCandidate, WorkerJob} from '../../ports/worker-job';
+import type {WorkerLook} from '../../ports/worker-look';
+import type {HuddleWork, Huddling} from './huddles';
 import type {WorkerDraftRequest, WorkerDraftResult} from './worker-runs';
 
 const WORKER = 'reviewer';
 
 export interface ReviewerJobDeps {
     github: GitHubReviews;
-    runs: {draft(request: WorkerDraftRequest): Promise<WorkerDraftResult>};
+    runs: WorkerLook & {draft(request: WorkerDraftRequest): Promise<WorkerDraftResult>};
+    /** Her colleagues, for what a pull request does not say. */
+    huddles: Huddling;
     memory: {promptBlock(worker: JobId, repo: string | null): string};
     workforce: {
         history(worker: JobId): Note[];
-        redrafted(id: string, draft: unknown, detail?: string | null): NoteResult;
+        redrafted(
+            id: string,
+            draft: unknown,
+            detail?: string | null,
+            huddle?: readonly HuddleLine[] | null,
+        ): NoteResult;
     };
     /** The local project whose origin is this `owner/name`; null when there is none to check it out in. */
     projectFor(repository: string): Promise<string | null>;
     clock: Clock;
     log: Logger;
 }
+
+type ReviewRun = {readonly sessionId: string | null; readonly worktree: string | null} & HuddleWork;
 
 /** What a candidate carries to its draft. */
 interface ReviewContext {
@@ -96,7 +116,7 @@ export class ReviewerJob implements WorkerJob {
     public async draft(candidate: WorkCandidate): Promise<NoteInput | null> {
         const {request, projectPath} = candidate.context as ReviewContext;
         const {task, data} = reviewTask(request);
-        const result = await this.deps.runs.draft({
+        const result = await this.review(reviewTitle(request), {
             worker: WORKER,
             start: {kind: 'new', projectPath, task, data},
             instruction: REVIEW_INSTRUCTION,
@@ -133,6 +153,7 @@ export class ReviewerJob implements WorkerJob {
             draft,
             source: reviewSource(request),
             sessionId: result.sessionId,
+            huddle: result.said,
         };
     }
 
@@ -160,7 +181,7 @@ export class ReviewerJob implements WorkerJob {
             this.keep(note, `there is no local project for ${draft.repository}`);
             return;
         }
-        const result = await this.deps.runs.draft({
+        const result = await this.review(note.title, {
             worker: WORKER,
             start: {kind: 'continue', sessionId: note.sessionId, cwd},
             instruction: redraftInstruction(instruction),
@@ -176,7 +197,44 @@ export class ReviewerJob implements WorkerJob {
             return;
         }
         const next: ReviewDraft = {...draft, ...review};
-        this.deps.workforce.redrafted(note.id, next, reviewDetail(draft, review));
+        this.deps.workforce.redrafted(note.id, next, reviewDetail(draft, review), result.said);
+    }
+
+    /** A colleague's question about pull requests, from her last search and her notes. */
+    public async answer(ask: ColleagueAsk): Promise<ColleagueAnswer> {
+        const drafted = this.deps.workforce.history(WORKER).filter((note) => note.state === 'for-you');
+        const result = await this.deps.runs.look({
+            worker: WORKER,
+            prompt: reviewsPrompt(colleagueLines(ask)),
+            data: `${reviewsData(this.search?.requests ?? [], drafted)}\n\n${colleagueData(ask)}`,
+            model: DRAFT_MODEL,
+            tools: [],
+        });
+        return 'error' in result ? result : parseColleague(result.text, ask);
+    }
+
+    /**
+     * One review, asking her colleagues on the way when it needs them: what
+     * they say goes to the same session, in the same worktree.
+     */
+    private async review(about: string, first: WorkerDraftRequest): Promise<ReviewRun> {
+        let last: WorkerDraftResult | null = null;
+        const done = await this.deps.huddles.work(WORKER, about, async (help) => {
+            if (last && (!last.sessionId || !last.worktree)) return {error: 'the draft session is gone'};
+            last = await this.deps.runs.draft(
+                last
+                    ? {
+                          ...first,
+                          start: {kind: 'continue', sessionId: last.sessionId!, cwd: last.worktree!},
+                          instruction: saidInstruction(help),
+                      }
+                    : {...first, instruction: withHelp(first.instruction, help)},
+            );
+            return last;
+        });
+        const ran = last as WorkerDraftResult | null;
+        const kept = {sessionId: ran?.sessionId ?? null, worktree: ran?.worktree ?? null};
+        return 'error' in done ? {error: done.error, ...kept} : {...done, ...kept};
     }
 
     public isStale(note: Note): Promise<boolean> {

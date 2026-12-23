@@ -45,6 +45,7 @@ import {
     withMemoryDiff,
 } from '../../../domain/workforce/notes';
 import {workforceView} from '../../../domain/workforce/view';
+import type {Huddle, HuddleLine} from '../../../domain/workforce/huddle';
 import type {BreakState} from '../../../domain/workforce/break';
 import type {JobId, NewJob} from '../../../domain/workforce/catalogue';
 import type {ManagerSwitches} from '../../../domain/workforce/hire';
@@ -83,6 +84,8 @@ export interface WorkforceServiceDeps {
     breaks?: () => BreakState;
     /** Each worker's week from the budget (#569); absent, every worker shows its default share and no use. */
     weekOf?: (job: JobId) => WorkerWeekView;
+    /** The hires' last huddles; absent, nobody talks. */
+    huddles?: () => readonly Huddle[];
 }
 
 export class WorkforceService {
@@ -123,6 +126,7 @@ export class WorkforceService {
             now,
             this.deps.breaks?.(),
             this.weekOf,
+            this.deps.huddles?.(),
         );
     }
 
@@ -182,6 +186,11 @@ export class WorkforceService {
 
     /** A worker's week may have moved (a step's cost, a share): push if what the desks show changed. */
     public weeksChanged(): void {
+        this.push();
+    }
+
+    /** Something was said in a huddle, or one ended: push it. */
+    public huddlesChanged(): void {
         this.push();
     }
 
@@ -250,8 +259,13 @@ export class WorkforceService {
     }
 
     /** The job's new draft after a Change. */
-    public redrafted(id: string, draft: unknown, detail: string | null = null): NoteResult {
-        return this.apply(id, (note) => redrafted(note, draft, detail));
+    public redrafted(
+        id: string,
+        draft: unknown,
+        detail: string | null = null,
+        huddle: readonly HuddleLine[] | null = null,
+    ): NoteResult {
+        return this.apply(id, (note) => redrafted(note, draft, detail, huddle));
     }
 
     /** No, because…: dropped, and the reason goes to the worker's memory. */

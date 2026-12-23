@@ -29,6 +29,8 @@ export interface WalkSegment {
     startMs: number;
     endMs: number;
     facing: Facing;
+    /** The two nodes of the aisle it runs along. */
+    edge: readonly [string, string];
 }
 
 export interface Walk {
@@ -105,7 +107,7 @@ export function planWalk(graph: WalkGraph, from: string, to: string, startMs = 0
         const b = graph.nodes[nodes[i]!]!;
         const ms = (distance(a, b) / WALK_SPEED) * 1000;
         if (b.x !== a.x) face = b.x > a.x ? 1 : -1;
-        segments.push({from: a, to: b, startMs: t, endMs: t + ms, facing: face});
+        segments.push({from: a, to: b, startMs: t, endMs: t + ms, facing: face, edge: [nodes[i - 1]!, nodes[i]!]});
         t += ms;
     }
     return {nodes, segments, durationMs: t - startMs, arrivalFacing: face};
@@ -127,6 +129,51 @@ export function positionAt(walk: Walk, ms: number): Point {
         }
     }
     return walk.segments[walk.segments.length - 1]!.to;
+}
+
+// ── From wherever it is ──
+
+/** Where a Patch is: on a node, or on its way along the aisle between two. */
+export type Place =
+    | {readonly node: string; readonly point: Point}
+    | {readonly between: readonly [string, string]; readonly point: Point};
+
+export function placeOf(graph: WalkGraph, node: string): Place {
+    return {node, point: graph.nodes[node]!};
+}
+
+/** The place reached `ms` into a walk, and the way the Patch faces there. */
+export function placeOn(walk: Walk, ms: number): {place: Place; facing: Facing} {
+    const last = walk.segments[walk.segments.length - 1]!;
+    const t = walk.segments[0]!.startMs + ms;
+    const segment = walk.segments.find((one) => t < one.endMs);
+    if (!segment) return {place: {node: walk.nodes[walk.nodes.length - 1]!, point: last.to}, facing: last.facing};
+    return {place: {between: segment.edge, point: positionAt(walk, ms)}, facing: segment.facing};
+}
+
+const HERE = 'here';
+
+/**
+ * The walk from wherever a Patch is, also halfway along an aisle: it starts
+ * at that very point, so a change of plan never moves it any other way than
+ * walking. Null when there is no way, or it is there already.
+ */
+export function planWalkFrom(graph: WalkGraph, place: Place, to: string, facing: Facing = 1): Walk | null {
+    if ('node' in place) return place.node === to ? null : planWalk(graph, place.node, to, 0, facing);
+    const [a, b] = place.between;
+    const walk = planWalk(
+        {
+            nodes: {...graph.nodes, [HERE]: place.point},
+            edges: [...graph.edges, [HERE, a], [HERE, b]],
+        },
+        HERE,
+        to,
+        0,
+        facing,
+    );
+    if (!walk) return null;
+    const [first, ...rest] = walk.segments;
+    return {...walk, segments: [{...first!, edge: place.between}, ...rest]};
 }
 
 // ── Keyframes for the Web Animations API ──
@@ -170,7 +217,11 @@ export function facingFrames(walk: Walk): Frame[] {
     for (const segment of walk.segments) {
         if (segment.facing === face) continue;
         face = segment.facing;
-        frames.push({offset: offsetOf(segment.startMs, start, walk.durationMs), transform: `scaleX(${face})`, easing: 'step-end'});
+        frames.push({
+            offset: offsetOf(segment.startMs, start, walk.durationMs),
+            transform: `scaleX(${face})`,
+            easing: 'step-end',
+        });
     }
     if (!frames.length) frames.push({offset: 0, transform: 'scaleX(1)', easing: 'step-end'});
     frames[0]!.offset = 0;

@@ -9,6 +9,7 @@
  */
 import {DESK_SEATS, JOB_NAMES, OFFICE_JOBS, SOFA_SEATS} from './scene';
 import type {OfficeJob, Point} from './scene';
+import type {HuddlePart} from './huddle-play';
 import type {WorkforceView as CoreView} from '../workforce/view';
 
 /** What a worker is doing, as the office poses it. */
@@ -47,11 +48,20 @@ export interface OfficeModel {
     sofa: OfficeSofaSession[];
     /** How many notes on the board wait for the user. */
     boardNotes: number;
+    /** The hires' last talks, oldest first; the office plays them at its own pace. */
+    huddles: readonly HuddlePart[];
 }
 
 export const NO_BREAK: OfficeBreak = {on: false, reason: null, until: null};
 
-export const HIDDEN_OFFICE: OfficeModel = {shown: false, workers: [], break: NO_BREAK, sofa: [], boardNotes: 0};
+export const HIDDEN_OFFICE: OfficeModel = {
+    shown: false,
+    workers: [],
+    break: NO_BREAK,
+    sofa: [],
+    boardNotes: 0,
+    huddles: [],
+};
 
 /** The least the office needs to know about the workforce. */
 export interface WorkforceView {
@@ -67,6 +77,7 @@ export interface WorkforceView {
     /** Notes on the board waiting for the user, by the worker that put them up. */
     notes: readonly {workerId: string}[];
     break: OfficeBreak | null;
+    huddles?: readonly HuddlePart[];
 }
 
 /** The office's model: hired workers only, posed `note` while they have a note up. */
@@ -86,6 +97,7 @@ export function officeViewOfCore(core: CoreView): WorkforceView {
         break: core.break.on
             ? {on: true, reason: core.break.reason === 'by-hand' ? 'hand' : 'battery', until: core.break.until}
             : NO_BREAK,
+        huddles: core.huddles,
     };
 }
 
@@ -108,6 +120,7 @@ export function officeModelOf(view: WorkforceView, idleSessions: readonly Office
         break: view.break ?? NO_BREAK,
         sofa: idleSessions.slice(0, SOFA_SEATS.length),
         boardNotes: view.notes.length,
+        huddles: view.huddles ?? [],
     };
 }
 
@@ -160,14 +173,14 @@ export function assignDesks(workers: readonly OfficeWorker[]): DeskPlan {
 
 // ── Earned walks ──
 
-export type WalkKind = 'board' | 'water' | 'arrive';
+export type WalkKind = 'board' | 'water';
 
 export interface WalkRequest {
     workerId: string;
     kind: WalkKind;
 }
 
-/** At most this many Patches walk at once. */
+/** At most this many Patches walk at once, not counting a huddle or a new hire coming in. */
 export const MAX_WALKERS = 2;
 
 /** How long a worker sits idle before it goes for water. */
@@ -175,18 +188,22 @@ export const WATER_AFTER_MS = 12 * 60_000;
 
 /**
  * The walks a change of the model earns: a worker that just put a note up
- * walks it to the board, and a worker that was not there before walks in
- * from the door. The first model (`previous` null) earns none: the office is
- * as it is.
+ * walks it to the board. The first model (`previous` null) earns none: the
+ * office is as it is. Who has a talk of its own still to be played (`talking`)
+ * does not: its note is just there, however far behind the talk runs.
  */
-export function earnedWalks(previous: OfficeModel | null, next: OfficeModel): WalkRequest[] {
+export function earnedWalks(
+    previous: OfficeModel | null,
+    next: OfficeModel,
+    talking: ReadonlySet<string> = new Set(),
+): WalkRequest[] {
     if (!previous || !previous.shown || !next.shown || next.break.on) return [];
     const before = new Map(previous.workers.map((worker) => [worker.id, worker]));
     const walks: WalkRequest[] = [];
     for (const worker of next.workers) {
         const was = before.get(worker.id);
-        if (!was) walks.push({workerId: worker.id, kind: 'arrive'});
-        else if (worker.state === 'note' && was.state !== 'note') walks.push({workerId: worker.id, kind: 'board'});
+        if (was && worker.state === 'note' && was.state !== 'note' && !talking.has(worker.id))
+            walks.push({workerId: worker.id, kind: 'board'});
     }
     return walks;
 }
@@ -211,6 +228,13 @@ export function thirstiest(
         if (now - since > longest) [best, longest] = [worker.id, now - since];
     }
     return best;
+}
+
+/** The workers in `next` that were not in `previous`: they come in from the door. */
+export function newcomers(previous: OfficeModel | null, next: OfficeModel): string[] {
+    if (!previous?.shown || next.break.on) return [];
+    const before = new Set(previous.workers.map((worker) => worker.id));
+    return next.workers.filter((worker) => !before.has(worker.id)).map((worker) => worker.id);
 }
 
 /**

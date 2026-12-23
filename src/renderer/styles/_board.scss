@@ -184,6 +184,39 @@
     overflow-y: auto;
 }
 
+/* What the hires said to each other to make the note. */
+.wb-note-talk {
+    font-size: 13px;
+    color: var(--sb-text-muted);
+
+    summary {
+        cursor: pointer;
+        width: fit-content;
+    }
+
+    ol {
+        margin: 8px 0 0;
+        padding: 0;
+        list-style: none;
+        display: flex;
+        flex-direction: column;
+        gap: 8px;
+    }
+
+    li {
+        display: flex;
+        flex-direction: column;
+        line-height: 1.4;
+        color: var(--sb-text);
+        overflow-wrap: anywhere;
+    }
+
+    b {
+        font-weight: 600;
+        color: var(--sb-text-strong);
+    }
+}
+
 .wb-actions {
     display: flex;
     flex-wrap: wrap;

@@ -108,6 +108,10 @@ _Avoid_: Notice board, inbox, feed
 One item on the board: either prepared work waiting for the user's yes (a drafted review, reply or fix) or something stuck that needs the user. Answered with Yes, Change, No because… or Take over; a Needs you note with Open, Take over or Dismiss. A note whose source moved on drops itself.
 _Avoid_: Card, task, notification, proposal
 
+**Huddle**:
+Hires talking to each other about one piece of work: the one doing it asks colleagues what it depends on (Pattie asks Patsy when the user is free, Patsy asks Paz what is still due). The office plays it with the hires walking to each other, behind the real talk; the note it leads to keeps what was said.
+_Avoid_: Meeting (that is the calendar's), chat, thread
+
 **Done today**:
 Where an answered or no-longer-needed note goes, with a link to what was sent. It clears overnight; the worker's desk keeps the history.
 

@@ -6,14 +6,18 @@
  * The scene is laid out in the painting's 1440×900 space and scaled to fit.
  * Every Patch and every slice of the painting (desks, plants) is drawn at its
  * floor line as its z-index, so a Patch walking the aisles passes behind the
- * desks and plants nearer than it. Patches walk only when they earn it
- * (`earnedWalks`: a note to the board, a new hire in from the door) or after
- * sitting idle a while (water), at most two at once.
+ * desks and plants nearer than it. Patches walk only when they earn it: a
+ * note to the board (`earnedWalks`), a new hire in from the door, a talk
+ * between hires (`useHuddlePlay`), or after sitting idle a while (water).
+ * Each hire is one `Actor` all along, which only ever moves by walking.
+ *
+ * What the office plays runs behind what really happens and never holds it
+ * up: a note a talk led to is on the board while they are still talking.
  *
  * `still` holds everything (the window unseen): running walks pause, no new
- * walk starts and the loops stop. A break is still too, and draws the break
- * view instead: lights down, everyone asleep at their desk but the Merge
- * manager, an "On a break" sign on the board. Reduced motion keeps the walks
+ * walk starts and the loops stop. A break is still too, once whoever was out
+ * has walked back, and draws the break view instead: lights down, everyone
+ * asleep at their desk but the Merge manager, an "On a break" sign on the board. Reduced motion keeps the walks
  * as fades and drops the loops.
  */
 import {useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState} from 'react';
@@ -24,15 +28,17 @@ import r3Art from './art/r3.png';
 import plantFrontArt from './art/plant_front.png';
 import plantSofaArt from './art/plant_sofa.png';
 import plantCabArt from './art/plant_cab.png';
-import {SCENE_HEIGHT, SCENE_WIDTH, SLICES, SOFA_SEATS} from '../../../domain/office/scene';
-import {admitWalks, assignDesks, earnedWalks, thirstiest} from '../../../domain/office/model';
+import {HUDDLE_SPOTS, SCENE_HEIGHT, SCENE_WIDTH, SLICES, SOFA_SEATS, huddleNode} from '../../../domain/office/scene';
+import {admitWalks, assignDesks, earnedWalks, newcomers, thirstiest} from '../../../domain/office/model';
 import {FEET, PatchFigure, figureHeight} from './PatchFigure';
-import {FIGURE_SIZE, Walker} from './Walker';
+import {Actor, FIGURE_SIZE} from './Actor';
+import {useHuddlePlay} from './use-huddle-play';
 import {OfficeTag} from './OfficeTag';
 import {Ambient} from './Ambient';
 import {BreakLights, BreakSign, breakTagLine} from './BreakLights';
-import type {CSSProperties, JSX, RefObject} from 'react';
+import type {JSX, RefObject} from 'react';
 import type {OfficeModel, OfficeWorker, WalkKind, WalkRequest} from '../../../domain/office/model';
+import type {Doing, Errand} from './Actor';
 import type {TagTone} from './OfficeTag';
 
 const SLICE_ART: Record<string, string> = {
@@ -61,8 +67,9 @@ export interface OfficeProps {
     onOpenSession(sessionId: string): void;
 }
 
-function tagStyle(y: number): CSSProperties {
-    return {top: y - (figureHeight(FIGURE_SIZE) * 0.58 + 40)};
+/** Who is away from its desk. */
+function away(doing: ReadonlyMap<string, Doing>): string[] {
+    return [...doing].filter(([, what]) => what !== 'desk').map(([id]) => id);
 }
 
 function toneOf(worker: OfficeWorker): TagTone {
@@ -106,9 +113,22 @@ export function Office({
     const [walking, setWalking] = useState<ReadonlyMap<string, WalkKind>>(new Map());
     const [queue, setQueue] = useState<readonly WalkRequest[]>([]);
     const [unstuck, setUnstuck] = useState<ReadonlySet<string>>(new Set());
-    const [drinking, setDrinking] = useState(0);
+    const [doing, setDoing] = useState<ReadonlyMap<string, Doing>>(new Map());
     const previous = useRef<OfficeModel | null>(null);
     const idleSince = useRef(new Map<string, number>());
+    /** Who was not there at the last look: they come in from the door. */
+    const entering = new Set(still ? [] : newcomers(previous.current, model));
+
+    /** Who was called to the huddle at the last render, so standing at the board is not taken for it. */
+    const huddling = useRef<ReadonlySet<string>>(new Set());
+    const inOffice = new Set(seated.map((s) => s.worker.id));
+    const huddle = useHuddlePlay(model.huddles, {
+        still,
+        onBreak,
+        isThere: (id) => !inOffice.has(id) || (huddling.current.has(id) && doing.get(id) === 'there'),
+    });
+    const members = huddle.members.filter((id) => inOffice.has(id));
+    const {leads} = huddle;
 
     const request = useCallback((requests: WalkRequest[]) => {
         if (requests.length) setQueue((waiting) => [...waiting, ...requests]);
@@ -116,7 +136,8 @@ export function Office({
 
     // The walks a change earns; none while held, so a return does not replay what happened unseen.
     useEffect(() => {
-        const earned = earnedWalks(previous.current, model);
+        const talking = new Set(model.workers.map((worker) => worker.id).filter(leads));
+        const earned = earnedWalks(previous.current, model, talking);
         previous.current = model;
         if (!hold) request(earned);
         const now = Date.now();
@@ -124,7 +145,22 @@ export function Office({
             if (worker.state !== 'idle') idleSince.current.delete(worker.id);
             else if (!idleSince.current.has(worker.id)) idleSince.current.set(worker.id, now);
         }
+        // `leads` is read as it stands when the model changes.
     }, [model, hold, request]);
+
+    // A talk comes before an errand: whoever is called sets off from where it is, its note just goes up.
+    const called = members.join(' ');
+    useEffect(() => {
+        const ids = new Set(called.split(' ').filter(Boolean));
+        huddling.current = ids;
+        const without = <T,>(from: ReadonlyMap<string, T>): ReadonlyMap<string, T> =>
+            [...from.keys()].some((id) => ids.has(id)) ? new Map([...from].filter(([id]) => !ids.has(id))) : from;
+        setWalking(without);
+        setQueue((now) => (now.some((r) => ids.has(r.workerId)) ? now.filter((r) => !ids.has(r.workerId)) : now));
+        setUnstuck((now) =>
+            [...now].some((id) => ids.has(id)) ? new Set([...now].filter((id) => !ids.has(id))) : now,
+        );
+    }, [called]);
 
     // A break sends everyone back to their desk and forgets the queue.
     useEffect(() => {
@@ -132,7 +168,6 @@ export function Office({
         setQueue([]);
         setWalking(new Map());
         setUnstuck(new Set());
-        setDrinking(0);
     }, [onBreak]);
 
     // Start what may start: at most two walking, one walk each.
@@ -141,43 +176,65 @@ export function Office({
         const known = new Set(seated.map((s) => s.worker.id));
         const {start, waiting} = admitWalks(
             queue.filter((r) => known.has(r.workerId)),
-            new Set(walking.keys()),
+            new Set([...walking.keys(), ...away(doing)]),
         );
         if (!start.length) return;
         setQueue(waiting);
         setWalking((now) => new Map([...now, ...start.map((r): [string, WalkKind] => [r.workerId, r.kind])]));
         const boards = start.filter((r) => r.kind === 'board').map((r) => r.workerId);
         if (boards.length) setUnstuck((now) => new Set([...now, ...boards]));
-    }, [queue, walking, hold, seated]);
+    }, [queue, walking, doing, hold, seated]);
 
     // Idle a while: off for some water.
     useEffect(() => {
         if (hold) return;
         const timer = setInterval(() => {
-            const sitting = model.workers.filter((worker) => !walking.has(worker.id));
+            const sitting = model.workers.filter(
+                (worker) => !walking.has(worker.id) && (doing.get(worker.id) ?? 'desk') === 'desk',
+            );
             const thirsty = thirstiest(sitting, idleSince.current, Date.now(), waterAfterMs);
             if (!thirsty) return;
             idleSince.current.set(thirsty, Date.now());
             request([{workerId: thirsty, kind: 'water'}]);
         }, THIRST_CHECK_MS);
         return () => clearInterval(timer);
-    }, [hold, model.workers, walking, waterAfterMs, request]);
+    }, [hold, model.workers, walking, doing, waterAfterMs, request]);
 
+    /** Its note is up, or it did not take one there after all. */
+    const stuck = (workerId: string): void =>
+        setUnstuck((now) => (now.has(workerId) ? new Set([...now].filter((id) => id !== workerId)) : now));
+
+    /** Done where it went: back to its desk. */
     const finish = (workerId: string): void => {
-        setWalking((now) => {
-            const next = new Map(now);
-            next.delete(workerId);
-            return next;
-        });
-        setUnstuck((now) => {
-            if (!now.has(workerId)) return now;
-            const next = new Set(now);
-            next.delete(workerId);
-            return next;
-        });
-        if (idleSince.current.has(workerId)) idleSince.current.set(workerId, Date.now());
+        stuck(workerId);
+        setWalking((now) => new Map([...now].filter(([id]) => id !== workerId)));
     };
 
+    const nowDoing = (workerId: string, what: Doing): void => {
+        setDoing((now) => (now.get(workerId) === what ? now : new Map([...now, [workerId, what]])));
+        if (what === 'desk' && idleSince.current.has(workerId)) idleSince.current.set(workerId, Date.now());
+    };
+
+    const errandOf = (workerId: string): Errand | null => {
+        const spot = members.indexOf(workerId);
+        if (spot >= 0) return {kind: 'huddle', node: huddleNode(spot), facing: HUDDLE_SPOTS[spot]!.facing};
+        const kind = walking.get(workerId);
+        return kind ? {kind, node: kind === 'board' ? 'board' : 'cooler'} : null;
+    };
+
+    const tagOf = (worker: OfficeWorker): {line: string; tone: TagTone} => {
+        const kind = errandOf(worker.id)?.kind;
+        if (kind === 'huddle') return {line: '', tone: 'idle'};
+        if (kind)
+            return {
+                line: kind === 'board' ? 'Note for you' : 'Getting water',
+                tone: kind === 'board' ? 'note' : 'idle',
+            };
+        return {line: worker.status, tone: toneOf(worker)};
+    };
+
+    const isOut = (workerId: string): boolean => (doing.get(workerId) ?? 'desk') !== 'desk';
+    const drinking = [...walking].some(([id, kind]) => kind === 'water' && doing.get(id) === 'there');
     const notesUp = Math.max(0, model.boardNotes - unstuck.size);
     const merge = seated.find((s) => s.job === 'merge');
     const height = figureHeight(FIGURE_SIZE);
@@ -187,12 +244,10 @@ export function Office({
             ref={box}
             className={`office${hold ? ' is-still' : ''}${onBreak ? ' is-break' : ''}`}
             data-testid="office"
-            data-break={onBreak ? 'on' : 'off'}
-        >
+            data-break={onBreak ? 'on' : 'off'}>
             <div
                 className="office-stage"
-                style={{width: SCENE_WIDTH, height: SCENE_HEIGHT, transform: `translate(-50%, -50%) scale(${scale})`}}
-            >
+                style={{width: SCENE_WIDTH, height: SCENE_HEIGHT, transform: `translate(-50%, -50%) scale(${scale})`}}>
                 <img
                     className="office-painting"
                     src={officeArt}
@@ -205,8 +260,7 @@ export function Office({
                     type="button"
                     className="office-board"
                     aria-label={onBreak ? 'The board: on a break' : `The board: ${notesUp} notes for you`}
-                    onClick={onOpenBoard}
-                >
+                    onClick={onOpenBoard}>
                     {onBreak ? (
                         <BreakSign pause={model.break} />
                     ) : (
@@ -220,14 +274,13 @@ export function Office({
                     )}
                 </button>
 
-                {!onBreak && <Ambient glug={drinking > 0} laptopBusy={merge?.worker.state === 'busy'} />}
+                {!onBreak && <Ambient glug={drinking} laptopBusy={merge?.worker.state === 'busy'} />}
 
                 {SLICES.map((slice) => (
                     <span
                         key={slice.name}
                         className="office-slice"
-                        style={{left: slice.x, top: slice.y, zIndex: slice.z}}
-                    >
+                        style={{left: slice.x, top: slice.y, zIndex: slice.z}}>
                         <img
                             className={slice.sways && !onBreak ? 'office-sway' : undefined}
                             src={SLICE_ART[slice.name]}
@@ -239,59 +292,41 @@ export function Office({
                     </span>
                 ))}
 
-                {seated.map(({worker, job, seat}, i) => {
-                    if (walking.has(worker.id)) return null;
-                    const asleep = onBreak && job !== 'merge';
-                    const tilt = asleep ? (i % 2 ? -7 : 6) : 0;
+                {seated.map(({worker, job}, i) => {
+                    const asleep = onBreak && job !== 'merge' && !isOut(worker.id);
+                    const busy = worker.state === 'busy' && !isOut(worker.id);
                     return (
-                        <button
+                        <Actor
                             key={worker.id}
-                            type="button"
-                            className="office-seat"
-                            data-testid={`office-seat-${worker.id}`}
-                            aria-label={`${worker.name}: ${worker.status}`}
-                            style={{left: seat.x - FIGURE_SIZE / 2, top: seat.y - height * FEET, zIndex: seat.y}}
-                            onClick={() => onOpenDesk(worker.id)}
-                        >
-                            <span
-                                className={
-                                    onBreak ? 'office-pose' : `office-pose ${worker.state === 'busy' ? 'office-busy' : 'office-breathe'}`
-                                }
-                                style={
-                                    onBreak
-                                        ? {transform: asleep ? `rotate(${tilt}deg) scale(1.02, 0.96)` : undefined}
-                                        : {animationDelay: `-${(i * 0.7).toFixed(1)}s`}
-                                }
-                            >
-                                <PatchFigure kind={job} size={FIGURE_SIZE} sleep={asleep} />
-                            </span>
-                        </button>
+                            worker={worker}
+                            job={job}
+                            entering={entering.has(worker.id)}
+                            errand={onBreak ? null : errandOf(worker.id)}
+                            paused={still}
+                            reducedMotion={reducedMotion}
+                            asleep={asleep}
+                            pose={
+                                onBreak
+                                    ? {
+                                          className: 'office-pose',
+                                          style: asleep
+                                              ? {transform: `rotate(${i % 2 ? -7 : 6}deg) scale(1.02, 0.96)`}
+                                              : undefined,
+                                      }
+                                    : {
+                                          className: `office-pose ${busy ? 'office-busy' : 'office-breathe'}`,
+                                          style: {animationDelay: `-${(i * 0.7).toFixed(1)}s`},
+                                      }
+                            }
+                            tag={onBreak && job !== 'merge' ? null : tagOf(worker)}
+                            speech={!onBreak && huddle.speech?.workerId === worker.id ? huddle.speech.text : null}
+                            onDoing={(what) => nowDoing(worker.id, what)}
+                            onStuck={() => stuck(worker.id)}
+                            onDone={() => finish(worker.id)}
+                            onOpen={() => onOpenDesk(worker.id)}
+                        />
                     );
                 })}
-
-                {!onBreak &&
-                    seated
-                        .filter(({worker}) => walking.has(worker.id))
-                        .map(({worker, job, seat}) => (
-                            <Walker
-                                key={worker.id}
-                                worker={worker}
-                                job={job}
-                                seat={seat}
-                                kind={walking.get(worker.id)!}
-                                paused={still}
-                                reducedMotion={reducedMotion}
-                                onStuck={() =>
-                                    setUnstuck((now) => {
-                                        const next = new Set(now);
-                                        next.delete(worker.id);
-                                        return next;
-                                    })
-                                }
-                                onDrinking={(on) => setDrinking((n) => Math.max(0, n + (on ? 1 : -1)))}
-                                onDone={() => finish(worker.id)}
-                            />
-                        ))}
 
                 {model.sofa.map((session, i) => {
                     const seat = SOFA_SEATS[i]!;
@@ -306,12 +341,10 @@ export function Office({
                                 top: seat.y - figureHeight(SOFA_SIZE) * FEET,
                                 zIndex: 340,
                             }}
-                            onClick={() => onOpenSession(session.id)}
-                        >
+                            onClick={() => onOpenSession(session.id)}>
                             <span
                                 className={onBreak ? 'office-pose' : 'office-pose office-doze'}
-                                style={onBreak ? undefined : {animationDelay: `-${i * 1.7}s`}}
-                            >
+                                style={onBreak ? undefined : {animationDelay: `-${i * 1.7}s`}}>
                                 <PatchFigure kind="patch" size={SOFA_SIZE} sleep />
                             </span>
                         </button>
@@ -326,50 +359,34 @@ export function Office({
                         <span
                             key={session.id}
                             className="office-z is-drifting"
-                            style={{left: SOFA_SEATS[i]!.x + 16, top: SOFA_SEATS[i]!.y - 54, animationDelay: `${i * 1.5}s`}}
-                        >
+                            style={{
+                                left: SOFA_SEATS[i]!.x + 16,
+                                top: SOFA_SEATS[i]!.y - 54,
+                                animationDelay: `${i * 1.5}s`,
+                            }}>
                             z
                         </span>
                     ))}
                 {onBreak &&
                     seated
-                        .filter(({job}) => job !== 'merge')
+                        .filter(({job, worker}) => job !== 'merge' && !isOut(worker.id))
                         .map(({worker, seat}) => (
-                            <span key={worker.id} className="office-z-pair" style={{left: seat.x + 18, top: seat.y - height * 0.62}}>
+                            <span
+                                key={worker.id}
+                                className="office-z-pair"
+                                style={{left: seat.x + 18, top: seat.y - height * 0.62}}>
                                 <span className="office-z">z</span>
                                 <span className="office-z is-small">z</span>
                             </span>
                         ))}
 
-                {/* Tags, above everything */}
-                {!onBreak &&
-                    seated
-                        .filter(({worker}) => !walking.has(worker.id))
-                        .map(({worker, seat}) => (
-                            <span
-                                key={worker.id}
-                                className="office-tag-anchor"
-                                style={{left: seat.x, ...tagStyle(seat.y)}}
-                                onClick={() => onOpenDesk(worker.id)}
-                            >
-                                <OfficeTag name={worker.name} line={worker.status} tone={toneOf(worker)} />
-                            </span>
-                        ))}
+                {/* The other tags; each hire has its own (Actor) */}
                 {!onBreak && model.sofa.length > 0 && (
                     <span className="office-tag-anchor" style={{left: 800, top: 196}}>
                         <OfficeTag
                             name="On the sofa"
                             line={`${model.sofa.length} session${model.sofa.length === 1 ? '' : 's'} idle`}
                             tone="idle"
-                        />
-                    </span>
-                )}
-                {onBreak && merge && (
-                    <span className="office-tag-anchor" style={{left: merge.seat.x, ...tagStyle(merge.seat.y)}}>
-                        <OfficeTag
-                            name={merge.worker.name}
-                            line={merge.worker.status}
-                            tone={merge.worker.state === 'busy' ? 'working' : 'idle'}
                         />
                     </span>
                 )}

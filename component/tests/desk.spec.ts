@@ -72,6 +72,7 @@ const PAX: WorkerView = {
 };
 
 const VIEW: WorkforceView = {
+    huddles: [],
     workers: [PAX, PATRICIA],
     forYou: [REVIEW],
     doneToday: [],

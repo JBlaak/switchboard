@@ -57,10 +57,17 @@
     }
 }
 
-/* A seated Patch, the sofa's dozers: the whole figure is the button. */
-.office-seat,
+/* A hire, the sofa's dozers: the whole figure is the button. */
 .office-dozer {
     position: absolute;
+}
+
+.office-seat {
+    display: block;
+}
+
+.office-seat,
+.office-dozer {
     padding: 0;
     border: 0;
     background: none;
@@ -76,6 +83,7 @@
 .office-pose {
     display: block;
     transform-origin: 50% 91%;
+    transition: transform 0.6s ease;
 }
 
 .office-figure-art {
@@ -135,15 +143,18 @@
     }
 }
 
-/* ── A walker (Walker.tsx): its element stands at the desk, the Web
-   Animations move it. ── */
+/* ── A hire (Actor.tsx): placed from the scene's corner, moved only by its
+   ActorMotion. ── */
 
-.office-walker {
+.office-actor {
     position: absolute;
-    pointer-events: none;
+    left: 0;
+    top: 0;
+    width: 0;
+    height: 0;
 }
 
-.office-walker-shadow {
+.office-actor-shadow {
     position: absolute;
     left: -21px;
     top: -6px;
@@ -153,13 +164,13 @@
     background: rgba(0, 0, 0, 0.33);
 }
 
-.office-walker-face {
+.office-actor-face {
     position: absolute;
     left: 0;
     top: 0;
 }
 
-.office-walker-hop {
+.office-actor-hop {
     position: absolute;
     transform-origin: 50% 91%;
 }
@@ -204,6 +215,55 @@
     position: absolute;
     z-index: 3000;
     cursor: default;
+}
+
+div.office-tag-anchor {
+    left: 0;
+    top: 0;
+    width: 0;
+    height: 0;
+
+    &.is-speaking {
+        z-index: 3100;
+    }
+}
+
+/* What a hire says in a huddle, over its head. */
+.office-speech {
+    position: absolute;
+    left: 0;
+    width: max-content;
+    max-width: 230px;
+    box-sizing: border-box;
+    padding: 8px 12px;
+    border-radius: 12px;
+    background: #fffdf6;
+    color: #2a1d17;
+    font-size: 13px;
+    font-weight: 500;
+    line-height: 1.35;
+    box-shadow: 0 3px 10px rgba(0, 0, 0, 0.28);
+    transform: translateX(-50%);
+    transform-origin: 0 100%;
+    animation: office-speech 0.18s ease-out;
+
+    &::after {
+        content: '';
+        position: absolute;
+        left: 50%;
+        bottom: -7px;
+        margin-left: -7px;
+        border: 7px solid transparent;
+        border-top-color: #fffdf6;
+        border-bottom: 0;
+    }
+}
+
+@keyframes office-speech {
+    from {
+        opacity: 0;
+        transform: translateX(-50%) translateY(4px);
+    }
 }
 
 .office-tag {
@@ -294,6 +354,7 @@
     height: 22px;
     background: #f6c79c;
     box-shadow: 0 1px 2px rgba(0, 0, 0, 0.25);
+    animation: office-sticky 0.35s cubic-bezier(0.3, 1.5, 0.6, 1);
 
     &:nth-child(3n + 2) {
         background: #ddd0f2;
@@ -335,6 +396,14 @@
 
 .office-break-sign-line {
     font-size: 11.5px;
+}
+
+/* A note popping up on the board. */
+@keyframes office-sticky {
+    from {
+        opacity: 0;
+        transform: scale(0.3) rotate(-14deg);
+    }
 }
 
 /* ── The break's lights ── */
@@ -613,8 +682,14 @@
     .office-mote,
     .office-sheet,
     .office-screen.is-busy,
+    .office-speech,
+    .office-sticky,
     .office-z.is-drifting {
         animation: none;
+    }
+
+    .office-pose {
+        transition: none;
     }
 
     .office-z.is-drifting {
