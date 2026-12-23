@@ -1,7 +1,11 @@
 /** Fakes for the workforce (#568): an in-memory store, a job that records what it was handed, a settings map. */
 import type {WorkforceStore} from '../../src/application/ports/workforce-store';
 import type {LookResult, SendResult, WorkerJob} from '../../src/application/ports/worker-job';
-import type {JobId} from '../../src/domain/workforce/catalogue';
+import {Huddles} from '../../src/application/services/workforce/huddles';
+import {WorkerJobRegistry} from '../../src/application/services/workforce/worker-job-registry';
+import {silentLog} from './fakes';
+import type {JobId, NewJob} from '../../src/domain/workforce/catalogue';
+import type {ColleagueAnswer, ColleagueAsk} from '../../src/domain/workforce/huddle';
 import type {Note} from '../../src/domain/workforce/notes';
 
 export class MemoryWorkforceStore implements WorkforceStore {
@@ -84,4 +88,31 @@ export function memorySettings(initial: Record<string, unknown> = {}): {
             values[key] = value;
         },
     };
+}
+
+/** Real huddles between the hires given, each answering as its function says; `heard` keeps every question. */
+export function huddlesWith(
+    colleagues: Partial<Record<NewJob, (ask: ColleagueAsk) => ColleagueAnswer>> = {},
+    options: {breakNow?: () => boolean; changed?: () => void} = {},
+): {huddles: Huddles; heard: Array<{to: JobId; ask: ColleagueAsk}>} {
+    const heard: Array<{to: JobId; ask: ColleagueAsk}> = [];
+    const jobs = new WorkerJobRegistry();
+    for (const [job, answer] of Object.entries(colleagues) as Array<[NewJob, (ask: ColleagueAsk) => ColleagueAnswer]>) {
+        const worker: WorkerJob = new RecordingJob(job);
+        worker.answer = async (ask) => {
+            heard.push({to: job, ask});
+            return answer(ask);
+        };
+        jobs.register(worker);
+    }
+    let id = 0;
+    const huddles = new Huddles({
+        jobs,
+        isHired: (job) => job in colleagues,
+        breakNow: options.breakNow ?? (() => false),
+        changed: options.changed ?? (() => undefined),
+        ids: {newId: () => `h${++id}`},
+        log: silentLog,
+    });
+    return {huddles, heard};
 }

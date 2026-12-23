@@ -8,7 +8,10 @@ import type {WorkerDraftRequest, WorkerDraftResult} from '../src/application/ser
 import type {JobId} from '../src/domain/workforce/catalogue';
 import type {Note, NoteInput, NoteResult} from '../src/domain/workforce/notes';
 import type {ReviewDraft, ReviewRequest, ReviewRequests} from '../src/domain/workforce/reviewer';
+import type {WorkerLookRequest} from '../src/application/ports/worker-look';
+import type {Huddling} from '../src/application/services/workforce/huddles';
 import {silentLog} from './support/fakes';
+import {huddlesWith} from './support/workforce';
 
 const NOW = 1_700_000_000_000;
 
@@ -54,9 +57,10 @@ class FakeGitHub implements GitHubReviews {
     }
 }
 
-function setup(options: {history?: Note[]; projects?: Record<string, string>} = {}) {
+function setup(options: {history?: Note[]; projects?: Record<string, string>; huddles?: Huddling} = {}) {
     const github = new FakeGitHub();
     const drafts: WorkerDraftRequest[] = [];
+    const looks: WorkerLookRequest[] = [];
     const runAnswers: WorkerDraftResult[] = [];
     const redrafted: Array<{id: string; draft: unknown; detail: string | null | undefined}> = [];
     const now = {t: NOW};
@@ -64,6 +68,10 @@ function setup(options: {history?: Note[]; projects?: Record<string, string>} = 
     const job = new ReviewerJob({
         github,
         runs: {
+            look: async (req) => {
+                looks.push(req);
+                return {ok: true, text: JSON.stringify({answer: 'Still in review.'}), costUsd: 0.01};
+            },
             draft: (req) => {
                 drafts.push(req);
                 return Promise.resolve(
@@ -78,6 +86,7 @@ function setup(options: {history?: Note[]; projects?: Record<string, string>} = 
                 );
             },
         },
+        huddles: options.huddles ?? huddlesWith().huddles,
         memory: {promptBlock: (worker: JobId, repo: string | null) => `memory of ${worker} for ${repo}`},
         workforce: {
             history: () => options.history ?? [],
@@ -90,7 +99,7 @@ function setup(options: {history?: Note[]; projects?: Record<string, string>} = 
         clock: {now: () => now.t},
         log: silentLog,
     });
-    return {job, github, drafts, runAnswers, redrafted, now};
+    return {job, github, looks, drafts, runAnswers, redrafted, now};
 }
 
 function asNote(input: NoteInput, fields: Partial<Note> = {}): Note {
@@ -203,6 +212,7 @@ test("a requested PR is drafted in its project with the repository's memory, and
         } satisfies ReviewDraft,
         source: {key: 'review:acme/web#12', version: 'head12'},
         sessionId: 'draft-1',
+        huddle: null,
     });
 });
 
@@ -408,4 +418,45 @@ test('a note is not stale while no look has read GitHub', async () => {
 
     /* Then */
     assert.equal(stale, false);
+});
+
+test('a review that needs a colleague goes on in the same session with what was said', async () => {
+    /* Given */
+    const {huddles} = huddlesWith({correspondent: () => ({answer: 'Jane agreed to keep the old flag.'})});
+    const {job, github, drafts, runAnswers} = setup({huddles});
+    github.read = {requests: [request(12)], complete: true};
+    runAnswers.push({
+        ok: true,
+        text: JSON.stringify({ask: [{who: 'Pattie', question: 'Was dropping the flag agreed?'}]}),
+        sessionId: 'draft-1',
+        worktree: '/code/web/wt',
+        costUsd: 0.1,
+        connectors: {},
+    });
+    const look = await job.look();
+
+    /* When */
+    const input = await job.draft(look.kind === 'found' ? look.candidates[0]! : assert.fail());
+
+    /* Then */
+    assert.equal(drafts.length, 2);
+    assert.deepEqual(drafts[1]!.start, {kind: 'continue', sessionId: 'draft-1', cwd: '/code/web/wt'});
+    assert.match(drafts[1]!.instruction, /SWITCHBOARD-SAID-BEGIN>>>[\s\S]*keep the old flag/);
+    assert.equal(input!.huddle!.length, 2);
+    assert.equal(input!.sessionId, 'draft-1');
+});
+
+test('she tells a colleague where a pull request stands, with no tools', async () => {
+    /* Given */
+    const {job, github, looks} = setup();
+    github.read = {requests: [request(12)], complete: true};
+    await job.look();
+
+    /* When */
+    const answer = await job.answer({from: 'correspondent', question: 'Is #12 in?', said: [], mayAsk: []});
+
+    /* Then */
+    assert.deepEqual(answer, {answer: 'Still in review.'});
+    assert.deepEqual(looks[0]!.tools, []);
+    assert.match(looks[0]!.data!, /acme\/web#12/);
 });

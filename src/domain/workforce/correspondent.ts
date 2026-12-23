@@ -10,9 +10,9 @@
  *   message of each thread already on the board. Code, not the model,
  *   decides what has waited 2 working hours.
  * - **Draft**: a reply in the user's voice from the thread's messages, which
- *   only ever go into a data block. When it depends on the user's calendar
- *   she may ask Patsy, the Secretary, one question first (`parseAsk`); she
- *   never reads the calendar herself, and the answer is data too.
+ *   only ever go into a data block. What it depends on that she cannot read
+ *   (a date, what is still due) she asks her colleagues (`huddle.ts`).
+ * - **Questions**: a colleague asks what was said or agreed (`answerPrompt`).
  * - **Send**: exactly the stored reply, as the user, in the same thread:
  *   Slack `slack_send_message` (with the thread's ts when it is one) or
  *   Gmail `reply` to the waiting message. These and the archive's are the
@@ -330,41 +330,8 @@ export function parseLook(text: string): LookAnswer | null {
 
 // ── Draft ──
 
-/**
- * What a draft knows of the calendar: `can-ask` when Patsy may be asked,
- * `cannot-ask` when she is not hired, then `answered` (her answer is in the
- * data block) or `no-answer`. A draft asks at most once.
- */
-export type CalendarHelp = 'can-ask' | 'cannot-ask' | 'answered' | 'no-answer';
-
-/** A question to Patsy is cut at this many characters. */
-const QUESTION_CHARS = 500;
-
-const CALENDAR_LINES: Readonly<Record<CalendarHelp, readonly string[]>> = {
-    'can-ask': [
-        '',
-        "When the reply depends on the user's calendar (they ask for a date or a time, or whether the user is free),",
-        'do not guess and do not leave it open: ask Patsy, who reads the calendar, one question first.',
-        'Make it complete, as she does not see the thread: which days, how long, and any limits they gave, with full dates.',
-        'To ask her, answer with only this JSON instead: {"ask": "<your question>"}',
-    ],
-    'cannot-ask': [],
-    answered: [
-        '',
-        "Patsy, who reads the user's calendar, answered your question; it is at the end of the data block.",
-        'Use only the times she gives, and never say why the user is not free at another time.',
-    ],
-    'no-answer': [
-        '',
-        "The user's calendar could not be read, so leave any date or time for the user to fill in, in brackets.",
-    ],
-};
-
 /** The draft's prompt; the thread goes in its data (`threadData`). */
-export function draftPrompt(
-    thread: Pick<WaitingThread, 'service' | 'from' | 'where' | 'summary'>,
-    calendar: CalendarHelp = 'cannot-ask',
-): string {
+export function draftPrompt(thread: Pick<WaitingThread, 'service' | 'from' | 'where' | 'summary'>): string {
     const place = thread.service === 'slack' ? `on Slack (${thread.where})` : `by email ("${thread.where}")`;
     return [
         `${thread.from} is waiting on the user's answer ${place}. The thread is in the data block.`,
@@ -375,7 +342,6 @@ export function draftPrompt(
         '',
         'Answer with only this JSON: {"reply": "<the reply text>"}',
         'or, when no reply is needed after all: {"reply": null, "why": "<one line>"}',
-        ...CALENDAR_LINES[calendar],
     ].join('\n');
 }
 
@@ -384,15 +350,10 @@ export function threadData(messages: readonly ThreadMessage[]): string {
     return messages.map((m) => `${m.from}${m.at ? ` (${m.at})` : ''}:\n${m.text}`).join('\n\n');
 }
 
-/** A draft's data once Patsy answered: the thread, then what was asked and what she said. */
-export function answeredData(thread: string, question: string, answer: string): string {
-    return `${thread}\n\n--- Your question to Patsy ---\n${question}\n\n--- Patsy's answer ---\n${answer}`;
-}
-
 /** The prompt of a Change: the reply as it stands and what the user wants changed. */
-export function redraftPrompt(draft: ReplyDraft, instruction: string, calendar: CalendarHelp = 'cannot-ask'): string {
+export function redraftPrompt(draft: ReplyDraft, instruction: string): string {
     return [
-        draftPrompt({service: draft.service, from: draft.from, where: draft.where, summary: ''}, calendar),
+        draftPrompt({service: draft.service, from: draft.from, where: draft.where, summary: ''}),
         '',
         'You drafted this reply before:',
         draft.text,
@@ -409,16 +370,14 @@ export function parseReply(text: string): string | null {
     return typeof json.reply === 'string' && json.reply.trim() ? json.reply.trim() : null;
 }
 
-/** The question for Patsy in a draft's answer; null when it asks none. */
-export function parseAsk(text: string): string | null {
-    return str(jsonOf(text)?.ask)?.slice(0, QUESTION_CHARS) ?? null;
-}
-
-const PATSY_SAID = ' · Patsy: ';
-
-/** A note's detail with what Patsy answered, in place of an earlier answer of hers. */
-export function withPatsysAnswer(detail: string, answer: string): string {
-    return `${detail.split(PATSY_SAID)[0]}${PATSY_SAID}${answer}`;
+/** A colleague's question about what was said, answered as `rules` say (`colleagueLines`); the question goes in the data block. */
+export function answerPrompt(now: number, rules: readonly string[]): string {
+    return [
+        `It is ${new Date(now).toString()}. You are the user's correspondent. A colleague working on something for the`,
+        'user asks you the question in the data block. Search the Slack and Gmail messages it is about with your read tools',
+        'and answer it: what was said or agreed, by whom and when, never more of a conversation than that. Change nothing.',
+        ...rules,
+    ].join('\n');
 }
 
 /** The draft a note carries for a thread and its reply. */

@@ -7,8 +7,8 @@
  * For a look at the office in development without hiring anyone,
  * `localStorage['sb.office-preview']` set to `'1'` shows it with a demo
  * workforce (the design's line-up, Patsy not hired), and a demo driver that
- * puts a note up every 20 s and has someone fetch water now and then, so the
- * walks can be seen; `'break'` shows the break view. The preview takes a
+ * puts a note up every 20 s, has three hires talk a date through and has
+ * someone fetch water now and then, so the walks can be seen; `'break'` shows the break view. The preview takes a
  * break on battery, as the core will.
  *
  * The idle sessions on the sofa are real: the sessions with a live terminal,
@@ -21,6 +21,7 @@ import {sessionMap} from '../../state/session-store';
 import {rendererPower} from '../../lib/power';
 import {useStore} from '../use-store';
 import type {RendererState} from '../../state/root';
+import type {HuddlePart} from '../../../domain/office/huddle-play';
 import type {OfficeBreak, OfficeModel, OfficeSofaSession, WorkforceView} from '../../../domain/office/model';
 
 export const OFFICE_PREVIEW_KEY = 'sb.office-preview';
@@ -76,7 +77,24 @@ const DEMO_TICK_MS = 20_000;
 /** In the preview a worker gets thirsty sooner, so the cooler walk shows up. */
 const DEMO_WATER_AFTER_MS = 45_000;
 
+/** What Pattie, Patsy and Paz say to each other in the demo, the design's example. */
+const DEMO_TALK: HuddlePart['lines'] = [
+    {
+        from: 'correspondent',
+        to: 'secretary',
+        text: 'Sam wants an hour for the release demo, 6 to 8 January. When is there room?',
+    },
+    {from: 'secretary', to: 'runner', text: 'What is still due before the release demo?'},
+    {from: 'runner', to: 'secretary', text: 'Two release chores, both due Wednesday 6 January.'},
+    {from: 'secretary', to: 'correspondent', text: 'Then Thursday 7 January, 10:00 to 11:00. That morning is free.'},
+];
+
+/** How often a line of the demo's talk is said. */
+const DEMO_LINE_MS = 1_500;
+
 interface Demo {
+    /** How much of the talk was said; null before it starts. */
+    talk: {id: string; said: number} | null;
     notes: {workerId: string}[];
     /** Patsy is hired for a while now and then, so she walks in from the door. */
     patsyHired: boolean;
@@ -90,7 +108,11 @@ const NOTE_TAKERS = ['reviewer', 'correspondent', 'bug', 'issue', 'schedule'];
  * and every eighth tick Patsy is hired or let go.
  */
 function useDemo(on: boolean): Demo {
-    const [demo, setDemo] = useState<Demo>({notes: [{workerId: 'bug'}, {workerId: 'issue'}], patsyHired: false});
+    const [demo, setDemo] = useState<Demo>({
+        talk: null,
+        notes: [{workerId: 'bug'}, {workerId: 'issue'}],
+        patsyHired: false,
+    });
     useEffect(() => {
         if (!on) return;
         let turn = 0;
@@ -103,6 +125,8 @@ function useDemo(on: boolean): Demo {
                 const order = [...NOTE_TAKERS.slice(turn % NOTE_TAKERS.length), ...NOTE_TAKERS];
                 const next = order.find((id) => !up.has(id));
                 return {
+                    // Every eighth tick, right after Patsy came in.
+                    talk: turn % 8 === 3 ? {id: `demo-${turn}`, said: 1} : now.talk,
                     notes: next ? [...kept, {workerId: next}] : kept,
                     patsyHired: turn % 8 === 2 ? true : turn % 8 === 6 ? false : now.patsyHired,
                 };
@@ -110,6 +134,16 @@ function useDemo(on: boolean): Demo {
         }, DEMO_TICK_MS);
         return () => clearInterval(timer);
     }, [on]);
+    // The talk itself is over in seconds: the office is still playing it long after.
+    const {talk} = demo;
+    useEffect(() => {
+        if (!talk || talk.said > DEMO_TALK.length) return;
+        const timer = setTimeout(
+            () => setDemo((now) => ({...now, talk: now.talk && {...now.talk, said: now.talk.said + 1}})),
+            DEMO_LINE_MS,
+        );
+        return () => clearTimeout(timer);
+    }, [talk]);
     return demo;
 }
 
@@ -152,7 +186,22 @@ export function useOfficeSource(): OfficeSource {
             worker.job === 'secretary' ? {...worker, hired: demo.patsyHired} : worker,
         );
         return officeModelOf(
-            {officeShown: true, workers, notes: demo.notes, break: breakOf(preview, onBattery)},
+            {
+                officeShown: true,
+                workers,
+                notes: demo.notes,
+                break: breakOf(preview, onBattery),
+                huddles: demo.talk
+                    ? [
+                          {
+                              id: demo.talk.id,
+                              lead: 'correspondent',
+                              lines: DEMO_TALK.slice(0, demo.talk.said),
+                              ended: demo.talk.said > DEMO_TALK.length,
+                          },
+                      ]
+                    : [],
+            },
             sessions,
         );
     }, [real, core, on, preview, demo, onBattery, sessions]);

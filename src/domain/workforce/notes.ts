@@ -28,6 +28,7 @@
  * the desks' history. Times are epoch ms.
  */
 import type {JobId} from './catalogue';
+import type {HuddleLine} from './huddle';
 
 export type NoteKind = 'prepared' | 'needs-you';
 export type NoteState = 'for-you' | 'done';
@@ -91,6 +92,8 @@ export interface Note {
     readonly redrafting: boolean;
     /** A memory change waiting for Keep, Edit or Only this once; null when there is none. */
     readonly memoryDiff: MemoryDiff | null;
+    /** What the hires said to each other to make it; absent or null when it asked nobody. */
+    readonly huddle?: readonly HuddleLine[] | null;
 }
 
 /** What a worker puts up. */
@@ -104,6 +107,8 @@ export interface NoteInput {
     readonly sessionId: string | null;
     /** A memory change it carries (a tidy-up); left out keeps the one a note already has. */
     readonly memoryDiff?: MemoryDiff | null;
+    /** What the hires said to each other to make it. */
+    readonly huddle?: readonly HuddleLine[] | null;
 }
 
 /** What `stale` notes say. */
@@ -141,6 +146,7 @@ export function placeNote(existing: readonly Note[], input: NoteInput, id: strin
         source: input.source,
         sessionId: input.sessionId ?? same?.sessionId ?? null,
         memoryDiff: input.memoryDiff !== undefined ? input.memoryDiff : (same?.memoryDiff ?? null),
+        ...(input.huddle || same?.huddle ? {huddle: input.huddle ?? null} : {}),
     };
     if (same?.state === 'for-you') return {kind: 'updated', note: {...same, ...content, redrafting: false}};
     if (same && same.source?.version === input.source?.version) return {kind: 'unchanged', note: same};
@@ -222,11 +228,19 @@ export function changed(note: Note, instruction: string, now: number): NoteResul
     return {ok: true, note: {...note, changes: [...note.changes, {instruction: text, at: now}], redrafting: true}};
 }
 
-/** The worker redrafted after a Change: the same note, its new draft. */
-export function redrafted(note: Note, draft: unknown, detail: string | null): NoteResult {
+/** The worker redrafted after a Change: the same note, its new draft, and what was said for it when anything was. */
+export function redrafted(
+    note: Note,
+    draft: unknown,
+    detail: string | null,
+    huddle: readonly HuddleLine[] | null = null,
+): NoteResult {
     const refused = forYou(note);
     if (refused) return {error: refused};
-    return {ok: true, note: {...note, draft, detail: detail ?? note.detail, redrafting: false}};
+    return {
+        ok: true,
+        note: {...note, draft, detail: detail ?? note.detail, redrafting: false, ...(huddle ? {huddle} : {})},
+    };
 }
 
 /** No, because…: dropped, with the user's reason. */

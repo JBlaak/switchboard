@@ -10,8 +10,11 @@
  * - `redraft`: Change. Redrafts the note with the user's instruction; the
  *   new draft comes back through `WorkforceService.redrafted`.
  * - `isStale`: whether the note's source moved on, so it drops itself.
+ * - `answer`: a colleague's question in a huddle, for the jobs that know
+ *   something the others may need (`domain/workforce/huddle.ts`).
  */
 import type {JobId} from '../../domain/workforce/catalogue';
+import type {ColleagueAnswer, ColleagueAsk} from '../../domain/workforce/huddle';
 import type {Note, NoteInput, SourceRef} from '../../domain/workforce/notes';
 
 /** Something a look found that might need work. */
@@ -32,9 +35,6 @@ export type LookResult =
 
 export type SendResult = {readonly ok: true; readonly link: string | null} | {readonly error: string};
 
-/** The Secretary's answer to a colleague's question about the calendar. */
-export type CalendarAnswer = {readonly ok: true; readonly answer: string} | {readonly error: string};
-
 export interface WorkerJob {
     readonly job: JobId;
     look(): Promise<LookResult>;
@@ -42,4 +42,5 @@ export interface WorkerJob {
     send(note: Note): Promise<SendResult>;
     redraft(note: Note, instruction: string): Promise<void>;
     isStale(note: Note): Promise<boolean>;
+    answer?(ask: ColleagueAsk): Promise<ColleagueAnswer>;
 }

@@ -6,10 +6,8 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import type {WorkerLookRequest, WorkerLookResult} from '../src/application/ports/worker-look';
-import type {CalendarAnswer} from '../src/application/ports/worker-job';
 import type {HeadlessResult} from '../src/application/services/headless-run';
 import {CorrespondentJob} from '../src/application/services/workforce/correspondent-job';
-import type {CorrespondentJobDeps} from '../src/application/services/workforce/correspondent-job';
 import {WorkerRuns} from '../src/application/services/workforce/worker-runs';
 import {alreadyHad} from '../src/domain/workforce/cadence';
 import {
@@ -26,6 +24,7 @@ import {jobSpec} from '../src/domain/workforce/catalogue';
 import type {Note, NoteInput, NoteResult} from '../src/domain/workforce/notes';
 import {DEFAULT_WORKING_HOURS} from '../src/domain/workforce/working-hours';
 import {silentLog} from './support/fakes';
+import {huddlesWith} from './support/workforce';
 
 /** Tuesday 22 December 2026, 15:00 local. */
 const NOW = new Date(2026, 11, 22, 15, 0).getTime();
@@ -45,33 +44,19 @@ function fakeRuns(...answers: Array<WorkerLookResult | string>) {
     };
 }
 
-type Patsy = NonNullable<ReturnType<CorrespondentJobDeps['patsy']>>;
-
-/** Patsy answering every question the same; the questions kept. */
-function fakePatsy(answer: CalendarAnswer) {
-    const questions: string[] = [];
-    return {
-        questions,
-        answer: async (question: string): Promise<CalendarAnswer> => {
-            questions.push(question);
-            return answer;
-        },
-    };
-}
-
-function job(runs: ReturnType<typeof fakeRuns>, open: Note[] = [], patsy: Patsy | null = null) {
-    const redrafts: Array<{id: string; draft: unknown; detail: string | null}> = [];
+function job(runs: ReturnType<typeof fakeRuns>, open: Note[] = [], huddles = huddlesWith().huddles) {
+    const redrafts: Array<{id: string; draft: unknown; detail: string | null; huddle?: unknown}> = [];
     const correspondent = new CorrespondentJob({
         runs,
         workforce: {
-            redrafted: (id, draft, detail): NoteResult => {
-                redrafts.push({id, draft, detail});
+            redrafted: (id, draft, detail, huddle): NoteResult => {
+                redrafts.push({id, draft, detail, ...(huddle ? {huddle} : {})});
                 return {error: 'not kept in this fake'};
             },
         },
         openNotes: () => open,
         workingHours: () => DEFAULT_WORKING_HOURS,
-        patsy: () => patsy,
+        huddles,
         clock: {now: () => NOW},
         log: silentLog,
     });
@@ -323,55 +308,75 @@ test('no note when the draft finds no reply is needed', async () => {
     assert.equal(input, null);
 });
 
-// ── Asking Patsy ──
+// ── Asking colleagues ──
 
 const FREE = 'Free on Thursday 7 January 2027, 10:00–11:00.';
 const QUESTION = 'Is there an hour free on 6, 7 or 8 January 2027?';
+const ASK_PATSY = JSON.stringify({ask: [{who: 'Patsy', question: QUESTION}]});
 
 function dateCandidate() {
     const thread = parseLook(lookText({waiting: [slackThread({summary: 'Asks for a date'})]}))!.waiting[0];
-    return {source: {key: 'k', version: 'v'}, title: 't', context: thread};
+    return {source: {key: 'k', version: 'v'}, title: 'Reply to Sam in #release', context: thread};
 }
 
-test('a reply that needs the calendar is written with what Patsy answered, and the note says it', async () => {
+test('a reply that needs a date is worked out by three hires together, and the note keeps what they said', async () => {
     /* Given */
-    const runs = fakeRuns(JSON.stringify({ask: QUESTION}), JSON.stringify({reply: 'Thursday at 10:00 works.'}));
-    const patsy = fakePatsy({ok: true, answer: FREE});
-    const {correspondent} = job(runs, [], patsy);
+    const due = 'The release is still open, due Wednesday 6 January 2027.';
+    const runs = fakeRuns(ASK_PATSY, JSON.stringify({reply: 'Thursday at 10:00 works.'}));
+    const {huddles, heard} = huddlesWith({
+        secretary: (ask) =>
+            ask.mayAsk.length ? {ask: {to: 'runner', question: 'What is due that week?'}} : {answer: FREE},
+        runner: () => ({answer: due}),
+    });
+    const {correspondent} = job(runs, [], huddles);
 
     /* When */
     const input = await correspondent.draft(dateCandidate());
 
     /* Then */
-    assert.deepEqual(patsy.questions, [QUESTION]);
+    assert.deepEqual(
+        heard.map(({to, ask}) => [ask.from, to, ask.question]),
+        [
+            ['correspondent', 'secretary', QUESTION],
+            ['secretary', 'runner', 'What is due that week?'],
+            ['correspondent', 'secretary', QUESTION],
+        ],
+    );
+    assert.deepEqual(input!.huddle, [
+        {from: 'correspondent', to: 'secretary', text: QUESTION},
+        {from: 'secretary', to: 'runner', text: 'What is due that week?'},
+        {from: 'runner', to: 'secretary', text: due},
+        {from: 'secretary', to: 'correspondent', text: FREE},
+    ]);
     const [first, second] = runs.requests;
-    assert.match(first.prompt, /"ask"/);
-    assert.doesNotMatch(second.prompt, /"ask"/);
-    assert.ok(second.data!.includes(FREE));
+    assert.match(first.prompt, /Patsy, who reads the user's calendar/);
+    assert.match(first.prompt, /Paz, who reads the user's task list/);
+    assert.ok(second.data!.includes(FREE) && second.data!.includes(due));
     assert.ok(!second.prompt.includes(FREE));
     assert.deepEqual(second.tools, CORRESPONDENT_READ_TOOLS);
     assert.equal((input!.draft as ReplyDraft).text, 'Thursday at 10:00 works.');
-    assert.equal(input!.detail, `Asks for a date · Patsy: ${FREE}`);
+    assert.equal(input!.detail, 'Asks for a date');
 });
 
-test('when Patsy cannot answer, the reply is still drafted, with the date left to the user', async () => {
+test('when a colleague cannot answer, the reply is still drafted, with the date left to the user', async () => {
     /* Given */
-    const runs = fakeRuns(JSON.stringify({ask: QUESTION}), JSON.stringify({reply: 'How about [date]?'}));
-    const {correspondent} = job(runs, [], fakePatsy({error: 'Out of share till Mon'}));
+    const runs = fakeRuns(ASK_PATSY, JSON.stringify({reply: 'How about [date]?'}));
+    const {huddles} = huddlesWith({secretary: () => ({error: 'Out of share till Mon'})});
+    const {correspondent} = job(runs, [], huddles);
 
     /* When */
     const input = await correspondent.draft(dateCandidate());
 
     /* Then */
     assert.match(runs.requests[1].prompt, /in brackets/);
-    assert.match(runs.requests[1].prompt, /could not be read/);
+    assert.match(runs.requests[1].data!, /Patsy to Pattie: I could not find that out\./);
+    assert.ok(!runs.requests[1].data!.includes('Out of share'));
     assert.equal((input!.draft as ReplyDraft).text, 'How about [date]?');
-    assert.equal(input!.detail, 'Asks for a date');
 });
 
-test('with Patsy not hired nothing offers to ask her, and a question anyway goes nowhere', async () => {
+test('with nobody else hired nothing offers to ask, and a question anyway goes nowhere', async () => {
     /* Given */
-    const runs = fakeRuns(JSON.stringify({ask: QUESTION}));
+    const runs = fakeRuns(ASK_PATSY);
     const {correspondent} = job(runs);
 
     /* When */
@@ -380,25 +385,45 @@ test('with Patsy not hired nothing offers to ask her, and a question anyway goes
     /* Then */
     assert.equal(input, null);
     assert.equal(runs.requests.length, 1);
-    assert.doesNotMatch(runs.requests[0].prompt, /Patsy/);
+    assert.doesNotMatch(runs.requests[0].prompt, /Patsy|"ask"/);
 });
 
-test('a Change can ask Patsy again, and her new answer takes the place of the old one', async () => {
+test('a Change can ask again, and what was said for it goes with the new draft', async () => {
     /* Given */
-    const runs = fakeRuns(JSON.stringify({ask: QUESTION}), JSON.stringify({reply: 'Thursday at 10:00?'}));
-    const {correspondent, redrafts} = job(runs, [], fakePatsy({ok: true, answer: FREE}));
+    const runs = fakeRuns(ASK_PATSY, JSON.stringify({reply: 'Thursday at 10:00?'}));
+    const {correspondent, redrafts} = job(runs, [], huddlesWith({secretary: () => ({answer: FREE})}).huddles);
 
     /* When */
-    await correspondent.redraft(
-        note(SLACK_DRAFT, {detail: 'Asks for a date · Patsy: Free on Monday.'}),
-        'A week later',
-    );
+    await correspondent.redraft(note(SLACK_DRAFT), 'A week later');
 
     /* Then */
     assert.match(runs.requests[1].prompt, /A week later/);
     assert.deepEqual(redrafts, [
-        {id: 'n1', draft: {...SLACK_DRAFT, text: 'Thursday at 10:00?'}, detail: `Asks for a date · Patsy: ${FREE}`},
+        {
+            id: 'n1',
+            draft: {...SLACK_DRAFT, text: 'Thursday at 10:00?'},
+            detail: null,
+            huddle: [
+                {from: 'correspondent', to: 'secretary', text: QUESTION},
+                {from: 'secretary', to: 'correspondent', text: FREE},
+            ],
+        },
     ]);
+});
+
+test('she answers a colleague from Slack and Gmail with her read tools only, the question as data', async () => {
+    /* Given */
+    const runs = fakeRuns(JSON.stringify({answer: 'Sam agreed to Thursday.'}));
+    const {correspondent} = job(runs);
+    const question = 'What did Sam agree to?';
+
+    /* When */
+    const answer = await correspondent.answer({from: 'secretary', question, said: [], mayAsk: []});
+
+    /* Then */
+    assert.deepEqual(answer, {answer: 'Sam agreed to Thursday.'});
+    assert.deepEqual(runs.requests[0].tools, CORRESPONDENT_READ_TOOLS);
+    assert.ok(runs.requests[0].data!.includes(question) && !runs.requests[0].prompt.includes(question));
 });
 
 // ── Send ──
@@ -789,7 +814,7 @@ test('a connector that needs signing in puts up a reconnect note through her run
         workforce: {redrafted: () => ({error: 'unused'})},
         openNotes: () => [],
         workingHours: () => DEFAULT_WORKING_HOURS,
-        patsy: () => null,
+        huddles: huddlesWith().huddles,
         clock: {now: () => NOW},
         log: silentLog,
     });

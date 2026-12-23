@@ -11,14 +11,16 @@
  * - `send`: an invite's stored response, exactly, through a send run that
  *   has only `respond_to_event`; a prep note sends nothing.
  * - `redraft`: the same draft again with the user's change.
- * - `answer`: a colleague's question about the calendar (Pattie's), with her
- *   read tools only and on her share.
+ * - `answer`: a colleague's question about the calendar, with her read tools
+ *   only and on her share. Her own drafts may ask her colleagues too.
  * - `isStale`: against what her last look saw.
  *
  * Her runs carry her memory in their system prompt (`WorkerRuns`); the
  * working hours come from a `WorkingHoursSource`.
  */
 import type {Note, NoteInput} from '../../../domain/workforce/notes';
+import {colleagueData, colleagueLines, parseColleague, withHelp, withSaid} from '../../../domain/workforce/huddle';
+import type {ColleagueAnswer, ColleagueAsk} from '../../../domain/workforce/huddle';
 import {DRAFT_MODEL} from '../../../domain/workforce/runs';
 import {
     RESPOND_TOOL,
@@ -31,7 +33,6 @@ import {
     parseCalendarLook,
     parseInviteAnswer,
     parsePrepAnswer,
-    parseQuestionAnswer,
     parseSendAnswer,
     prepNote,
     prepPrompt,
@@ -46,9 +47,10 @@ import {
 import type {CalendarEvent, CalendarSnapshot, ChangeAsked, SecretaryWork} from '../../../domain/workforce/secretary';
 import type {Clock} from '../../ports/clock';
 import type {Logger} from '../../ports/logger';
-import type {CalendarAnswer, LookResult, SendResult, WorkCandidate, WorkerJob} from '../../ports/worker-job';
+import type {LookResult, SendResult, WorkCandidate, WorkerJob} from '../../ports/worker-job';
 import type {WorkerLook} from '../../ports/worker-look';
 import type {WorkingHoursSource} from '../../ports/working-hours';
+import type {Huddling} from './huddles';
 import type {WorkforceService} from './workforce-service';
 
 export interface SecretaryJobDeps {
@@ -56,6 +58,8 @@ export interface SecretaryJobDeps {
     runs: WorkerLook;
     hours: WorkingHoursSource;
     workforce: Pick<WorkforceService, 'history' | 'redrafted'>;
+    /** Her colleagues, for what a draft depends on that the calendar does not say. */
+    huddles: Huddling;
     clock: Clock;
     log: Logger;
 }
@@ -127,21 +131,19 @@ export class SecretaryJob implements WorkerJob {
             );
             return;
         }
-        this.deps.workforce.redrafted(note.id, made.note.draft, made.note.detail);
+        this.deps.workforce.redrafted(note.id, made.note.draft, made.note.detail, made.note.huddle);
     }
 
     /** Answer a colleague's question from the calendar: when the user is free, never what an event is. */
-    public async answer(question: string): Promise<CalendarAnswer> {
+    public async answer(ask: ColleagueAsk): Promise<ColleagueAnswer> {
         const result = await this.deps.runs.look({
             worker: this.job,
-            prompt: questionPrompt(await this.deps.hours.read(), this.deps.clock.now()),
-            data: question,
+            prompt: questionPrompt(await this.deps.hours.read(), this.deps.clock.now(), colleagueLines(ask)),
+            data: colleagueData(ask),
             model: DRAFT_MODEL,
             tools: SECRETARY_READ_TOOLS,
         });
-        if ('error' in result) return result;
-        const answer = parseQuestionAnswer(result.text);
-        return answer ? {ok: true, answer} : {error: 'The calendar could not be read.'};
+        return 'error' in result ? result : parseColleague(result.text, ask);
     }
 
     public isStale(note: Note): Promise<boolean> {
@@ -154,18 +156,21 @@ export class SecretaryJob implements WorkerJob {
         const event: CalendarEvent = work.event;
         const prompt =
             work.kind === 'invite' ? invitePrompt(await this.deps.hours.read(), now, change) : prepPrompt(now, change);
-        const answer = await this.deps.runs.look({
-            worker: this.job,
-            prompt,
-            data: eventData(event),
-            model: DRAFT_MODEL,
-        });
+        const answer = await this.deps.huddles.work(this.job, event.title, (help) =>
+            this.deps.runs.look({
+                worker: this.job,
+                prompt: withHelp(prompt, help),
+                data: withSaid(eventData(event), help),
+                model: DRAFT_MODEL,
+            }),
+        );
         if ('error' in answer) return {error: answer.error};
+        const huddle = answer.said;
         if (work.kind === 'invite') {
             const parsed = parseInviteAnswer(answer.text);
-            return parsed ? {note: inviteNote(event, parsed)} : {error: 'Her answer could not be read.'};
+            return parsed ? {note: {...inviteNote(event, parsed), huddle}} : {error: 'Her answer could not be read.'};
         }
         const prep = parsePrepAnswer(answer.text);
-        return prep ? {note: prepNote(event, prep)} : {error: 'Her answer could not be read.'};
+        return prep ? {note: {...prepNote(event, prep), huddle}} : {error: 'Her answer could not be read.'};
     }
 }

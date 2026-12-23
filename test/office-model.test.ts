@@ -12,6 +12,7 @@ import {
     admitWalks,
     assignDesks,
     earnedWalks,
+    newcomers,
     officeModelOf,
     thirstiest,
 } from '../src/domain/office/model';
@@ -180,19 +181,24 @@ test('the first look at the office earns no walks', () => {
     assert.deepEqual(walks, []);
 });
 
-test('a worker that puts a note up walks it to the board, and a new hire walks in from the door', () => {
+test('a worker that puts a note up walks it to the board, and a new hire comes in from the door', () => {
     /* Given */
     const before = office([worker('pax', 'merge'), worker('patrick', 'bug', 'note')]);
-    const after = office([worker('pax', 'merge', 'note'), worker('patrick', 'bug', 'note'), worker('patricia', 'reviewer')]);
+    const after = office([
+        worker('pax', 'merge', 'note'),
+        worker('patrick', 'bug', 'note'),
+        worker('patricia', 'reviewer'),
+    ]);
 
     /* When */
     const walks = earnedWalks(before, after);
+    const talking = earnedWalks(before, after, new Set(['pax']));
 
     /* Then */
-    assert.deepEqual(walks, [
-        {workerId: 'pax', kind: 'board'},
-        {workerId: 'patricia', kind: 'arrive'},
-    ]);
+    assert.deepEqual(walks, [{workerId: 'pax', kind: 'board'}]);
+    assert.deepEqual(talking, []);
+    assert.deepEqual(newcomers(before, after), ['patricia']);
+    assert.deepEqual(newcomers(null, after), []);
 });
 
 test('nothing is earned during a break', () => {

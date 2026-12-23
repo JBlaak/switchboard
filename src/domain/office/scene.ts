@@ -88,6 +88,19 @@ export const BOARD_SPOT: Point = {x: 1045, y: 432};
 export const COOLER_SPOT: Point = {x: 1222, y: 553};
 export const DOOR_SPOT: Point = {x: 330, y: 712};
 
+export interface HuddleSpot extends Point {
+    /** Towards the others: 1 faces right, -1 left. */
+    facing: 1 | -1;
+}
+
+/** Where hires stand to talk something through: in a half circle on the open floor by the bookcase, filled in this order. */
+export const HUDDLE_SPOTS: readonly HuddleSpot[] = [
+    {x: 838, y: 392, facing: 1},
+    {x: 978, y: 398, facing: -1},
+    {x: 908, y: 366, facing: 1},
+    {x: 1042, y: 420, facing: -1},
+];
+
 /** Where idle sessions doze on the sofa; there is room for two. */
 export const SOFA_SEATS: readonly Point[] = [
     {x: 770, y: 290},
@@ -105,6 +118,11 @@ export interface WalkGraph {
 /** The node a desk sits at in the walk graph. */
 export function deskNode(job: OfficeJob): string {
     return `desk:${job}`;
+}
+
+/** The node of a place in the huddle. */
+export function huddleNode(spot: number): string {
+    return `huddle:${spot}`;
 }
 
 export function isDeskNode(node: string): boolean {
@@ -137,6 +155,7 @@ export const WALK_GRAPH: WalkGraph = {
     nodes: {
         ...AISLE,
         ...Object.fromEntries(OFFICE_JOBS.map((job) => [deskNode(job), DESK_SEATS[job]])),
+        ...Object.fromEntries(HUDDLE_SPOTS.map(({x, y}, i) => [huddleNode(i), {x, y}])),
         board: BOARD_SPOT,
         cooler: COOLER_SPOT,
         door: DOOR_SPOT,
@@ -158,6 +177,13 @@ export const WALK_GRAPH: WalkGraph = {
         ['m1', 'm2'],
         ['a10', 'e1'],
         ['e1', 'e2'],
+        ['a6', huddleNode(0)],
+        ['a8', huddleNode(3)],
+        ['a7', huddleNode(0)],
+        ['a7', huddleNode(1)],
+        ['a8', huddleNode(1)],
+        [huddleNode(0), huddleNode(2)],
+        [huddleNode(1), huddleNode(2)],
         [deskNode('reviewer'), 'a1'],
         [deskNode('correspondent'), 'a2'],
         [deskNode('runner'), 'a4'],

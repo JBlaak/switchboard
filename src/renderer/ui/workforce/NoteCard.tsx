@@ -14,11 +14,12 @@
  * A memory change on any note shows under it. A job whose draft says more
  * than its detail line shows it under the detail (`DraftPreview`: Paz's
  * plan); a Correspondent's note shows the reply it sends, and the Reviewer's
- * its review.
+ * its review. What the hires said to each other to make it folds open under it.
  */
 import {useState} from 'react';
 import {canChange, noteActions, noteYesLabel} from '../../../domain/workforce/board';
 import {jobSpec} from '../../../domain/workforce/catalogue';
+import {huddleMembers, namesOf} from '../../../domain/workforce/huddle';
 import {isRunnerProposal} from '../../../domain/workforce/runner';
 import {asReplyDraft} from '../../../domain/workforce/correspondent';
 import {PatchFigure} from '../office/PatchFigure';
@@ -27,6 +28,7 @@ import {ReviewDraftPreview} from './ReviewDraftPreview';
 import {isReviewDraft} from '../../../domain/workforce/reviewer';
 import {SecretaryDraft} from './SecretaryDraft';
 import type {JSX} from 'react';
+import type {NewJob} from '../../../domain/workforce/catalogue';
 import type {Note} from '../../../domain/workforce/notes';
 import type {MemoryDiffActions} from './MemoryDiffBlock';
 
@@ -86,6 +88,8 @@ export function NoteCard({note, selected, box, busy, actions}: NoteCardProps): J
             {note.worker === 'correspondent' && <ReplyPreview draft={note.draft} />}
             {note.worker === 'reviewer' && isReviewDraft(note.draft) && <ReviewDraftPreview draft={note.draft} />}
             {note.worker === 'secretary' && <SecretaryDraft draft={note.draft} />}
+
+            {note.huddle && <TalkedThrough note={note} />}
 
             {kind === 'prepared' && (
                 <div className="wb-actions">
@@ -196,6 +200,27 @@ function ReplyPreview({draft}: {draft: unknown}): JSX.Element | null {
         <blockquote className="wb-note-reply" aria-label="Reply">
             {reply.text}
         </blockquote>
+    );
+}
+
+/** The talk between hires that led to the note: who was in it, and on a click what they said. */
+function TalkedThrough({note}: {note: Note}): JSX.Element {
+    const lines = note.huddle ?? [];
+    const others = huddleMembers({lead: note.worker as NewJob, lines}).filter((job) => job !== note.worker);
+    return (
+        <details className="wb-note-talk">
+            <summary>Talked it through with {namesOf(others)}</summary>
+            <ol>
+                {lines.map((line, i) => (
+                    <li key={i}>
+                        <b>
+                            {jobSpec(line.from).name} to {jobSpec(line.to).name}
+                        </b>
+                        <span>{line.text}</span>
+                    </li>
+                ))}
+            </ol>
+        </details>
     );
 }
 

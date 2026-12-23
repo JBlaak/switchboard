@@ -183,6 +183,38 @@ export function redraftInstruction(instruction: string): string {
     ].join('\n\n');
 }
 
+/** Her next turn once her colleagues answered: what was said, as data, then the review again. */
+export function saidInstruction(help: {readonly prompt: string; readonly data: string | null}): string {
+    return [
+        help.prompt,
+        ...(help.data ? [dataBlock('SAID', help.data)] : []),
+        'Otherwise finish the review. ' + REVIEW_ANSWER,
+    ].join('\n\n');
+}
+
+/** A colleague's question about pull requests, answered as `rules` say (`colleagueLines`); hers and the question are data. */
+export function reviewsPrompt(rules: readonly string[]): string {
+    return [
+        "You are the user's Reviewer. The data block holds the pull requests waiting on the user's review, the reviews you",
+        'drafted that wait on the user, and a question a colleague working on something for the user asks you.',
+        'Answer it from those alone: whether a change is still in review, and what stands in its way.',
+        ...rules,
+    ].join('\n');
+}
+
+/** What she knows of the reviews, as a question reads it. */
+export function reviewsData(
+    requests: readonly ReviewRequest[],
+    notes: readonly Pick<Note, 'title' | 'detail'>[],
+): string {
+    return [
+        '--- Waiting on the user\u2019s review ---',
+        ...requests.map((r) => `- ${r.repository}#${r.number} · ${r.title} · by ${r.author ?? 'unknown'}`),
+        '--- Reviews drafted ---',
+        ...notes.map((note) => `- ${note.title} · ${note.detail}`),
+    ].join('\n');
+}
+
 // ── Parsing ──
 
 /**

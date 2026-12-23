@@ -17,6 +17,7 @@ import {
 import type {CalendarEvent, InviteDraft} from '../src/domain/workforce/secretary';
 import {DEFAULT_WORKING_HOURS} from '../src/domain/workforce/working-hours';
 import {silentLog} from './support/fakes';
+import {huddlesWith} from './support/workforce';
 
 const MINUTE = 60_000;
 /** Monday 21 December 2026, 10:00 local time. */
@@ -85,6 +86,7 @@ function job(runs: ReturnType<typeof fakeRuns>, workforce = fakeWorkforce(), now
         runs,
         hours: {read: async () => DEFAULT_WORKING_HOURS},
         workforce,
+        huddles: huddlesWith().huddles,
         clock: {now: () => now},
         log: silentLog,
     });
@@ -403,18 +405,18 @@ test('a prep note goes stale when its meeting is cancelled, and the job asks its
 test('a question is answered from the calendar with her read tools only, the question as data', async () => {
     /* Given */
     const answer = 'Free on Tuesday 22 December 2026, 14:00–15:00.';
-    const runs = fakeRuns({ok: true, text: JSON.stringify({calendar: 'ok', answer}), costUsd: 0.01});
+    const runs = fakeRuns({ok: true, text: JSON.stringify({answer}), costUsd: 0.01});
     const question = 'Is there an hour free on Tuesday 22 December?';
 
     /* When */
-    const result = await job(runs).answer(question);
+    const result = await job(runs).answer({from: 'correspondent', question, said: [], mayAsk: []});
 
     /* Then */
-    assert.deepEqual(result, {ok: true, answer});
+    assert.deepEqual(result, {answer});
     const asked = runs.asked[0]!;
     assert.equal(asked.worker, 'secretary');
     assert.deepEqual(asked.tools, SECRETARY_READ_TOOLS);
-    assert.equal(asked.data, question);
+    assert.equal(asked.data, `Pattie asks:\n${question}`);
     assert.ok(!asked.prompt.includes(question));
     assert.match(asked.prompt, /never what an event is/);
 });
@@ -422,19 +424,20 @@ test('a question is answered from the calendar with her read tools only, the que
 test('a question she could not look up is an error, never a guess', async () => {
     /* Given */
     const runs = fakeRuns(
-        {ok: true, text: JSON.stringify({calendar: 'unavailable', answer: 'Probably free.'}), costUsd: 0.01},
+        {ok: true, text: JSON.stringify({unavailable: true}), costUsd: 0.01},
         {ok: true, text: 'Tuesday looks fine.', costUsd: 0.01},
         {error: 'Out of share till Mon'},
     );
     const secretary = job(runs);
 
     /* When */
-    const results = [await secretary.answer('q'), await secretary.answer('q'), await secretary.answer('q')];
+    const ask = {from: 'correspondent', question: 'q', said: [], mayAsk: []} as const;
+    const results = [await secretary.answer(ask), await secretary.answer(ask), await secretary.answer(ask)];
 
     /* Then */
     assert.deepEqual(results, [
-        {error: 'The calendar could not be read.'},
-        {error: 'The calendar could not be read.'},
+        {error: 'It could not be found out.'},
+        {error: 'It could not be found out.'},
         {error: 'Out of share till Mon'},
     ]);
 });

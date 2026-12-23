@@ -102,6 +102,7 @@ const WEEK: Pick<WorkerView, 'share' | 'used' | 'outOfShare' | 'outOfShareUntil'
 };
 
 const VIEW: WorkforceView = {
+    huddles: [],
     workers: [
         {job: 'merge', name: 'Pax', title: 'Merge manager', manager: true, status: '1 note for you', ...WEEK},
         {job: 'reviewer', name: 'Patricia', title: 'Reviewer', manager: false, status: '1 note for you', ...WEEK},
