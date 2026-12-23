@@ -102,6 +102,21 @@ import {CalendarWorkingHours} from '../application/services/workforce/calendar-w
 import {WorkerLoop} from '../application/services/workforce/worker-loop';
 import {CorrespondentJob} from '../application/services/workforce/correspondent-job';
 import {ReviewerJob} from '../application/services/workforce/reviewer-job';
+import {REVIEW_WORKTREE_SWEEP_MS, ReviewWorktreeSweep} from '../application/services/workforce/review-worktree-sweep';
+import {heldLine} from '../domain/workforce/review-ready';
+import type {ReviewerNow} from '../domain/workforce/view';
+import {screenshotFolder} from '../domain/workforce/review-actions';
+import {createReviewScreens} from './review-screens';
+import type {ReviewScreens} from '../application/services/workforce/review-screens';
+import {StoryRuns} from '../application/services/workforce/story-runs';
+import {PullRequestAsks} from '../application/services/workforce/pull-request-asks';
+import {isSamePullRequest} from '../domain/merge-manager/archive-on-merge';
+import {landedKey} from '../domain/merge-manager/model';
+import {ReviewPageService} from '../application/services/workforce/review-page-service';
+import {PullRequestSession} from '../application/services/workforce/pull-request-session';
+import {BranchWorktrees} from '../application/services/support/branch-worktrees';
+import {FsReviewScreenshots} from '../infrastructure/fs/review-screenshots';
+import {SqliteReviewStore} from '../infrastructure/sqlite/review-store';
 import {HeadlessRun} from '../application/services/headless-run';
 import type {WorkerLook} from '../application/ports/worker-look';
 import {jobSpec} from '../domain/workforce/catalogue';
@@ -353,6 +368,9 @@ export interface Container {
     readonly bugTriage: BugTriageService;
     /** The workforce (#568): who is hired, the notes on the board, and the workers' sessions. */
     readonly workforce: WorkforceService;
+    /** The review page: a story note's diff, what the user raised, and Land, Send and Post. */
+    readonly reviewPages: ReviewPageService;
+    readonly reviewScreens: ReviewScreens;
     /** Workers' memory files (#571): prompts, learning diffs, hiring answers, tidy-ups. */
     readonly workerMemory: WorkerMemory;
     /** Each job's adapter, once it has one (#575–#578); empty for now. */
@@ -369,6 +387,8 @@ export interface Container {
     readonly workErrands: WorkErrands;
     /** The new jobs' looks on their cadence (#575–#578); idle until a job registers its adapter. */
     readonly workerLoop: WorkerLoop;
+    /** Patricia: `prepare` for the review page, `held` for the board's "Not ready yet" line. */
+    readonly reviewer: ReviewerJob;
     /**
      * VM hosts (#276): status, install, setup checks, host settings and the setup
      * terminal. Optional only until `buildContainer` builds it.
@@ -1748,6 +1768,7 @@ export function buildContainer(): Container {
                 .map((entry) => entry.settings.weekCap),
         changed: () => workforce.weeksChanged(),
     });
+    let reviewerNow: ReviewerNow | null = null;
     // The hires' huddles: a hire asks the ones hired beside it what its work depends on.
     const huddles = new Huddles({
         jobs: workerJobs,
@@ -1769,6 +1790,7 @@ export function buildContainer(): Container {
         ids,
         log,
         breaks: () => workforceBreaks.state(),
+        reviewer: () => reviewerNow,
         huddles: () => huddles.recent(),
     });
     schedules.onChanged(() => {
@@ -1870,20 +1892,159 @@ export function buildContainer(): Container {
         log,
     });
     workerLoop.start();
-    // Patricia · Reviewer (#575): PRs waiting on your review, drafted in a
-    // scratch worktree of their local checkout, posted only on your yes.
-    workerJobs.register(
-        new ReviewerJob({
-            github,
+    // Patricia · Reviewer (#575): your open PRs and the ones waiting on your
+    // review, each read in a scratch worktree of its local checkout.
+    const sessionsOn = (repository: string, number: number): IssueSessionCandidate[] =>
+        sessionCandidates().filter(
+            (session) =>
+                workforce.workerOf(session.sessionId) === null &&
+                session.pullRequests.some((pr) =>
+                    isSamePullRequest(pr, {
+                        repository,
+                        number,
+                        url: `https://github.com/${repository}/pull/${number}`,
+                    }),
+                ),
+        );
+    const pullRequestAsks = new PullRequestAsks({
+        sessionsOf: (repository, number) =>
+            sessionsOn(repository, number)
+                .sort((a, b) => a.activeAt - b.activeAt)
+                .flatMap(({sessionId, folder}) => (folder && !isVmFolder(folder) ? [{sessionId, folder}] : [])),
+        transcripts,
+    });
+    const reviewScreens = createReviewScreens({
+        settingsFile: fs.join(resolveDataDir(), 'review-screens.json'),
+        picturesDir: fs.join(resolveDataDir(), 'review-screenshots'),
+        compareWorker: path.join(appDir(), 'workers', 'compare-pictures.js'),
+        loginEnv: toolEnv,
+        log,
+    });
+    const reviewer = new ReviewerJob({
+        github,
+        runs: workerRuns,
+        ownPullRequests: async () => {
+            const read = await notLanded.read();
+            return read.failed ? null : read.pullRequests;
+        },
+        stories: new StoryRuns({
             runs: workerRuns,
             memory: workerMemory,
-            workforce,
-            projectFor: checkoutOf,
             huddles,
-            clock,
+            git: localWorkspace,
+            asks: (repository, number) => pullRequestAsks.of(repository, number),
+            screenshots: async (note) => {
+                const repoPath = await checkoutOf(note.repository);
+                if (!repoPath || !note.baseSha) return [];
+                const taken = await reviewScreens.take({
+                    repository: note.repository,
+                    repoPath,
+                    baseSha: note.baseSha,
+                    headSha: note.headSha,
+                    folder: screenshotFolder(note),
+                    // Only a trusted author's PR gets a story, and only a story gets pictures.
+                    authorTrusted: true,
+                });
+                if ('none' in taken) {
+                    log.info(`[workforce] no screenshots of ${note.repository}#${note.number}: ${taken.none}`);
+                    return [];
+                }
+                return taken.screenshots;
+            },
             log,
         }),
-    );
+        workforce: {
+            isHired: (job) => workforce.isHired(job),
+            openNotes: () => workforce.view().forYou.filter((note) => note.worker === 'reviewer'),
+            latestAbout: (worker, sourceKey) => workforce.latestAbout(worker, sourceKey),
+            note: (id) => workforce.note(id),
+            putUp: (input) => workforce.putUp(input),
+            redrafted: (id, draft, detail) => workforce.redrafted(id, draft, detail),
+        },
+        projectFor: checkoutOf,
+        landed: (repository, number) => {
+            const key = landedKey(repository, number);
+            const {lanes} = mergingHost?.state() ?? mergeManager.state();
+            return lanes.some((lane) => lane.pullRequests.some((pr) => pr.key === key));
+        },
+        sessionWorking: (repository, number) => {
+            const working = new Set(
+                registry
+                    .snapshot()
+                    .filter(([, live]) => !live.exited && !live.isPlainTerminal && live.cliBusy.busy)
+                    .map(([sessionId]) => sessionId),
+            );
+            return sessionsOn(repository, number).some((session) => working.has(session.sessionId));
+        },
+        canDraft: async () => 'ok' in (await workforceBudget.canStart('reviewer', 'draft')),
+        clock,
+        log,
+    });
+    workerJobs.register(reviewer);
+    reviewer.onChanged(() => {
+        reviewerNow = {
+            held: heldLine(reviewer.held()),
+            isPreparing: (repository, number) => reviewer.isPreparing(repository, number),
+        };
+        workforce.reviewerChanged();
+    });
+    const reviewWorktrees = new ReviewWorktreeSweep({
+        workforce,
+        checkoutOf,
+        git: localWorkspace,
+        sessionPaths: () => [
+            ...sessionCandidates()
+                .filter((session) => workforce.workerOf(session.sessionId) === null)
+                .map((session) => session.projectPath),
+            ...registry.snapshot().flatMap(([, live]) => (live.exited ? [] : [live.projectPath])),
+        ],
+        clock,
+        log,
+    });
+    void reviewWorktrees.sweep();
+    pollPacer.timers('workers').setInterval(() => void reviewWorktrees.sweep(), REVIEW_WORKTREE_SWEEP_MS);
+    // The review page: what the user does with a story she prepared. Only this
+    // is handed the review that may approve (`submitUserReview`).
+    const reviewPages = new ReviewPageService({
+        store: new SqliteReviewStore(database.db),
+        github,
+        workforce,
+        session: new PullRequestSession({
+            sessions: sessionCandidates,
+            notTheirs: (sessionId) => workforce.workerOf(sessionId) !== null || fixErrands.isErrand(sessionId),
+            prompter,
+            launcher,
+            optionsFor: (projectPath) => defaultSessionOptions(settings.effective(projectPath)),
+            worktrees: new BranchWorktrees({
+                sessions: sessionCandidates,
+                transcripts: routedTranscripts,
+                git: workspace,
+                agentlessRemote,
+            }),
+            checkoutOf,
+            git: workspace,
+            github,
+            exists: (target) => fs.exists(target),
+            agentlessRemote,
+            renderer,
+            ids,
+            timers,
+            log,
+        }),
+        merging: mergingHost,
+        runs: workerRuns,
+        memory: workerMemory,
+        checkoutOf,
+        git: workspace,
+        exists: (target) => fs.exists(target),
+        screenshots: new FsReviewScreenshots(fs.join(resolveDataDir(), 'review-screenshots')),
+        prepare: (noteId, options) => reviewer.prepare(noteId, options),
+        prepareEnded: (repository, number) => reviewer.finished(repository, number),
+        clock,
+        log,
+    });
+    mergingHost.onTransitions((transitions) => reviewPages.closed(transitions.merged));
+    void reviewPages.sweepClosed();
 
     // BlaakTasks (#248): built only while a URL is set, and again when it changes.
     // Starting from a task routes with its own Ask Patch, never cancelling the
@@ -2239,6 +2400,8 @@ export function buildContainer(): Container {
         bugFix: bugFixService,
         bugTriage: bugTriageService,
         workforce,
+        reviewPages,
+        reviewScreens,
         workerMemory,
         workerJobs,
         workforceBreaks,
@@ -2247,6 +2410,7 @@ export function buildContainer(): Container {
         workforceBudget,
         workErrands,
         workerLoop,
+        reviewer,
         quickAskWindow: () => quickAskWindow,
         prepareQuickAsk: () => {
             prepareQuickAsk();

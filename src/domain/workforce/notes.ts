@@ -107,6 +107,8 @@ export interface NoteInput {
     readonly sessionId: string | null;
     /** A memory change it carries (a tidy-up); left out keeps the one a note already has. */
     readonly memoryDiff?: MemoryDiff | null;
+    /** Goes up as a new note when the last one went stale at this same version: a PR can ask again. */
+    readonly afterStale?: boolean;
     /** What the hires said to each other to make it. */
     readonly huddle?: readonly HuddleLine[] | null;
 }
@@ -124,7 +126,8 @@ export type NoteResult = {readonly ok: true; readonly note: Note} | {readonly er
  * - `updated`: a note about the same source is still for you: it takes the
  *   new content and keeps its id and place;
  * - `unchanged`: the same source, at the same version, was answered already:
- *   nothing goes up, so a No is not asked again;
+ *   nothing goes up, so a No is not asked again. One that went stale was not
+ *   answered, but only an `afterStale` input comes back from that (`new`);
  * - a dismissed note whose source changed comes back (`updated`).
  */
 export type Placement =
@@ -149,7 +152,8 @@ export function placeNote(existing: readonly Note[], input: NoteInput, id: strin
         ...(input.huddle || same?.huddle ? {huddle: input.huddle ?? null} : {}),
     };
     if (same?.state === 'for-you') return {kind: 'updated', note: {...same, ...content, redrafting: false}};
-    if (same && same.source?.version === input.source?.version) return {kind: 'unchanged', note: same};
+    const again = input.afterStale === true && same?.outcome === 'stale';
+    if (same && !again && same.source?.version === input.source?.version) return {kind: 'unchanged', note: same};
     if (same?.outcome === 'dismissed') {
         return {
             kind: 'updated',
@@ -185,6 +189,12 @@ function done(note: Note, outcome: NoteOutcome, now: number, extra: Partial<Note
 /** Yes went through: the worker sent the draft, `link` is what it sent. */
 export function sent(note: Note, link: string | null, now: number): NoteResult {
     const refused = forYou(note) ?? (note.kind === 'prepared' ? null : 'A Needs you note has nothing to send.');
+    return refused ? {error: refused} : {ok: true, note: done(note, 'sent', now, {sentLink: link})};
+}
+
+/** The user did it themselves, from the note's own page (landed the PR, posted the review); `link` is where it went. */
+export function handled(note: Note, link: string | null, now: number): NoteResult {
+    const refused = forYou(note);
     return refused ? {error: refused} : {ok: true, note: done(note, 'sent', now, {sentLink: link})};
 }
 

@@ -112,6 +112,7 @@ import type {JobId, Share} from '../domain/workforce/catalogue';
 import type {DeskActionResult, TalkResult, TalkTurn} from '../domain/workforce/desk';
 import type {MemoryFile, MemoryWriteResult} from '../domain/workforce/memory';
 import type {Note, NoteResult} from '../domain/workforce/notes';
+import type {ReviewPageApi} from '../domain/workforce/review-page';
 import type {WorkforceView} from '../domain/workforce/view';
 
 export type {AgentHostStatus, AgentHostsResult, VmHostView};
@@ -127,7 +128,7 @@ export interface IpcResult {
     [key: string]: unknown;
 }
 
-export interface SwitchboardApi {
+export interface SwitchboardApi extends ReviewPageApi {
     // ── Projects ──
     getProjects(showArchived: boolean): Promise<Project[]>;
     browseFolder(): Promise<string | null>;

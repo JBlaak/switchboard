@@ -108,6 +108,18 @@ _Avoid_: Notice board, inbox, feed
 One item on the board: either prepared work waiting for the user's yes (a drafted review, reply or fix) or something stuck that needs the user. Answered with Yes, Change, No because… or Take over; a Needs you note with Open, Take over or Dismiss. A note whose source moved on drops itself.
 _Avoid_: Card, task, notification, proposal
 
+**Review story**:
+What the Reviewer prepares about one pull request, the user's own or one they are asked to review: why it is there, what changes, how it fits, what can go wrong and whether it is right, each with the code it rests on. A note on the board sums it up and opens its page.
+_Avoid_: Report, summary, walkthrough
+
+**Decision**:
+A question in a review story that only the user can settle, such as a product choice. The user agrees with what the code does or raises it. A bug is a **finding**, not a decision.
+_Avoid_: Open question, to-do
+
+**Raise**:
+Something the user wants said about a pull request, on a decision, a finding or lines of code. Raises wait on the page and go out together: to the session that wrote it for an own pull request, as one review for a colleague's.
+_Avoid_: Remark, feedback
+
 **Huddle**:
 Hires talking to each other about one piece of work: the one doing it asks colleagues what it depends on (Pattie asks Patsy when the user is free, Patsy asks Paz what is still due). The office plays it with the hires walking to each other, behind the real talk; the note it leads to keeps what was said.
 _Avoid_: Meeting (that is the calendar's), chat, thread

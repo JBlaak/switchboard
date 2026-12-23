@@ -41,6 +41,7 @@ import {registerMergeManagerHandlers} from './merge-manager-handlers';
 import {registerScheduleManagerHandlers} from './schedule-manager-handlers';
 import {registerGithubHandlers} from './github-handlers';
 import {registerWorkforceHandlers} from './workforce-handlers';
+import {registerReviewPageHandlers} from './review-page-handlers';
 import type {Container} from '../composition-root';
 
 export function registerIpcHandlers(app: Container): void {
@@ -80,4 +81,5 @@ export function registerIpcHandlers(app: Container): void {
     registerScheduleManagerHandlers(ipc, app);
     registerGithubHandlers(ipc, app);
     registerWorkforceHandlers(ipc, app);
+    registerReviewPageHandlers(ipc, app);
 }

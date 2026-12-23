@@ -175,3 +175,31 @@ test("a note's memory change survives the database, and a row from before it rea
     /* Then */
     assert.deepEqual(read, [{file: 'general.md', diff: '@@ -1 +1 @@\n-a\n+b\n'}, null]);
 });
+
+test('the newest note about a source is found however many came after it, through its index', () => {
+    /* Given */
+    const about = (id: string, key: string, extra: Partial<Note>) => note(id, {source: {key, version: id}, ...extra});
+    const notes = [
+        about('first', 'review:a#1', {createdAt: 1, state: 'done', outcome: 'dismissed', answeredAt: 2}),
+        about('second', 'review:a#1', {createdAt: 3, state: 'done', outcome: 'sent', answeredAt: 4}),
+        about('theirs', 'review:a#1', {createdAt: 5, worker: 'runner'}),
+        ...Array.from({length: 150}, (_, i) => about(`n${i}`, `review:b#${i}`, {createdAt: 10 + i})),
+    ];
+
+    /* When */
+    const read = withStore(
+        `db.prepare("INSERT INTO worker_notes (id, worker, state, note, created_at, updated_at) VALUES ('bad', 'reviewer', 'done', 'not json', 9, 9)").run();
+         for (const n of ${JSON.stringify(notes)}) store.save(n);
+         const {NOTE_SOURCE_KEY} = require(${JSON.stringify(path.join(work, 'schema.js'))});
+         const plan = db.prepare('EXPLAIN QUERY PLAN SELECT id FROM worker_notes WHERE worker = ? AND ' + NOTE_SOURCE_KEY + ' = ? ORDER BY created_at DESC LIMIT 1').all('reviewer', 'x');
+         return {
+             found: store.latestAbout('reviewer', 'review:a#1')?.id,
+             none: store.latestAbout('reviewer', 'review:c#1'),
+             plan: plan.map((row) => row.detail).join(),
+         };`,
+    ) as {found: string; none: null; plan: string};
+
+    /* Then */
+    assert.deepEqual([read.found, read.none], ['second', null]);
+    assert.match(read.plan, /^SEARCH worker_notes USING INDEX idx_worker_notes_source/);
+});

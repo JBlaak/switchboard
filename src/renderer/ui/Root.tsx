@@ -38,6 +38,8 @@ import {ErrandShelf} from './session-list/ErrandShelf';
 import {LandingShelf} from './session-list/LandingShelf';
 import {BoardPage} from './workforce/BoardPage';
 import {DeskPage} from './workforce/DeskPage';
+import {ReviewPage} from './review/ReviewPage';
+import {ReviewToasts} from './review/ReviewToasts';
 import {WorkforceLine} from './workforce/WorkforceLine';
 import {ErrandStrip} from './terminal/ErrandStrip';
 import type {JSX} from 'react';
@@ -79,6 +81,9 @@ export function Root(): JSX.Element | null {
             </Portal>
             <Portal target="desk-page">
                 <DeskPage />
+            </Portal>
+            <Portal target="review-page">
+                <ReviewPage />
             </Portal>
             <Portal target="sidebar-footer">
                 <Footer />
@@ -123,11 +128,12 @@ export function Root(): JSX.Element | null {
             <Portal target="sidebar-workforce">
                 <WorkforceLine />
             </Portal>
-            {/* At the foot of the main area: a drop's upload note, a Land it's toast, then what an archive brings (Undo above the Mark done offer). */}
+            {/* At the foot of the main area: a drop's upload note, a Land it's toast, a review act's Undo, then what an archive brings (Undo above the Mark done offer). */}
             <Portal target="main">
                 <div className="main-floats">
                     <DropUploadToast />
                     <LandToast />
+                    <ReviewToasts />
                     <ArchiveUndoToast />
                     <MarkDoneOffer />
                 </div>

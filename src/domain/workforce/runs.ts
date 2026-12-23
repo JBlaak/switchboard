@@ -24,6 +24,7 @@
  * `--output-format json` prints.
  */
 import {dataBlock} from '../project/queue-errands';
+import {parseCliResult} from '../schedule/outcome';
 import type {JobId} from './catalogue';
 
 /** A look's model when the request does not name one. */
@@ -104,6 +105,12 @@ interface RunFlags {
     readonly maxBudgetUsd?: number | null;
     /** A send after the user's Yes: `SEND_INSTRUCTIONS` instead of `WORKER_INSTRUCTIONS`. */
     readonly sending?: boolean;
+    /** Whose settings are loaded (`JobSpec.settingSources`); absent, the CLI's default. */
+    readonly settingSources?: 'user';
+    /** Refused, whatever the user's settings allow. */
+    readonly deniedTools?: readonly string[];
+    /** The only built-in tools there are, whatever the user's own settings allow. */
+    readonly onlyTools?: readonly string[];
 }
 
 /** Tools as `--allowedTools` takes them: the job's, plus ToolSearch when it reads through connectors. */
@@ -115,9 +122,12 @@ export function runTools(tools: readonly string[], connectors: readonly string[]
 
 function commonFlags(flags: RunFlags): string[] {
     const args = ['--output-format', 'stream-json', '--verbose', '--permission-mode', 'dontAsk'];
+    if (flags.onlyTools) args.push('--tools', flags.onlyTools.join(','));
     const tools = runTools(flags.tools, flags.connectors);
     // With nothing allowed, dontAsk refuses every call; the flag is left out rather than passed empty.
     if (tools.length > 0) args.push('--allowedTools', tools.join(','));
+    if (flags.deniedTools?.length) args.push('--disallowedTools', flags.deniedTools.join(','));
+    if (flags.settingSources) args.push('--setting-sources', flags.settingSources);
     if (flags.connectors.length === 0) {
         args.push('--strict-mcp-config', '--mcp-config', flags.mcpConfigPath ?? '{"mcpServers":{}}');
     }
@@ -269,4 +279,14 @@ export function reconnectNote(connector: string): {title: string; detail: string
             `${connector} needs signing in again, and nobody can do that during a background run. ` +
             'Reconnect it at claude.ai/customize/connectors; until then this source reads as unknown, not as nothing new.',
     };
+}
+
+/** How the CLI words an account that may not run more for now. */
+const USAGE_LIMIT = /\b(hit|reached) your\b.*\blimit\b|\busage limit\b|\bout of usage credits\b|\bcredit balance\b/i;
+
+/** Whether a run was ended by the account's usage limit or its own budget: the next one would be too. */
+export function ranOut(stdout: string): boolean {
+    const ended = parseCliResult(stdout);
+    if (!ended?.isError) return false;
+    return ended.subtype === 'error_max_budget_usd' || USAGE_LIMIT.test(ended.result ?? '');
 }

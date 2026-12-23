@@ -28,6 +28,8 @@ export const STORAGE_KEYS = {
     /** Each project page's expanded plans and Show closed, per project (localStorage; see `project-page-slice`). */
     projectPages: 'projectPages',
     projectOverviews: 'projectOverviews', // The last full overview per project page (localStorage; see `stored-overviews`).
+    /** The review acts still under their Undo, as JSON (localStorage), so a closed window says what it did not do. */
+    reviewActs: 'reviewActs',
 } as const;
 
 /**

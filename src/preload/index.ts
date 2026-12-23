@@ -171,6 +171,23 @@ const api: SwitchboardApi = {
     workforceHire: (worker, answers) => ipcRenderer.invoke(INVOKE.workforceHire, worker, answers),
     workforceCap: () => ipcRenderer.invoke(INVOKE.workforceCap),
     workforceSetCap: (cap) => ipcRenderer.invoke(INVOKE.workforceSetCap, cap),
+
+    // ── The review page ──
+    reviewPage: (noteId) => ipcRenderer.invoke(INVOKE.reviewPage, noteId),
+    reviewFileText: (noteId, path) => ipcRenderer.invoke(INVOKE.reviewFileText, noteId, path),
+    reviewScreenshot: (noteId, name) => ipcRenderer.invoke(INVOKE.reviewScreenshot, noteId, name),
+    reviewAgree: (noteId, id, agreed) => ipcRenderer.invoke(INVOKE.reviewAgree, noteId, id, agreed),
+    reviewRaise: (noteId, raise) => ipcRenderer.invoke(INVOKE.reviewRaise, noteId, raise),
+    reviewUnraise: (noteId, raiseId) => ipcRenderer.invoke(INVOKE.reviewUnraise, noteId, raiseId),
+    reviewExplain: (noteId, question, anchor) => ipcRenderer.invoke(INVOKE.reviewExplain, noteId, question, anchor),
+    reviewSendToSession: (noteId, headSha, extra) =>
+        ipcRenderer.invoke(INVOKE.reviewSendToSession, noteId, headSha, extra),
+    reviewLand: (noteId, headSha) => ipcRenderer.invoke(INVOKE.reviewLand, noteId, headSha),
+    reviewPost: (noteId, headSha, verdict, body) =>
+        ipcRenderer.invoke(INVOKE.reviewPost, noteId, headSha, verdict, body),
+    reviewPostArrived: (noteId, arrived) => ipcRenderer.invoke(INVOKE.reviewPostArrived, noteId, arrived),
+    reviewPrepare: (noteId, deep) => ipcRenderer.invoke(INVOKE.reviewPrepare, noteId, deep),
+    reviewPrepareEnded: (noteId) => ipcRenderer.invoke(INVOKE.reviewPrepareEnded, noteId),
     mergeManagerNotLanded: () => ipcRenderer.invoke(INVOKE.mergeManagerNotLanded),
     mergeManagerHandOff: (vmKey) => ipcRenderer.invoke(INVOKE.mergeManagerHandOff, vmKey),
     mergeManagerBringBack: () => ipcRenderer.invoke(INVOKE.mergeManagerBringBack),

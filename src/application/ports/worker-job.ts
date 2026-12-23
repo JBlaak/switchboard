@@ -23,6 +23,10 @@ export interface WorkCandidate {
     readonly title: string;
     /** What the job needs to draft it, as it shaped it. */
     readonly context: unknown;
+    /** Drafting it runs no model, so it does not count against `DRAFTS_PER_LOOK`. */
+    readonly free?: boolean;
+    /** The job knows of the note this source has and wants it brought up to date all the same. */
+    readonly again?: boolean;
 }
 
 /**
@@ -37,6 +41,8 @@ export type SendResult = {readonly ok: true; readonly link: string | null} | {re
 
 export interface WorkerJob {
     readonly job: JobId;
+    /** Its look runs no model, so it goes on when the share is used up and while its drafts run. */
+    readonly freeLook?: boolean;
     look(): Promise<LookResult>;
     draft(candidate: WorkCandidate): Promise<NoteInput | null>;
     send(note: Note): Promise<SendResult>;

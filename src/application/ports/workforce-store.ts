@@ -11,6 +11,8 @@ export interface WorkforceStore {
     current(since: number): Note[];
     /** A worker's notes, newest first, at most `limit`: its desk's history. */
     history(worker: JobId, limit: number): Note[];
+    /** A worker's newest note about a source, of any version and however long ago; null when it never had one. */
+    latestAbout(worker: JobId, sourceKey: string): Note | null;
     /** Write a note, replacing the one with its id. */
     save(note: Note): void;
     /** Every session a worker runs, by session id. */

@@ -9,6 +9,7 @@
  * launch.
  */
 import type Database from 'better-sqlite3';
+import {NOTE_SOURCE_KEY} from './schema';
 import {isJobId} from '../../domain/workforce/catalogue';
 import {asHuddleLines} from '../../domain/workforce/huddle';
 import type {WorkforceStore} from '../../application/ports/workforce-store';
@@ -66,6 +67,7 @@ function notes(rows: Row[]): Note[] {
 export class SqliteWorkforceStore implements WorkforceStore {
     private readonly currentStatement;
     private readonly historyStatement;
+    private readonly latestStatement;
     private readonly upsert;
     private readonly sessionsStatement;
     private readonly tag;
@@ -80,6 +82,9 @@ export class SqliteWorkforceStore implements WorkforceStore {
         );
         this.historyStatement = db.prepare<[string, number], Row>(
             'SELECT id, note FROM worker_notes WHERE worker = ? ORDER BY created_at DESC LIMIT ?',
+        );
+        this.latestStatement = db.prepare<[string, string], Row>(
+            `SELECT id, note FROM worker_notes WHERE worker = ? AND ${NOTE_SOURCE_KEY} = ? ORDER BY created_at DESC LIMIT 1`,
         );
         this.upsert = db.prepare<
             [
@@ -115,6 +120,11 @@ export class SqliteWorkforceStore implements WorkforceStore {
 
     public history(worker: JobId, limit: number): Note[] {
         return notes(this.historyStatement.all(worker, limit));
+    }
+
+    public latestAbout(worker: JobId, sourceKey: string): Note | null {
+        const row = this.latestStatement.get(worker, sourceKey);
+        return row ? toNote(row) : null;
     }
 
     public save(note: Note): void {

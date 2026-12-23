@@ -1,24 +1,27 @@
 /**
- * Patricia · Reviewer (#575, decisions #562): the pure half of her job.
+ * Patricia · Reviewer (#575): the pure half of what she picks up.
  *
- * - **Picks up** open PRs where the user is a requested reviewer, from one
- *   small GitHub search (`REVIEW_REQUESTS_SEARCH`). A PR is one source,
- *   `review:owner/name#N`, at its head commit, so a push makes a new draft.
- * - **Drafts** in a scratch worktree of the PR's local project: it checks out
- *   the PR head, reads the code and may run its tests, uses the user's own
- *   review skills, and answers with one review as JSON (`parseReviewDraft`).
- * - **Never approves**: a draft's verdict is Comment or Request changes; an
- *   Approve the run might still write becomes Comment, and `send` refuses
- *   anything else.
- * - **Stale** once the PR is no longer asking the user (merged, closed, the
- *   request removed, or the user reviewed it, which removes the request), or
- *   its head moved on. Told from the last search, never from a guess: a
- *   search cut short only tells head moves.
+ * - **Picks up** the user's own open PRs once they are ready (`notReady`),
+ *   and open PRs where their review is requested. A PR is one source,
+ *   `review:owner/name#N`, at its head commit, so a push makes it due again.
+ * - A **stack** is one note, for its bottom PR (`stackBottoms`). A PR whose
+ *   head is a long-lived branch (develop into main) is not a step of one.
+ * - **Trust** (`PreparationFacts.trusted`): only code by the user or a member
+ *   of `TRUSTED_ORGANISATION` is ever read or run. Anyone else's PR gets a
+ *   note that says so, and no run.
+ * - Every note's words come from `storyNoteInput`.
+ *
+ * What a run is asked is in `review-prompts.ts`, the runs themselves in
+ * `StoryRuns`. The review types at the end are what is posted.
  */
-import {dataBlock} from '../project/queue-errands';
-import type {Note, SourceRef} from './notes';
+import {IDLE_MS} from './review-ready';
+import {isStoryNote, storyBrief, storyCounts} from './review-story';
+import type {HuddleLine} from './huddle';
+import type {OwnPullRequestFacts} from './review-ready';
+import type {NotPrepared, StoryNote} from './review-story';
+import type {Note, NoteInput, SourceRef} from './notes';
 
-/** The search for PRs waiting on the user's own review. Draft PRs come along, for staleness, but are not drafted. */
+/** The search for PRs waiting on the user's own review. Draft PRs come along, for staleness, but are not prepared. */
 export const REVIEW_REQUESTS_SEARCH = 'is:pr is:open archived:false user-review-requested:@me sort:updated-desc';
 
 /** At most this many review requests are read per look: more than anyone has waiting. */
@@ -34,6 +37,12 @@ export interface ReviewRequest {
     readonly author: string | null;
     readonly headSha: string;
     readonly isDraft: boolean;
+    readonly headRef: string;
+    readonly baseRef: string;
+    /** Its head is in a fork, so its branch name says nothing about a stack. */
+    readonly crossRepository: boolean;
+    /** When anything last happened on it, epoch ms. */
+    readonly updatedAt: number;
 }
 
 /** One look's review requests; `complete` when the search returned all of them. */
@@ -73,130 +82,230 @@ export interface ReviewDraft extends ReviewBody {
     readonly worktree: string | null;
 }
 
-/** The source of a PR's review: `review:owner/name#12` at its head commit. */
-export function reviewSource(request: Pick<ReviewRequest, 'repository' | 'number' | 'headSha'>): SourceRef {
-    return {key: reviewKey(request.repository, request.number), version: request.headSha};
+/** The source of a PR's note: `review:owner/name#12` at its head commit. */
+export function reviewSource(pr: {
+    readonly repository: string;
+    readonly number: number;
+    readonly headSha: string;
+}): SourceRef {
+    return {key: reviewKey(pr.repository, pr.number), version: pr.headSha};
 }
+
+const KEY_PREFIX = 'review:';
 
 /** Lower-cased, as GitHub names are case-insensitive. */
 export function reviewKey(repository: string, number: number): string {
-    return `review:${repository.toLowerCase()}#${number}`;
+    return `${KEY_PREFIX}${repository.toLowerCase()}#${number}`;
 }
 
-/** "Review ready · #12 · Add dark mode". */
-export function reviewTitle(request: Pick<ReviewRequest, 'number' | 'title'>): string {
-    const title = request.title.trim();
-    return title ? `Review ready · #${request.number} · ${title}` : `Review ready · #${request.number}`;
-}
-
-/** "acme/web · by jane · Request changes · 3 comments". */
-export function reviewDetail(request: Pick<ReviewRequest, 'repository' | 'author'>, review: ReviewBody): string {
-    const parts = [request.repository];
-    if (request.author) parts.push(`by ${request.author}`);
-    parts.push(verdictLabel(review.verdict));
-    parts.push(commentCount(review.comments.length));
-    return parts.join(' · ');
+/** Whether a note is about a PR, not a connector or her memory. */
+export function isReviewNote(note: Pick<Note, 'source'>): boolean {
+    return note.source?.key.startsWith(KEY_PREFIX) === true;
 }
 
 export function verdictLabel(verdict: ReviewVerdict): string {
     return verdict === 'REQUEST_CHANGES' ? 'Request changes' : 'Comment';
 }
 
-export function commentCount(count: number): string {
-    if (count === 0) return 'no inline comments';
-    return count === 1 ? '1 comment' : `${count} comments`;
+// ── What GitHub says of a PR before she prepares it ──
+
+/** Whose code may be read and run: members of this organisation, besides the user. */
+export const TRUSTED_ORGANISATION = 'MoveLab-Studio';
+
+/** The first line of a review Claude posted for the user: such a PR's bugs were looked for already. */
+export const AUTOMATED_REVIEW = '> 🤖 **Claude Code** · automated review';
+
+/** At most this many PRs' facts are read per look, in one request of under ten points. */
+export const FACTS_PER_LOOK = 15;
+
+export interface PullRequestId {
+    readonly repository: string;
+    readonly number: number;
+}
+
+export interface ChangedFile {
+    readonly path: string;
+    readonly lines: number;
+}
+
+/** What decides whether, and how, a PR is prepared. */
+export interface PreparationFacts extends PullRequestId {
+    readonly title: string;
+    readonly url: string;
+    readonly state: 'OPEN' | 'MERGED' | 'CLOSED';
+    readonly isDraft: boolean;
+    readonly author: string | null;
+    /** The user wrote it. */
+    readonly own: boolean;
+    /** The user or a member of `TRUSTED_ORGANISATION` wrote it; false when GitHub does not say. */
+    readonly trusted: boolean;
+    readonly headSha: string;
+    readonly baseSha: string | null;
+    readonly mergeable: OwnPullRequestFacts['mergeable'];
+    readonly checks: OwnPullRequestFacts['checks'];
+    readonly openThreads: number;
+    readonly changesRequested: boolean;
+    /** Epoch ms. */
+    readonly lastCommitAt: number;
+    /** It has a review that opens with `AUTOMATED_REVIEW`. */
+    readonly automatedReview: boolean;
+    readonly changedFiles: number;
+    /** Its first 100 files. */
+    readonly files: readonly ChangedFile[];
+}
+
+// ── Stacks ──
+
+export interface StackedPullRequest extends PullRequestId {
+    readonly headRef: string;
+    readonly baseRef: string;
+    readonly crossRepository: boolean;
 }
 
 /**
- * The review requests worth a draft now: not draft PRs, only in a repository
- * with a local project to check it out in, and not already answered at this
- * head (a No is not asked again, a Sent one not drafted twice).
+ * Branches work is merged into, by their usual names. A PR from one (develop
+ * into main) is not what the PRs into that branch are stacked on. Told by name,
+ * as nothing already read says how long a branch lives.
  */
-export function reviewCandidates(
-    found: readonly ReviewRequest[],
-    hasProject: (repository: string) => boolean,
-    answered: readonly Note[],
-): ReviewRequest[] {
-    const seen = new Set(answered.filter((note) => note.source).map((note) => sourceId(note.source!)));
-    return found.filter(
-        (request) => !request.isDraft && hasProject(request.repository) && !seen.has(sourceId(reviewSource(request))),
-    );
+const LONG_LIVED =
+    /^((main|master|trunk|develop|development|dev|next|staging|stage|acceptance|testing|beta|production|prod|release)|releases?[/-].+)$/i;
+
+/** The PRs that are not on top of another of these, each with how many are above it. */
+export function stackBottoms<T extends StackedPullRequest>(
+    prs: readonly T[],
+): {readonly pr: T; readonly above: number}[] {
+    const on = (pr: T, below: T): boolean =>
+        pr !== below &&
+        !below.crossRepository &&
+        !LONG_LIVED.test(below.headRef) &&
+        pr.repository.toLowerCase() === below.repository.toLowerCase() &&
+        pr.baseRef === below.headRef;
+    return prs
+        .filter((pr) => !prs.some((below) => on(pr, below)))
+        .map((pr) => {
+            const stack = new Set<T>([pr]);
+            // A Set's iteration also visits what is added during it.
+            for (const below of stack) for (const next of prs) if (on(next, below)) stack.add(next);
+            return {pr, above: stack.size - 1};
+        });
 }
 
-function sourceId(source: SourceRef): string {
-    return `${source.key}@${source.version ?? ''}`;
+// ── How deep ──
+
+const LARGE_LINES = 1_000;
+const LARGE_FILES = 40;
+
+/** Written by a tool: says nothing about how much there is to review. */
+const GENERATED =
+    /(^|\/)(package-lock\.json|composer\.lock|yarn\.lock|pnpm-lock\.yaml|Podfile\.lock|Package\.resolved)$|(^|\/)(dist|build|__snapshots__|vendor|node_modules)\//;
+/** Text and tests of a risky part are not the risky part. */
+const HARMLESS = /\.(md|txt|png|svg)$|(^|\/)([Tt]ests?|androidTest|__tests__)\/|(\.(test|spec)|Tests?)\.[a-z]+$/;
+const RISKY_WORDS = new Set([
+    ...['auth', 'authentication', 'authorization', 'oauth', 'login', 'signin', 'password', 'passkey', 'sso'],
+    ...['payment', 'payments', 'billing', 'checkout', 'stripe', 'mollie', 'subscription', 'subscriptions'],
+    ...['migration', 'migrations'],
+    ...['bluetooth', 'ble', 'gatt'],
+]);
+
+/** Whether a PR is large or touches sign-in, payments, data migrations or Bluetooth: she reviews it in full. */
+export function needsDeepReview(pr: Pick<PreparationFacts, 'files' | 'changedFiles'>): boolean {
+    const written = pr.files.filter((file) => !GENERATED.test(file.path));
+    // Past the files that were read, count the rest as written.
+    if (written.length + (pr.changedFiles - pr.files.length) > LARGE_FILES) return true;
+    if (written.reduce((sum, file) => sum + file.lines, 0) > LARGE_LINES) return true;
+    return written.some((file) => !HARMLESS.test(file.path) && isRiskyPath(file.path));
+}
+
+function isRiskyPath(path: string): boolean {
+    const words = path
+        .replace(/([a-z0-9])([A-Z])/g, '$1 $2')
+        .toLowerCase()
+        .split(/[^a-z0-9]+/);
+    return words.some((word, i) => RISKY_WORDS.has(word) || (word === 'sign' && words[i + 1] === 'in'));
+}
+
+// ── Notes ──
+
+export function storyTitle(note: Pick<StoryNote, 'number' | 'prTitle'>): string {
+    return [`#${note.number}`, note.prTitle.trim()].filter(Boolean).join(' · ');
+}
+
+/** The note she puts up for a PR, from what it carries and what was said for it. */
+export function storyNoteInput(
+    note: StoryNote,
+    sessionId: string | null,
+    huddle: readonly HuddleLine[] | null = null,
+): NoteInput {
+    const counts = storyCounts(note);
+    return {
+        worker: 'reviewer',
+        kind: 'prepared',
+        title: storyTitle(note),
+        detail: [storyBrief(note), counts].filter(Boolean).join(' · '),
+        draft: note,
+        source: reviewSource(note),
+        sessionId,
+        afterStale: true,
+        ...(huddle ? {huddle} : {}),
+    };
 }
 
 /**
- * Whether a review note's PR moved on, from the last search (taken at
- * `readAt`). Unknown is never stale: no search yet, or one older than the
- * note, says nothing about it.
+ * Whether nothing is left to prepare of a PR at this head: its note was
+ * answered, or it has a story, or her runs gave up on it, or it is not hers to
+ * read. A note that only waits (idle, out of share) leaves it open, and so
+ * does one that went stale: a PR that is back was never answered.
  */
-export function reviewStale(note: Note, search: (ReviewRequests & {readonly readAt: number}) | null): boolean {
-    if (!search || !note.source || search.readAt < note.createdAt) return false;
-    const now = search.requests.find((request) => reviewKey(request.repository, request.number) === note.source!.key);
-    if (now) return note.source.version !== null && now.headSha !== note.source.version;
-    // Not asked any more: merged, closed, request removed, or reviewed. Only a full search can say so.
-    return search.complete;
+export function isSettled(note: Note | undefined, headSha: string): boolean {
+    if (!note || note.source?.version !== headSha) return false;
+    if (note.state === 'done') return note.outcome !== 'stale';
+    if (!isStoryNote(note.draft)) return false;
+    const why = note.draft.notPrepared?.why;
+    return note.draft.story !== null || why === 'failed' || why === 'external';
 }
 
-// ── The run ──
-
-/** The draft session's first line: what to review and how to answer. Outside text goes in the data block. */
-export function reviewTask(request: ReviewRequest): {task: string; data: string} {
-    const task = [
-        `Review pull request #${request.number} of ${request.repository} as the user would, for them to post.`,
-        '',
-        'First check out its head in this worktree:',
-        `  git fetch origin pull/${request.number}/head`,
-        `  git checkout --detach ${request.headSha}`,
-        `Then read the change (gh pr view ${request.number} --repo ${request.repository}, gh pr diff ${request.number} --repo ${request.repository}),`,
-        "read the code around it and run its tests when that helps. Use the user's installed review skills",
-        'for how to review. Never post, comment, approve or push anything: the user decides what is sent.',
-        '',
-        REVIEW_ANSWER,
-    ].join('\n');
-    const data = [`Title: ${request.title}`, `Author: ${request.author ?? 'unknown'}`, `URL: ${request.url}`].join(
-        '\n',
+/** Whether the note already says there is no story at this head, and why. */
+export function saysNotPrepared(note: Note | undefined, headSha: string, why: NotPrepared | null): boolean {
+    return (
+        note?.state === 'for-you' &&
+        note.source?.version === headSha &&
+        isStoryNote(note.draft) &&
+        note.draft.story === null &&
+        (note.draft.notPrepared?.why ?? null) === why
     );
-    return {task, data};
 }
 
-/** How the run answers, in every turn. */
-export const REVIEW_ANSWER = [
-    'End with your review as one JSON object in a ```json fenced block, and nothing after it:',
-    '{"summary": "<the review body, Markdown>", "verdict": "COMMENT" or "REQUEST_CHANGES",',
-    ' "comments": [{"path": "<file>", "line": <line in the new file>, "side": "RIGHT", "body": "<comment>"}]}',
-    'Use REQUEST_CHANGES only for problems that must be fixed before merging. Never APPROVE.',
-    'Comment only on lines that are in the diff.',
-].join('\n');
-
-/** The first turn's instruction. */
-export const REVIEW_INSTRUCTION = 'Review the pull request as described above and answer with the review JSON.';
-
-/** A Change's turn: the user's instruction, then the whole review again. */
-export function redraftInstruction(instruction: string): string {
-    return [
-        'The user read your review and asks you to change it:',
-        dataBlock('CHANGE', instruction),
-        'Redraft the whole review with that change. ' + REVIEW_ANSWER,
-    ].join('\n\n');
+/** A review request nothing happened on for a week. */
+export function isIdleRequest(request: Pick<ReviewRequest, 'updatedAt'>, now: number): boolean {
+    return now - request.updatedAt > IDLE_MS;
 }
 
-/** Her next turn once her colleagues answered: what was said, as data, then the review again. */
-export function saidInstruction(help: {readonly prompt: string; readonly data: string | null}): string {
-    return [
-        help.prompt,
-        ...(help.data ? [dataBlock('SAID', help.data)] : []),
-        'Otherwise finish the review. ' + REVIEW_ANSWER,
-    ].join('\n\n');
+/**
+ * Whether a colleague's PR stopped asking for the user's review: merged,
+ * closed, the request removed, or reviewed. Only a full search made after
+ * the note can say so. A push is not stale: she reads the new commits.
+ */
+export function requestGone(note: Note, search: (ReviewRequests & {readonly readAt: number}) | null): boolean {
+    if (!search || !search.complete || search.readAt < note.createdAt) return false;
+    return !search.requests.some((request) => reviewKey(request.repository, request.number) === note.source?.key);
 }
+
+// ── Trying again ──
+
+/**
+ * How long a head rests after each run on it that did not finish (a usage
+ * limit, its time limit, a process that failed). Together longer than a
+ * five-hour usage limit; the run after the last one is the last.
+ */
+export const RETRY_AFTER_MS: readonly number[] = [60 * 60_000, 6 * 60 * 60_000];
+
+// ── A colleague's question ──
 
 /** A colleague's question about pull requests, answered as `rules` say (`colleagueLines`); hers and the question are data. */
 export function reviewsPrompt(rules: readonly string[]): string {
     return [
-        "You are the user's Reviewer. The data block holds the pull requests waiting on the user's review, the reviews you",
-        'drafted that wait on the user, and a question a colleague working on something for the user asks you.',
+        "You are the user's Reviewer. The data block holds the pull requests waiting on the user's review, the ones you",
+        'prepared that wait on the user, and a question a colleague working on something for the user asks you.',
         'Answer it from those alone: whether a change is still in review, and what stands in its way.',
         ...rules,
     ].join('\n');
@@ -210,75 +319,12 @@ export function reviewsData(
     return [
         '--- Waiting on the user\u2019s review ---',
         ...requests.map((r) => `- ${r.repository}#${r.number} · ${r.title} · by ${r.author ?? 'unknown'}`),
-        '--- Reviews drafted ---',
+        '--- Prepared for the user ---',
         ...notes.map((note) => `- ${note.title} · ${note.detail}`),
     ].join('\n');
 }
 
-// ── Parsing ──
-
-/**
- * The review in a run's final text: the last ```json block, else the last
- * JSON object in it. Null when there is none, or it has no summary and no
- * comment to post. An APPROVE or unknown verdict becomes COMMENT.
- */
-export function parseReviewDraft(text: string | null): ReviewBody | null {
-    if (!text) return null;
-    for (const candidate of jsonCandidates(text)) {
-        const body = toReviewBody(candidate);
-        if (body) return body;
-    }
-    return null;
-}
-
-function jsonCandidates(text: string): unknown[] {
-    const found: unknown[] = [];
-    const fences = [...text.matchAll(/```(?:json)?\s*\n([\s\S]*?)```/g)].map((match) => match[1]);
-    for (const block of fences.reverse()) {
-        const value = tryJson(block);
-        if (value !== undefined) found.push(value);
-    }
-    const start = text.lastIndexOf('{"summary"');
-    const loose = text.indexOf('{');
-    for (const at of [start, loose]) {
-        if (at < 0) continue;
-        const end = text.lastIndexOf('}');
-        if (end > at) {
-            const value = tryJson(text.slice(at, end + 1));
-            if (value !== undefined) found.push(value);
-        }
-    }
-    return found;
-}
-
-function tryJson(text: string): unknown {
-    try {
-        return JSON.parse(text.trim()) as unknown;
-    } catch {
-        return undefined;
-    }
-}
-
-function toReviewBody(value: unknown): ReviewBody | null {
-    if (typeof value !== 'object' || value === null) return null;
-    const raw = value as {summary?: unknown; verdict?: unknown; comments?: unknown};
-    const summary = typeof raw.summary === 'string' ? raw.summary.trim() : '';
-    const comments = Array.isArray(raw.comments)
-        ? raw.comments.map(toComment).filter((c): c is ReviewComment => c !== null)
-        : [];
-    if (!summary && comments.length === 0) return null;
-    return {summary, verdict: raw.verdict === 'REQUEST_CHANGES' ? 'REQUEST_CHANGES' : 'COMMENT', comments};
-}
-
-function toComment(value: unknown): ReviewComment | null {
-    if (typeof value !== 'object' || value === null) return null;
-    const raw = value as {path?: unknown; line?: unknown; side?: unknown; body?: unknown};
-    const path = typeof raw.path === 'string' ? raw.path.trim().replace(/^\/+/, '') : '';
-    const line = typeof raw.line === 'number' ? raw.line : Number(raw.line);
-    const body = typeof raw.body === 'string' ? raw.body.trim() : '';
-    if (!path || !Number.isSafeInteger(line) || line < 1 || !body) return null;
-    return {path, line, side: raw.side === 'LEFT' ? 'LEFT' : 'RIGHT', body};
-}
+// ── What is posted ──
 
 /** Whether a note's draft is one of Patricia's reviews, fit to post. */
 export function isReviewDraft(draft: unknown): draft is ReviewDraft {

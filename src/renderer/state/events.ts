@@ -23,6 +23,8 @@ import type {SessionWorkDiff, SessionWorkSnapshot} from '../../domain/session-wo
 import type {DiffMode, ImageDefaults, ReviewKind, WorkTab} from './session-work-slice';
 import type {PlanSource, SessionPlansAnswer} from './plan-slice';
 import type {ProjectView} from './main-area-slice';
+import type {ReviewDraftText, StartedAct} from './review-slice';
+import type {Raise, ReviewPageView, ReviewState} from '../../domain/workforce/review-page';
 import type {IssueKey, Plan} from '../../domain/plan/model';
 import type {IssueSessionStart} from '../../domain/plan/issue-session';
 import type {ImageMode} from '../ui/session-work/image-compare/modes/types';
@@ -380,6 +382,28 @@ export type LocalEvent =
     /** A worker's desk (#574): from the office or the board's Doing now; closed back to where it came from. */
     | {type: 'deskOpened'; worker: JobId; from: 'office' | 'board'}
     | {type: 'deskClosed'}
+    /** One PR's review page, from its note on the board or J/K; closed back to the board. */
+    | {type: 'reviewOpened'; noteId: string}
+    | {type: 'reviewClosed'}
+    // What the user does with a review story; see `review-slice`.
+    /** Main answered with a story's page. */
+    | {type: 'reviewLoaded'; view: ReviewPageView}
+    /** Main took an agree, a raise or its removal. */
+    | {type: 'reviewStateChanged'; noteId: string; state: ReviewState}
+    | {type: 'reviewDraftChanged'; noteId: string; draft: Partial<ReviewDraftText>}
+    /** Raise it was opened, or typed in: kept until it is raised or cancelled. */
+    | {type: 'reviewRaiseTyped'; noteId: string; raise: Raise}
+    /** Cancelled (null), or main kept this text of it. */
+    | {type: 'reviewRaiseClosed'; noteId: string; id: string; kept: string | null}
+    /** Land it, Send or Post was pressed: it waits under its Undo. */
+    | {type: 'reviewActStarted'; act: StartedAct}
+    | {type: 'reviewActUndone'; id: string}
+    /** Its Undo time is over: it goes to main. */
+    | {type: 'reviewActSending'; id: string}
+    | {type: 'reviewActFinished'; id: string; error: string | null}
+    /** Acts the last window closed on before they were done. */
+    | {type: 'reviewActsLost'; acts: readonly StartedAct[]}
+    | {type: 'reviewNoticeClosed'; id: string}
     // Asking Patch on the empty screen (#135); see `ask-slice`.
     /** The user typed in the box. */
     | {type: 'askTextChanged'; text: string}

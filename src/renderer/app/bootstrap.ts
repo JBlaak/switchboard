@@ -43,6 +43,7 @@ import {installVms} from '../ui/vms/install-vms';
 import {installSessionTask} from '../ui/session-task/install-session-task';
 import {installInbox} from '../ui/inbox/install-inbox';
 import {installWorkforce} from '../ui/workforce/install-workforce';
+import {installReview} from '../ui/review/install-review';
 import {installIssueManager} from '../ui/issue-manager/install-issue-manager';
 import {installMergeManager} from '../ui/merge-manager/install-merge-manager';
 import {installMergeManagerPage} from '../ui/merge-manager/install-merge-manager-page';
@@ -90,6 +91,7 @@ export function bootstrap(): void {
     installScheduleManagerPage();
     installScheduleCreate();
     installWorkforce();
+    installReview();
     installGithubBudget();
     installPollPace();
     followColorSchemeInTerminals();

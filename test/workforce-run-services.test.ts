@@ -217,6 +217,30 @@ test('a draft makes a scratch worktree, seeds its session there and resumes it',
     assert.deepEqual([draft.status, draft.text, draft.worktree], ['done', 'Two comments', h.worktrees[0]]);
 });
 
+test('a second session beside a draft works in its folder and makes no worktree of its own', async () => {
+    /* Given */
+    const h = headless();
+
+    /* When */
+    const pending = h.run.draft({
+        job: 'reviewer',
+        name: 'Patricia draft',
+        start: {kind: 'beside', cwd: '/repo/.claude/worktrees/worker-reviewer-1', task: 'Disprove these', data: 'f1'},
+        instruction: 'Check them',
+        tools: ['Read'],
+        connectors: [],
+    });
+    await flush();
+    h.runner.started[0].end({stdout: result('{}')});
+    const draft = await pending;
+
+    /* Then */
+    assert.deepEqual(h.worktrees, []);
+    assert.equal(h.runner.started[0].cwd, '/repo/.claude/worktrees/worker-reviewer-1');
+    assert.match(JSON.stringify(h.seeded[0].lines), /Disprove these/);
+    assert.equal(draft.worktree, null);
+});
+
 // ── WorkerRuns ──
 
 function fakeBudget(gate: Gate = {ok: true}) {
@@ -296,6 +320,8 @@ test("a look runs with the worker's own tools and budget, and goes in the ledger
         systemPrompt: null,
         maxBudgetUsd: 0.75,
         cwd: '/home',
+        settingSources: 'user',
+        deniedTools: [...jobSpec('reviewer').deniedTools!, 'Agent'],
     });
     assert.deepEqual(
         budget.recorded.map((e) => [e.worker, e.step, e.costUsd, e.weekBefore, e.weekAfter, e.quiet]),
@@ -558,6 +584,45 @@ test("a draft's session is tagged as the worker's, and a failed draft says why",
     assert.deepEqual(workforce.tagged, [['d1', 'reviewer']]);
 });
 
+test('a draft ended by the usage limit or its own budget says no other can run now; a plain failure does not', async () => {
+    /* Given */
+    const h = headless();
+    const runs = new WorkerRuns({
+        headless: h.run,
+        budget: fakeBudget(),
+        workforce: fakeWorkforce(),
+        lookCwd: '/home',
+        log: silentLog,
+    });
+    const ended = (extra: object) => JSON.stringify({type: 'result', is_error: true, ...extra});
+    const endings = [
+        {stdout: ended({subtype: 'success', result: "You've hit your session limit · resets 3am"}), exitCode: 1},
+        {stdout: ended({subtype: 'success', result: 'Claude AI usage limit reached|1700000000'}), exitCode: 1},
+        {stdout: ended({subtype: 'error_max_budget_usd'}), exitCode: 1},
+        {stdout: ended({subtype: 'success', result: 'API Error: 500'}), exitCode: 1},
+        {stdout: result('The page says when you hit your usage limit.'), exitCode: 0},
+    ];
+
+    /* When */
+    const answers = [];
+    for (const [i, ending] of endings.entries()) {
+        const pending = runs.draft({
+            worker: 'reviewer',
+            start: {kind: 'beside', cwd: '/repo', task: 'Review'},
+            instruction: 'Draft',
+        });
+        await flush();
+        h.runner.started[i].end(ending);
+        answers.push(await pending);
+    }
+
+    /* Then */
+    assert.deepEqual(
+        answers.map((answer) => ('error' in answer ? (answer.ranOut ?? false) : 'ok')),
+        [true, true, true, false, 'ok'],
+    );
+});
+
 test("a draft that brings its own memory block runs with it instead of the worker's general memory", async () => {
     /* Given */
     const drafts: {systemPrompt?: string | null}[] = [];
@@ -754,4 +819,109 @@ test('work out of share does not start, and a session that cannot start leaves t
     assert.equal(out.starts.length, 0);
     assert.deepEqual(failed, {ok: false, reason: 'no PTY'});
     assert.equal(broken.store.all()[0].stoppedWhy, 'no PTY');
+});
+
+/** Worker runs over the real headless runs, their processes ended by hand. */
+function handRuns() {
+    const h = headless();
+    const runs = new WorkerRuns({
+        headless: h.run,
+        budget: fakeBudget(),
+        workforce: fakeWorkforce(),
+        lookCwd: '/home',
+        log: silentLog,
+    });
+    return {h, runs};
+}
+
+test('every Reviewer run loads only the user settings and may write nothing to GitHub; only a deep one gets agents', async () => {
+    /* Given */
+    const {h, runs} = handRuns();
+    const goOn = (sessionId: string) => ({kind: 'continue', sessionId, cwd: '/w'}) as const;
+
+    /* When */
+    void runs.look({worker: 'reviewer', prompt: 'Anything?'});
+    void runs.draft({worker: 'reviewer', start: goOn('s1'), instruction: 'Go on'});
+    void runs.draft({worker: 'reviewer', start: goOn('s2'), instruction: 'In full', deep: true});
+    void runs.look({worker: 'secretary', prompt: 'Any meetings?'});
+    await flush();
+
+    /* Then */
+    const argsOf = (match: string) =>
+        h.runner.started.map((s) => s.args).find((args) => args.some((arg) => arg.includes(match)))!;
+    const flag = (args: readonly string[], name: string) => args[args.indexOf(name) + 1].split(',');
+    const deep = argsOf('In full');
+    for (const args of [argsOf('Anything?'), argsOf('Go on'), deep]) {
+        assert.deepEqual(flag(args, '--setting-sources'), ['user']);
+        for (const tool of ['Bash(gh api:*)', 'Bash(gh pr review:*)', 'Bash(gh pr comment:*)', 'Bash(git push:*)']) {
+            assert.ok(flag(args, '--disallowedTools').includes(tool), tool);
+        }
+        assert.equal(flag(args, '--disallowedTools').includes('Agent'), args !== deep);
+        assert.equal(flag(args, '--allowedTools').includes('Agent'), args === deep);
+    }
+    assert.equal(argsOf('Any meetings?').includes('--setting-sources'), false);
+});
+
+test('two turns in one session never overlap: the second waits, also when the first fails; another session does not', async () => {
+    /* Given */
+    const {h, runs} = handRuns();
+    const turn = (sessionId: string, instruction: string) =>
+        runs.draft({worker: 'reviewer', start: {kind: 'continue', sessionId, cwd: '/w'}, instruction});
+    const instructions = () => h.runner.started.map((s) => s.args[3]);
+
+    /* When */
+    const first = turn('s1', 'Read the push');
+    const second = turn('s1', 'Explain this');
+    void turn('s2', 'Elsewhere');
+    await flush();
+    const during = instructions();
+    h.runner.started[0].end({exitCode: 1, stdout: ''});
+    const failed = await first;
+    await flush();
+    const after = instructions();
+    h.runner.started[2].end({stdout: result('Because.')});
+    const answered = await second;
+
+    /* Then */
+    assert.deepEqual(during, ['Read the push', 'Elsewhere']);
+    assert.ok('error' in failed);
+    assert.deepEqual(after, ['Read the push', 'Elsewhere', 'Explain this']);
+    assert.equal('ok' in answered && answered.text, 'Because.');
+});
+
+test('a run past the gate starts out of share and without a budget; a gated one is refused and says so', async () => {
+    /* Given */
+    const drafts: {maxBudgetUsd?: number | null}[] = [];
+    const budget = fakeBudget({stop: 'share', until: null});
+    const runs = new WorkerRuns({
+        headless: {
+            look: async () => doneResult(),
+            draft: async (request) => {
+                drafts.push(request);
+                return doneResult();
+            },
+        },
+        budget,
+        workforce: fakeWorkforce(),
+        lookCwd: '/home',
+        log: silentLog,
+    });
+    const request = {
+        worker: 'reviewer',
+        start: {kind: 'new', projectPath: '/repo', task: 'Read it'},
+        instruction: 'Go',
+    } as const;
+
+    /* When */
+    const gated = await runs.draft(request);
+    const asked = await runs.draft({...request, ungated: true});
+
+    /* Then */
+    assert.equal('refused' in gated && gated.refused, true);
+    assert.equal('ok' in asked, true);
+    assert.deepEqual(
+        drafts.map((d) => d.maxBudgetUsd),
+        [null],
+    );
+    assert.equal(budget.recorded.length, 1);
 });

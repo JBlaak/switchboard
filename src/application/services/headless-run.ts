@@ -28,6 +28,7 @@ import {
     draftWorktree,
     DRAFT_LIMIT_MINUTES,
     lookArgs,
+    ranOut,
     workerPrompt,
 } from '../../domain/workforce/runs';
 import type {ConnectorStatus} from '../../domain/workforce/runs';
@@ -89,6 +90,8 @@ export interface HeadlessResult {
     readonly status: RunOutcome['status'];
     /** Why it failed or stopped; null when done. */
     readonly reason: string | null;
+    /** The account's usage limit or the run's own budget ended it. */
+    readonly ranOut?: true;
     /** The run's final text (the result envelope's `result`). */
     readonly text: string | null;
     readonly cost: CliCost | null;
@@ -118,6 +121,12 @@ interface WorkerRunBase {
     readonly maxBudgetUsd?: number | null;
     /** A send after the user's Yes (`SEND_INSTRUCTIONS`); looks only. */
     readonly sending?: boolean;
+    /** Whose Claude settings it loads; absent, the CLI's default. */
+    readonly settingSources?: 'user';
+    /** Refused, whatever the user's settings allow. */
+    readonly deniedTools?: readonly string[];
+    /** The only built-in tools there are, whatever the user's settings allow. */
+    readonly onlyTools?: readonly string[];
 }
 
 export interface HeadlessLook extends WorkerRunBase {
@@ -133,10 +142,12 @@ export interface HeadlessDraft extends WorkerRunBase {
     /**
      * A new draft: the project it works on in a scratch worktree, and the task
      * seeded as the session's first line (with its outside text in a data
-     * block). A Change: the draft's session and folder to continue.
+     * block). A Change: the draft's session and folder to continue. `beside`:
+     * a session of its own in the folder an earlier draft made.
      */
     readonly start:
         | {readonly kind: 'new'; readonly projectPath: string; readonly task: string; readonly data?: string | null}
+        | {readonly kind: 'beside'; readonly cwd: string; readonly task: string; readonly data?: string | null}
         | {readonly kind: 'continue'; readonly sessionId: string; readonly cwd: string};
     /** What this turn asks. */
     readonly instruction: string;
@@ -264,13 +275,16 @@ export class HeadlessRun {
             cwd = request.start.cwd;
             sessionId = request.start.sessionId;
         } else {
-            const made = await this.makeWorktree(
-                request.start.projectPath,
-                draftWorktree(request.start.projectPath, request.job, clock.now()),
-            );
-            if ('error' in made) return this.failed(made.error, request.connectors);
-            cwd = made.path ?? request.start.projectPath;
-            worktree = made.path;
+            if (request.start.kind === 'beside') cwd = request.start.cwd;
+            else {
+                const made = await this.makeWorktree(
+                    request.start.projectPath,
+                    draftWorktree(request.start.projectPath, request.job, clock.now()),
+                );
+                if ('error' in made) return this.failed(made.error, request.connectors);
+                cwd = made.path ?? request.start.projectPath;
+                worktree = made.path;
+            }
             sessionId = ids.newId();
             this.seed(encodeProjectPath(cwd), sessionId, {
                 cwd,
@@ -302,6 +316,7 @@ export class HeadlessRun {
                     resolve({
                         status: outcome.status,
                         reason: outcome.reason,
+                        ...(ranOut(ending.stdout) ? {ranOut: true} : {}),
                         text: outcome.report,
                         cost: parseCliCost(ending.stdout),
                         connectors: connectorHealth(ending.stdout, connectors),

@@ -16,6 +16,8 @@
 import {asArchiveDraft} from './correspondent';
 import {isTalkNote} from './desk';
 import {isMemoryNote} from './notes';
+import {isStoryNote} from './review-story';
+import {canPrepare} from './review-view';
 import {secretaryYesLabel} from './secretary';
 import type {BreakState} from './break';
 import type {JobId} from './catalogue';
@@ -53,11 +55,12 @@ export function canChange(note: Pick<Note, 'worker' | 'draft'>): boolean {
     return !isArchiveNote(note);
 }
 
-/** What answers a note on the board: a prepared note's four, a Needs you note's three, or a memory change's. */
-export type NoteActions = 'prepared' | 'needs-you' | 'memory';
+/** What answers a note on the board: a prepared note's four, a Needs you note's three, a review story's, or a memory change's. */
+export type NoteActions = 'prepared' | 'needs-you' | 'story' | 'memory';
 
 export function noteActions(note: Note): NoteActions {
     if (isMemoryNote(note)) return 'memory';
+    if (isStoryNote(note.draft)) return 'story';
     return note.kind === 'prepared' ? 'prepared' : 'needs-you';
 }
 
@@ -169,16 +172,20 @@ export function tonightRuns(
 /** What a key does on the board, for the chosen note. */
 export type BoardKeyAction =
     | {readonly kind: 'step'; readonly step: 1 | -1}
-    | {readonly kind: 'yes' | 'change' | 'no' | 'takeOver' | 'open' | 'dismiss'; readonly noteId: string};
+    | {
+          readonly kind: 'yes' | 'change' | 'no' | 'takeOver' | 'open' | 'dismiss' | 'openReview' | 'land' | 'prepare';
+          readonly noteId: string;
+      };
 
 /** The letters the board keeps for itself, even with no note chosen: N is No, never a quick session. */
-export const BOARD_LETTERS: ReadonlySet<string> = new Set(['j', 'k', 'y', 'c', 'n', 't', 'o', 'd']);
+export const BOARD_LETTERS: ReadonlySet<string> = new Set(['j', 'k', 'y', 'c', 'n', 't', 'o', 'd', 'l', 'p']);
 
 /**
  * A key on the board: J/K (or ↓/↑) move through the notes for you; on a
  * prepared note Y yes, C change, N no, T take over, D dismiss; on a Needs
- * you note O (or ⏎) open, T take over, D dismiss. A memory note takes none of them:
- * its buttons answer it.
+ * you note O (or ⏎) open, T take over, D dismiss; on a review story O (or ⏎)
+ * open its page, L land it (the user's own PR), P prepare it (when it is not),
+ * D dismiss. A memory note takes none of them: its buttons answer it.
  */
 export function boardKeyAction(key: string, note: Note | null): BoardKeyAction | null {
     if (key === 'j' || key === 'ArrowDown') return {kind: 'step', step: 1};
@@ -186,6 +193,12 @@ export function boardKeyAction(key: string, note: Note | null): BoardKeyAction |
     if (!note) return null;
     const actions = noteActions(note);
     if (actions === 'memory') return null;
+    if (isStoryNote(note.draft)) {
+        if (key === 'o' || key === 'Enter') return {kind: 'openReview', noteId: note.id};
+        if (key === 'l') return note.draft.owner === 'own' ? {kind: 'land', noteId: note.id} : null;
+        if (key === 'p') return canPrepare(note.draft) && !note.redrafting ? {kind: 'prepare', noteId: note.id} : null;
+        return key === 'd' ? {kind: 'dismiss', noteId: note.id} : null;
+    }
     if (key === 't') return {kind: 'takeOver', noteId: note.id};
     if (key === 'd') return {kind: 'dismiss', noteId: note.id};
     if (actions === 'prepared') {
@@ -196,6 +209,36 @@ export function boardKeyAction(key: string, note: Note | null): BoardKeyAction |
     }
     if (key === 'o' || key === 'Enter') return note.sessionId ? {kind: 'open', noteId: note.id} : null;
     return null;
+}
+
+/** The key legend: what the letters do on the chosen note. */
+export function boardKeys(note: Note | null): readonly (readonly [key: string, does: string])[] {
+    const actions = note ? noteActions(note) : 'memory';
+    if (note && isStoryNote(note.draft)) {
+        return [
+            ['O', 'open'],
+            ...(note.draft.owner === 'own' ? [['L', 'land it'] as const] : []),
+            ...(canPrepare(note.draft) ? [['P', 'prepare it'] as const] : []),
+            ['D', 'dismiss'],
+        ];
+    }
+    if (actions === 'prepared') {
+        return [
+            ['Y', 'yes'],
+            ['C', 'change'],
+            ['N', 'no, because…'],
+            ['T', 'take over'],
+            ['D', 'dismiss'],
+        ];
+    }
+    if (actions === 'needs-you') {
+        return [
+            ['O', 'open'],
+            ['T', 'take over'],
+            ['D', 'dismiss'],
+        ];
+    }
+    return [];
 }
 
 /** The next note's id from `current`, J/K style: the first when none is chosen, kept at the ends. */

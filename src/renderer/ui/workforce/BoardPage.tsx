@@ -12,7 +12,9 @@
  * (and Keep it till morning on battery).
  *
  * Keys, while it has the focus and never in a field (`boardKeyAction`): J/K
- * through the notes, Y yes, C change, N no, T take over, O open, D dismiss.
+ * through the notes, Y yes, C change, N no, T take over, O open, D dismiss, and
+ * on a review story L land it and P prepare it; the legend shows what works on
+ * the chosen note.
  * Esc leaves a field or a box first.
  *
  * Shown only once the office is (ground rule 2); if the office goes away
@@ -22,6 +24,7 @@ import {useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState} from
 import {
     BOARD_LETTERS,
     boardKeyAction,
+    boardKeys,
     breakExplanation,
     breakReason,
     clock,
@@ -41,6 +44,9 @@ import {MoonIcon} from './MoonIcon';
 import {MemoryDiffBlock} from './MemoryDiffBlock';
 import {backToWork, closeBoard, giveThemABreak, noteAnswers, openNoteSession} from './board-actions';
 import {openDesk} from './desk-actions';
+import {isStoryNote} from '../../../domain/workforce/review-story';
+import {storyVersion} from '../../../domain/workforce/review-view';
+import {landQuestion, openReview, prepare, startAct} from '../review/review-actions';
 import type {JSX, KeyboardEvent} from 'react';
 import type {BreakState} from '../../../domain/workforce/break';
 import type {Note} from '../../../domain/workforce/notes';
@@ -66,6 +72,11 @@ function Board(): JSX.Element {
 
     const [selected, setSelected] = useState<string | null>(null);
     const [box, setBox] = useState<{noteId: string; box: NoteBox} | null>(null);
+    /** What Land it asked on a review story, until it is answered. */
+    const [asked, setQuestion] = useState<{noteId: string; story: string; text: string} | null>(null);
+    // A yes is to the story that was asked about, not to one that came after.
+    const about = asked && view.forYou.find((note) => note.id === asked.noteId)?.draft;
+    const question = asked && isStoryNote(about) && storyVersion(about) === asked.story ? asked : null;
     const [busy, setBusy] = useState<ReadonlySet<string>>(new Set());
     const [notice, setNotice] = useState<string | null>(null);
 
@@ -124,6 +135,33 @@ function Board(): JSX.Element {
             },
             dismiss: (id) => void run(id, () => noteAnswers.dismiss(id)),
             open: openNoteSession,
+            openReview,
+            land: (id, sure) => {
+                const draft = view.forYou.find((note) => note.id === id)?.draft;
+                if (!isStoryNote(draft)) return;
+                setSelected(id);
+                setQuestion(null);
+                void run(id, async () => {
+                    if (!sure) {
+                        const {question: text, refused} = await landQuestion(id, draft);
+                        if (refused) return refused;
+                        if (text) {
+                            setQuestion({noteId: id, story: storyVersion(draft), text});
+                            return null;
+                        }
+                    }
+                    return startAct(id, draft, {kind: 'land'});
+                });
+                root.current?.focus({preventScroll: true});
+            },
+            keepOff: () => {
+                setQuestion(null);
+                root.current?.focus({preventScroll: true});
+            },
+            prepare: (id) =>
+                void run(id, () => prepare(id)).then((ok) => {
+                    if (ok) setNotice('Patricia is preparing it.');
+                }),
             keep: (id) => void run(id, () => noteAnswers.keep(id)),
             edit: (id, diff) => void run(id, () => noteAnswers.edit(id, diff)),
             once: (id) => void run(id, () => noteAnswers.once(id)),
@@ -138,6 +176,10 @@ function Board(): JSX.Element {
             e.stopPropagation();
             if (target.matches('input, textarea, select')) {
                 root.current?.focus({preventScroll: true});
+                return;
+            }
+            if (question) {
+                actions.keepOff(question.noteId);
                 return;
             }
             if (box) {
@@ -181,6 +223,15 @@ function Board(): JSX.Element {
                 break;
             case 'dismiss':
                 actions.dismiss(action.noteId);
+                break;
+            case 'openReview':
+                actions.openReview(action.noteId);
+                break;
+            case 'land':
+                actions.land(action.noteId, false);
+                break;
+            case 'prepare':
+                actions.prepare(action.noteId);
                 break;
         }
     };
@@ -265,12 +316,14 @@ function Board(): JSX.Element {
                                     note={note}
                                     selected={note.id === chosen}
                                     box={box?.noteId === note.id ? box.box : null}
+                                    question={question?.noteId === note.id ? question.text : null}
                                     busy={busy.has(note.id)}
                                     actions={actions}
                                 />
                             </div>
                         ))}
                     </div>
+                    {view.reviewHeld && <p className="wb-held">{view.reviewHeld}</p>}
                 </section>
 
                 <div className="wb-side">
@@ -284,24 +337,11 @@ function Board(): JSX.Element {
                 <span>
                     <kbd className="sw-kbd">J</kbd>/<kbd className="sw-kbd">K</kbd> next, previous
                 </span>
-                <span>
-                    <kbd className="sw-kbd">Y</kbd> yes
-                </span>
-                <span>
-                    <kbd className="sw-kbd">C</kbd> change
-                </span>
-                <span>
-                    <kbd className="sw-kbd">N</kbd> no, because…
-                </span>
-                <span>
-                    <kbd className="sw-kbd">T</kbd> take over
-                </span>
-                <span>
-                    <kbd className="sw-kbd">O</kbd> open
-                </span>
-                <span>
-                    <kbd className="sw-kbd">D</kbd> dismiss
-                </span>
+                {boardKeys(view.forYou.find((note) => note.id === chosen) ?? null).map(([key, does]) => (
+                    <span key={key}>
+                        <kbd className="sw-kbd">{key}</kbd> {does}
+                    </span>
+                ))}
             </footer>
         </div>
     );

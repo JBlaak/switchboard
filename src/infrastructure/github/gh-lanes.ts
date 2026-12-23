@@ -67,7 +67,7 @@ export const OPEN_PULL_REQUESTS_QUERY = `query($search: String!) {
   search(type: ISSUE, query: $search, first: ${OPEN_PULL_REQUESTS}) {
     nodes {
       ... on PullRequest {
-        number title url isDraft createdAt headRefName reviewDecision mergeable
+        number title url isDraft createdAt headRefName headRefOid baseRefName isCrossRepository reviewDecision mergeable
         repository { nameWithOwner }
         reviewRequests(first: 20) { nodes { requestedReviewer { ... on User { login } ... on Team { combinedSlug } } } }
         latestReviews(first: 20) { nodes { state author { login } } }
@@ -212,6 +212,9 @@ export function toOpenPullRequests(data: any): OpenPullRequest[] | null {
                 isDraft: node.isDraft === true,
                 createdAt: Number.isFinite(created) ? created : 0,
                 headRef: text(node.headRefName),
+                ...(text(node.headRefOid) ? {headSha: text(node.headRefOid)} : {}),
+                ...(text(node.baseRefName) ? {baseRef: text(node.baseRefName)} : {}),
+                ...(node.isCrossRepository === true ? {crossRepository: true} : {}),
                 reviewDecision:
                     node.reviewDecision === 'APPROVED' ||
                     node.reviewDecision === 'CHANGES_REQUESTED' ||
@@ -238,7 +241,7 @@ export function toOpenPullRequests(data: any): OpenPullRequest[] | null {
 }
 
 /** A head commit's rolled-up checks: green, red, still running; null when it has none. */
-function toRollup(state: unknown): OpenPullRequest['checks'] {
+export function toRollup(state: unknown): OpenPullRequest['checks'] {
     switch (state) {
         case 'SUCCESS':
             return 'success';

@@ -35,6 +35,7 @@ import {
     changed,
     dismissed,
     dropped,
+    handled,
     memoryAnswered,
     placeNote,
     redrafted,
@@ -50,7 +51,7 @@ import type {BreakState} from '../../../domain/workforce/break';
 import type {JobId, NewJob} from '../../../domain/workforce/catalogue';
 import type {ManagerSwitches} from '../../../domain/workforce/hire';
 import type {MemoryDiff, Note, NoteInput, NoteResult} from '../../../domain/workforce/notes';
-import type {WorkerWeekView, WorkforceView} from '../../../domain/workforce/view';
+import type {ReviewerNow, WorkerWeekView, WorkforceView} from '../../../domain/workforce/view';
 import type {Clock} from '../../ports/clock';
 import type {IdGenerator} from '../../ports/ids';
 import type {Logger} from '../../ports/logger';
@@ -86,6 +87,8 @@ export interface WorkforceServiceDeps {
     weekOf?: (job: JobId) => WorkerWeekView;
     /** The hires' last huddles; absent, nobody talks. */
     huddles?: () => readonly Huddle[];
+    /** What the Reviewer is at: her quiet line on the board, and which notes she is preparing. */
+    reviewer?: () => ReviewerNow | null;
 }
 
 export class WorkforceService {
@@ -127,7 +130,13 @@ export class WorkforceService {
             this.deps.breaks?.(),
             this.weekOf,
             this.deps.huddles?.(),
+            this.deps.reviewer?.() ?? null,
         );
+    }
+
+    /** The Reviewer's quiet line, or what she is preparing, changed. */
+    public reviewerChanged(): void {
+        this.push();
     }
 
     public note(id: string): Note | null {
@@ -137,6 +146,11 @@ export class WorkforceService {
     /** A worker's notes, newest first: its desk's history, older days included. */
     public history(worker: JobId, limit = 100): Note[] {
         return this.deps.store.history(worker, limit);
+    }
+
+    /** A worker's newest note about a source, however long ago: `history` is cut short. */
+    public latestAbout(worker: JobId, sourceKey: string): Note | null {
+        return this.deps.store.latestAbout(worker, sourceKey);
     }
 
     /** Whether a worker runs this session, so it stays out of the session list. */
@@ -238,6 +252,23 @@ export class WorkforceService {
         if (done.note.sessionId) this.archive(done.note.sessionId);
         this.push();
         return done;
+    }
+
+    /**
+     * The user did what the note is about on its own page (landed the PR,
+     * posted a review): done with the link, and its session archives. As with
+     * Yes, done is done even if the note went stale meanwhile.
+     */
+    public handled(id: string, link: string | null): NoteResult {
+        const note = this.notes.get(id);
+        if (!note) return {error: 'That note is gone.'};
+        const open: Note = note.outcome === 'stale' ? {...note, state: 'for-you', outcome: null, reason: null} : note;
+        const result = handled(open, link, this.deps.clock.now());
+        if ('error' in result) return result;
+        this.write(result.note);
+        if (result.note.sessionId) this.archive(result.note.sessionId);
+        this.push();
+        return result;
     }
 
     /** Change: keep the instruction and the note; the job redrafts it. */

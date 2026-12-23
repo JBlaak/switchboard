@@ -46,3 +46,5 @@ export const scheduleManagerPanel = el('schedule-manager-page');
 export const boardPanel = el('board-page');
 /** A worker's desk (#574). */
 export const deskPanel = el('desk-page');
+/** One PR's review page. */
+export const reviewPanel = el('review-page');
