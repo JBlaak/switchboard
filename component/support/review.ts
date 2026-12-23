@@ -288,7 +288,7 @@ export const FILES: readonly ReviewFile[] = [
 ];
 
 export function pageView(noteId: string, note: StoryNote, extra: Partial<ReviewPageView> = {}): ReviewPageView {
-    return {noteId, note, state: EMPTY_REVIEW_STATE, files: FILES, newerHead: null, ...extra};
+    return {noteId, note, state: EMPTY_REVIEW_STATE, files: FILES, newerHead: null, issues: [], ...extra};
 }
 
 export const NOTES = [

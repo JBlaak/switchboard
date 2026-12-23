@@ -1,4 +1,5 @@
 /** Fakes for the review page: a store in memory, a GitHub that posts nothing, and a story note. */
+import type {PullRequestCloses} from '../../src/application/ports/github-cli';
 import type {
     GitHubUserReviews,
     PullRequestNow,
@@ -60,6 +61,13 @@ export class FakeUserReviews implements GitHubUserReviews {
     public answer: ReviewSubmission = {kind: 'posted', url: 'https://github.com/acme/web/pull/7#review-1'};
     public readonly submitted: UserReview[] = [];
     public whileSubmitting: () => void = () => {};
+
+    /** What `closingIssues` answers; an error is thrown. */
+    public closes: PullRequestCloses[] | null | Error = [];
+
+    public closingIssues(): Promise<PullRequestCloses[] | null> {
+        return this.closes instanceof Error ? Promise.reject(this.closes) : Promise.resolve(this.closes);
+    }
 
     public pullRequestNow(): Promise<PullRequestNow | null> {
         return Promise.resolve(this.next.length > 0 ? this.next.shift()! : this.now);

@@ -125,6 +125,37 @@ test('what the user agreed to and raised is on the page the next time', async ()
     assert.deepEqual(view.files, [{...changedFile('src/a.ts', PATCH), changedSinceSeen: []}]);
 });
 
+test('the page has the issues its own pull request closes', async () => {
+    /* Given */
+    const {page, github} = setup();
+    const issue = {repository: 'acme/planning', number: 12};
+    github.closes = [
+        {number: 8, closes: [{repository: 'acme/web', number: 99}]},
+        {number: 7, closes: [issue]},
+    ];
+
+    /* When */
+    const view = await page();
+
+    /* Then */
+    assert.deepEqual(view.issues, [issue]);
+});
+
+test('issues that cannot be read leave the rest of the page as it is', async () => {
+    for (const closes of [null, new Error('rate limited')]) {
+        /* Given */
+        const {page, github} = setup();
+        github.closes = closes;
+
+        /* When */
+        const view = await page();
+
+        /* Then */
+        assert.deepEqual(view.issues, []);
+        assert.equal(view.files?.length, 1);
+    }
+});
+
 test('a stored state that cannot be read is left alone by every action', async () => {
     /* Given */
     const {service, store, github, messages} = setup();

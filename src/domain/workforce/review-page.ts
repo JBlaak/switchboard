@@ -7,6 +7,7 @@
  * agreed decision and a raise belong to the head they were made on: a push
  * asks every decision again, and a raise keeps the commit it was written for.
  */
+import type {IssueKey} from '../plan/model';
 import type {Anchor, StoryNote} from './review-story';
 
 /** Something the user wants changed: from a decision, a finding, or lines they chose. */
@@ -53,6 +54,8 @@ export interface ReviewPageView {
     readonly files: readonly ReviewFile[] | null;
     /** The PR's head now, when it is no longer the story's. */
     readonly newerHead: string | null;
+    /** The issues the PR closes, by GitHub's closing references; empty when it closes none or they could not be read. */
+    readonly issues: readonly IssueKey[];
 }
 
 export type ReviewVerdictChoice = 'COMMENT' | 'REQUEST_CHANGES' | 'APPROVE';

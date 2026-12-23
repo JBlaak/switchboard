@@ -518,3 +518,41 @@ test('the arrow keys pick lines in the code, and what is picked is said', async 
     await expect(lines).toHaveAccessibleDescription(/Lines 25–26/);
     await expect(lines.locator('.is-marked')).toHaveCount(2);
 });
+
+test('Fix in session opens the issue the pull request closes, and is not there without one', async ({page, api}) => {
+    /* Given: the user's PR closes an issue in another repository; the colleague's closes none */
+    on(api, 'reviewPage', (id) =>
+        id === 'own'
+            ? pageView(id, OWN, {issues: [{repository: 'acme/roadmap', number: 12}]})
+            : pageView(id, COLLEAGUE),
+    );
+    const fix = review(page).getByRole('button', {name: 'Fix in session'});
+
+    /* When */
+    await page.keyboard.press('Enter');
+    await fix.click();
+
+    /* Then */
+    expect(api.callsTo('openExternal')).toEqual([['https://github.com/acme/roadmap/issues/12']]);
+
+    /* When */
+    await page.keyboard.press('j');
+
+    /* Then */
+    await expect(review(page, 'Review shop #42 · by jane')).toContainText('All changed files (2)');
+    await expect(fix).toHaveCount(0);
+});
+
+test('a pull request that closes several issues has a button for each', async ({page, api}) => {
+    /* Given */
+    const issues = [12, 15].map((number) => ({repository: 'acme/planner', number}));
+    on(api, 'reviewPage', (id) => pageView(id, OWN, {issues}));
+
+    /* When */
+    await page.keyboard.press('Enter');
+    await review(page).getByRole('button', {name: 'Fix in session #15'}).click();
+
+    /* Then */
+    await expect(review(page).getByRole('button', {name: /^Fix in session/})).toHaveCount(2);
+    expect(api.callsTo('openExternal')).toEqual([['https://github.com/acme/planner/issues/15']]);
+});
