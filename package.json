@@ -1,6 +1,6 @@
 {
     "name": "switchboard",
-    "version": "3.0.0",
+    "version": "3.0.1",
     "private": true,
     "description": "A desktop app for browsing, searching, and managing CLI coding sessions",
     "author": "Joris Blaak <joris@movelab.studio>",
