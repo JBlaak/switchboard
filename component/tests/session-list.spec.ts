@@ -653,6 +653,48 @@ test.describe('archive', () => {
     });
 });
 
+// ── Reviews ──
+
+test.describe('reviews', () => {
+    const REVIEW = 'Review pull request #191 of acme/app as the user would, for them to post.';
+    test.use({
+        fixture: worldOf([
+            project('/home/fixture/Development/app', [
+                {sessionId: sessionId('review'), summary: REVIEW, modified: minutesBefore(5)},
+                {sessionId: sessionId('own'), summary: 'My own work', modified: minutesBefore(10)},
+            ]),
+        ]),
+    });
+
+    test('a session titled "Review pull request …" is under Automatic, not in the list, also once renamed to it', async ({
+        page,
+    }) => {
+        /* Given */
+        const shelf = page.getByTestId('errand-shelf');
+        const list = page.locator('#sidebar-content');
+        await expect(list.getByText('My own work')).toBeVisible();
+
+        /* When */
+        await shelf.getByRole('button', {name: /^Automatic/}).click();
+
+        /* Then */
+        await expect(shelf.getByText('Reviews', {exact: true})).toBeVisible();
+        await expect(shelf.getByText(REVIEW)).toBeVisible();
+        await expect(list.getByText(REVIEW)).toHaveCount(0);
+
+        /* When */
+        // From the keyboard: a double-click would open the session, whose terminal takes the focus.
+        await page.keyboard.press('Meta+l');
+        await page.keyboard.press('r');
+        await renameInput(page).fill('Review pull request by hand');
+        await page.keyboard.press('Enter');
+
+        /* Then */
+        await expect(shelf.getByText('Review pull request by hand')).toBeVisible();
+        await expect(list.getByText('Review pull request by hand')).toHaveCount(0);
+    });
+});
+
 // ── Rename ──
 
 test.describe('rename', () => {

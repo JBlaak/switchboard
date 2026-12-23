@@ -5,8 +5,9 @@
  * An errand is a session Switchboard started by itself: the Merge manager's
  * fix errands (#437) and the merge queue's Nudge and Fix (#315), each for a
  * pull request, the Bug manager's quick triage, for a bug, and a schedule's
- * run while the shelf lists it (see `domain/schedule/shelf`). A session the
- * user started is never one. Errands keep out of the
+ * run while the shelf lists it (see `domain/schedule/shelf`). A session whose
+ * title begins with "Review pull request" is on the shelf too, whoever
+ * started it (see `reviewErrand`); any other the user started is never one. Errands keep out of the
  * user's own sections and sit on a shelf docked under the session list;
  * only a stuck one (or a run that needs you) also shows in Blocked, below the
  * user's own rows.
@@ -23,33 +24,33 @@ import type {ScheduleManagerFacts} from '../schedule/manager';
 
 /**
  * What an errand does: a fix (wrench), a nudge (paper plane), a triage
- * (magnifier) or a scheduled run (hourglass).
+ * (magnifier), a scheduled run (hourglass) or a pull request's review (eye).
  */
-export type ErrandKind = 'fix' | 'nudge' | 'triage' | 'scheduled';
+export type ErrandKind = 'fix' | 'nudge' | 'triage' | 'scheduled' | 'review';
 
 /** Who started it. */
-export type ErrandOwner = 'merge-manager' | 'queue' | 'bug-manager' | 'schedule';
+export type ErrandOwner = 'merge-manager' | 'queue' | 'bug-manager' | 'schedule' | 'reviewer';
 
 /**
  * One errand's session, as the shelf and a stuck row in Blocked show it. A
  * fix or a nudge works on a pull request and has its number; a triage (on a
- * bug) and a scheduled run have none.
+ * bug), a scheduled run and a review (known by its title alone) have none.
  */
 export type ErrandEntry = ErrandFields &
     (
         | {readonly kind: 'fix' | 'nudge'; readonly number: number}
-        | {readonly kind: 'triage' | 'scheduled'; readonly number: null}
+        | {readonly kind: 'triage' | 'scheduled' | 'review'; readonly number: null}
     );
 
 /** What every errand says, whatever its kind. */
 interface ErrandFields {
     readonly sessionId: string;
     readonly owner: ErrandOwner;
-    /** `owner/repo`; a scheduled run's project path. */
+    /** `owner/repo`; a scheduled run's or a review's project path. */
     readonly repository: string;
     /**
      * The bug's title (error class and message) for a triage, the schedule's
-     * name for a scheduled run; null for an errand on a pull request.
+     * name for a scheduled run, the session's own for a review; null for an errand on a pull request.
      */
     readonly title: string | null;
     /**
@@ -71,6 +72,7 @@ const OWNER_NAMES: Readonly<Record<ErrandOwner, string>> = {
     queue: 'the merge queue',
     'bug-manager': 'the Bug manager',
     schedule: 'the Schedule manager',
+    reviewer: 'the Reviewer',
 };
 
 /**
@@ -202,6 +204,35 @@ export function errandsBySession(
         });
     }
     return out;
+}
+
+/** How the title of a pull request's review begins: the first line of the Reviewer's task (`reviewTask`). */
+const REVIEW_TITLE = 'Review pull request';
+
+/** Whether a session with this title is a pull request's review, which the shelf holds. */
+export function isReviewTitle(title: string): boolean {
+    return title.startsWith(REVIEW_TITLE);
+}
+
+/**
+ * The shelf's entry for a session with a review's title, or null for any
+ * other title. The title alone decides, so it holds for sessions of any age,
+ * and from the start of a review: the Reviewer's session is only known as a
+ * worker's once its note is up. It never asks in Blocked.
+ */
+export function reviewErrand(sessionId: string, title: string, projectPath: string): ErrandEntry | null {
+    if (!isReviewTitle(title)) return null;
+    return {
+        sessionId,
+        kind: 'review',
+        owner: 'reviewer',
+        repository: projectPath,
+        number: null,
+        title,
+        doing: 'review',
+        needsYou: false,
+        host: null,
+    };
 }
 
 /** Whether two entries say the same: every field alike, a scheduled run's included. */
